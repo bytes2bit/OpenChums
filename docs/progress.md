@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-041
+Next step: S-042
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -42,7 +42,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-037 | dc03222 | 2026-11-17 | Secret stores (keychain via `secret-tool`/`security`, encrypted-file fallback) + redaction registry; INV-05 test scans every byte of a home. Real keychain use is not exercised by default checks (needs an unlocked session keyring). |
 | S-038 | 82f5eb9 | 2026-11-17 | `recoverOnOpen` with a SIGKILL child-process crash test; idempotent; live leases survive restart. |
 | S-039 | e683cd3 | 2026-11-17 | Migration 0007: routes, interned immutable prefix versions, continuation state (`ContinuationState` schema), usage. Restart test; auth token stays in the secret store. Phase 2 complete. |
-| S-040 | (this) | 2026-11-17 | Engine contract suite as plain code (`runEngineContract`), validated turn runner; tests prove each defect class is detected. |
+| S-040 | 1f7f20d | 2026-11-17 | Engine contract suite as plain code (`runEngineContract`), validated turn runner; tests prove each defect class is detected. |
+| S-041 | (this) | 2026-11-17 | `FakeEngine` in `runtime/src/engine/fake.ts`; passes E1–E6 suite. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

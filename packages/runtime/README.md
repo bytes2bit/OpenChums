@@ -39,6 +39,9 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
 - `engine/turn.ts` — `validatedEvents` (schema-checked), `runTurn` (folds a turn; policy answers approvals, default deny).
 - `engine/contract.ts` — `runEngineContract(harness)`: E1–E6 checks as data, shared by the fake engine, the Codex
   bridge and `doctor`.
+- `engine/fake.ts` — `FakeEngine`: scripted turns (`say`, `call`, `approve`/`onApprove`, `fail`, `usage`, `wait`), tool calls
+  through an injected `ToolInvoker` (the gateway's MCP client in the running system), explicit auth/model/effort
+  failures, reports only the counters it is configured to report. Passes the contract suite.
 
 **Dependencies.** `@openchums/protocol`, `@openchums/core`, `zod` (schema types in generic helpers), Node built-ins
 (`node:sqlite`, `node:fs`, …).

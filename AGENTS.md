@@ -49,6 +49,7 @@ Only rows marked *present* exist. Extend this table in the same commit that intr
 | --- | --- | --- |
 | `SPEC.md`, `PLAN.md`, `README.md` | present | contract, plan |
 | `docs/` | present | progress log, ADRs, generated docs, upstream provenance |
+| `scripts/` | present | repo tooling run by Node directly (`scripts/lib` pure logic, `scripts/test` tests) |
 | `packages/protocol` | present | `protocol`: primitives, entity schemas, Client API and bridge message schemas |
 | `packages/core` | present | `core`: pure domain logic and port interfaces |
 | `packages/runtime` | planned (S-030) | `store`, `engine`, `engine-fake`, `gateway`, `connector-host`, scheduler, coordinator, session manager, `runtime` daemon |
@@ -75,7 +76,7 @@ Only rows marked *present* exist. Extend this table in the same commit that intr
   (INV-13). Clients and SDKs get their own packages when their steps arrive.
 - **pnpm workspace at the repository root**, with the Cargo workspace in `harness/` driven from root scripts.
 
-### Dependency rules (enforced from S-006)
+### Dependency rules (enforced by `pnpm deps`)
 
 1. `protocol` depends only on its schema library. No other workspace package.
 2. `core` depends only on `protocol`. No Node I/O built-ins (`node:fs`, `node:net`, `node:sqlite`,
@@ -99,7 +100,8 @@ pnpm lives at `~/.local/bin/pnpm` — put `~/.local/bin` on `PATH`). Rust/Cargo 
 | Command | Does |
 | --- | --- |
 | `pnpm install` | Install workspace dependencies (releases younger than 7 days are refused; see `pnpm-workspace.yaml`). |
-| `pnpm check` | The gate for every commit: `typecheck` → `lint` → `test`. Offline. |
+| `pnpm check` | The gate for every commit: `deps` → `typecheck` → `lint` → `test`. Offline. |
+| `pnpm deps` | `node scripts/check-deps.ts`: enforces the dependency rules above (rules live in `scripts/lib/deps.ts`, tests in `scripts/test/`). |
 | `pnpm typecheck` | `tsc -p tsconfig.json` (TypeScript 7, no emit) over every package, connector and script. |
 | `pnpm lint` | `biome check .` — lint + formatting check for TS/JSON (Markdown is not formatted by tooling). |
 | `pnpm format` | `biome check --write .` — apply formatting and safe fixes. |

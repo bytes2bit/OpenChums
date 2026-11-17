@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-006
+Next step: S-007
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -12,7 +12,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-002 | d4b0a22 | 2026-11-17 | Root `AGENTS.md` with layout rationale, dependency rules, workflow; `CLAUDE.md` imports it. |
 | S-003 | 2a57fa4 | 2026-11-17 | pnpm workspace, TS 7 strict typecheck, Biome lint/format, Vitest; `pnpm check` green. |
 | S-004 | 13baa07 | 2026-11-17 | `docs/components.md` index + README outline; no scaffolding helper (not useful for this layout). |
-| S-005 | (this) | 2026-11-17 | `packages/protocol` and `packages/core` skeletons; cross-package `.ts` imports verified under Node type stripping. |
+| S-005 | 50d2833 | 2026-11-17 | `packages/protocol` and `packages/core` skeletons; cross-package `.ts` imports verified under Node type stripping. |
+| S-006 | (this) | 2026-11-17 | `pnpm deps` enforces AGENTS.md dependency rules; tests show illegal imports fail. Rust rule 6 activates at S-081. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

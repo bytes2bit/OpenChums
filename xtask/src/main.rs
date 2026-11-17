@@ -7,9 +7,14 @@ use std::{
 
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args().skip(1).collect();
-    if args != ["check"] {
-        return Err("usage: cargo xtask check".into());
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    if args == ["deps"] {
+        return xtask::deps::check_workspace(root);
     }
+    if args != ["check"] {
+        return Err("usage: cargo xtask <check|deps>".into());
+    }
+    xtask::deps::check_workspace(root)?;
     for args in [
         vec!["fmt", "--all", "--check"],
         vec!["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],

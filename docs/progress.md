@@ -63,8 +63,8 @@ step's tests with the same INV/SC IDs, and fills its row here. Rows read `pendin
 | S-008 | 4938233 | `docs/` | — | Owner decision recorded: ADR-0012 (Rust daemon), ADR-0013 (`rusqlite`); SPEC v0.6, PLAN, AGENTS.md, components index. |
 | S-003 | 9f33a76 | workspace, `xtask/` | — | Cargo workspace, pinned 1.99.1, offline fmt/Clippy/test gate; TS tooling and node_modules removed; POSIX bootstrap hook. CI switches at S-007. |
 | S-004 | folded into crate commits | crate READMEs | — | Protocol/core introduced at S-005; each later crate follows the component outline. |
-| S-005 | (this) | `crates/protocol`, `crates/core` | — | Dependency-isolated skeletons, crate READMEs; workspace glob activated. |
-| S-006 | pending | `xtask` deps | 7 → | |
+| S-005 | 1f311da | `crates/protocol`, `crates/core` | — | Dependency-isolated skeletons, crate READMEs; workspace glob activated. |
+| S-006 | (this) | `xtask` deps | 7 → 10 | Cargo metadata checks normal/dev/build and target dependencies; source scanner strips comments/literals and rejects I/O, ambient time, randomness. Pure crates remain pure in dev dependencies. |
 | S-007 | pending | CI, `xtask` check-commits, hook | 2 → | |
 | S-010 | pending | `crates/protocol` | 9 → | |
 | S-011 | pending | `crates/protocol` | 5 → | |

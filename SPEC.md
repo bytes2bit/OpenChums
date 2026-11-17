@@ -586,6 +586,8 @@ Connector code holds credentials, so a manifest alone proves nothing.
 
 An update that changes the package hash, requests new scopes, raises a tool's effect class or declares a tool's output trusted requires a visible user decision. Installing never grants every requested permission.
 
+**Enforcement** `[DEFAULT]` (ADR-0020): every launch rechecks the installed package against its pinned hash, and a changed package is never started. Enabling an `untrusted` connector needs the user's explicit `allow_untrusted` decision, and until D-25 it runs like a `pinned` one. An update decision binds to the new package hash and is shown with the changes it brings. The changes listed are new scopes, raised or lowered effect classes, newly trusted output, authentication or launch changes, and added or removed tools.
+
 ### 11.6 Lifecycle
 
 `installed → validated → configured → enabled ⇄ degraded → disabled → removed`
@@ -836,6 +838,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — connector trust and updates (2026-11-17, S-057a)
+
+§11.5 named the tiers and the update changes that need a decision, but not how a decision is recorded or what it binds to. ADR-0020 fills that gap. Launches recheck the pinned hash. Enabling an `untrusted` connector needs an explicit user flag. An update decision binds to the new package hash. Lowered effect classes are listed alongside raised ones, because they reduce approvals.
 
 ### v0.6 clarification — connector event ingestion (2026-11-17, S-056a)
 

@@ -50,6 +50,11 @@ Public API: exported from `src/lib.rs`:
   for batches); `join_event_task` adds an event to a still-queued task (100 refs, then `omitted`).
   `task_has_untrusted_input(&task)` tells session code to start tainted (ADR-0016). The `EventSink` port
   (`ingest(&event) -> IngestOutcome`) is the pipeline after normalization.
+- Connector updates (`connector.rs`, ADR-0020): `connector_update_changes(&old, &new, &tool_effects)` lists
+  what an update changes, in a stable order: `ConnectorUpdateChange` scope added, effect raised or lowered,
+  output newly trusted, auth method or launch changed (all `escalates()`), and tools added or removed
+  (informational). `describe()` gives the plain-language clause; the enum serializes with a `kind` tag for
+  decision cards.
 
 Operations borrow the input and return owned results using native Rust `Result<_, ErrorEnvelope>`. Inputs use
 validated protocol primitives and boundary-validated entities. Illegal transitions are reported before blocker

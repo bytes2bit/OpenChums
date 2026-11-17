@@ -25,3 +25,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0017](0017-connector-manifest-and-lifecycle.md) Connector manifest and lifecycle | §11.3, §11.6 / S-054 | Default |
 | [0018](0018-standard-mcp-client-and-supervision.md) Standard MCP client and supervision | D-05, D-06, §11.4 / S-055 | Default |
 | [0019](0019-connector-event-ingestion.md) Connector event ingestion | §6.2, §11.2 / S-056 | Default |
+| [0020](0020-connector-trust-and-updates.md) Connector trust tiers and update decisions | D-17, §11.5 / S-057 | Default |

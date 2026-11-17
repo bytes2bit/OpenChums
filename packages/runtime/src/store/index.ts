@@ -8,5 +8,6 @@ export * from "./repos-content.ts";
 export * from "./repos-control.ts";
 export * from "./repos-conversation.ts";
 export * from "./repos-memory.ts";
+export * from "./repos-routing.ts";
 export * from "./repos-work.ts";
 export * from "./secrets.ts";

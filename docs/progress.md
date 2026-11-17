@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-039
+Next step: S-040
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -40,7 +40,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-035 | 9e3b4ca | 2026-11-17 | Migration 0005: skill versions (immutable read-only dirs; status/statusHistory live in the DB, not in the content hash) and content-addressed artifacts; tamper tests. |
 | S-036 | b26192f | 2026-11-17 | Migration 0006: actions, grants, alerts, connector installs, audit log (triggers forbid UPDATE/DELETE). |
 | S-037 | dc03222 | 2026-11-17 | Secret stores (keychain via `secret-tool`/`security`, encrypted-file fallback) + redaction registry; INV-05 test scans every byte of a home. Real keychain use is not exercised by default checks (needs an unlocked session keyring). |
-| S-038 | (this) | 2026-11-17 | `recoverOnOpen` with a SIGKILL child-process crash test; idempotent; live leases survive restart. |
+| S-038 | 82f5eb9 | 2026-11-17 | `recoverOnOpen` with a SIGKILL child-process crash test; idempotent; live leases survive restart. |
+| S-039 | (this) | 2026-11-17 | Migration 0007: routes, interned immutable prefix versions, continuation state (`ContinuationState` schema), usage. Restart test; auth token stays in the secret store. Phase 2 complete. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

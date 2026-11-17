@@ -283,3 +283,18 @@ Refinements that JSON Schema cannot express (cross-field rules) are documented i
 | `acquiredAt` | integer | yes |
 | `heartbeatAt` | integer | yes |
 | `expiresAt` | integer | yes |
+
+## ContinuationState
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `sessionId` | string (`^ses_[0-9a-z]{6,48}$`) | yes |
+| `family` | `luna` \| `terra` \| `sol` | yes |
+| `modelId` | string | yes |
+| `prefixHash` | string (`^[0-9a-f]{64}$`) | yes |
+| `effort` | string (`^[a-z][a-z0-9_-]{0,31}$`) | yes |
+| `cacheKey` | string (`^oc_[0-9a-f]{40}$`) | yes |
+| `turns` | integer | yes |
+| `tokens` | integer | yes |
+| `ref` | string | no |
+| `generation` | integer | yes |

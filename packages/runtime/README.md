@@ -29,6 +29,8 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
   no update/delete in the API and SQLite triggers refuse both).
 - `store/secrets.ts` — `keychainSecretStore` (Secret Service via `secret-tool` / macOS `security`, values over
   stdin), `encryptedFileSecretStore` (AES-256-GCM vault, scrypt key from a start-time passphrase), `keychainAvailable`.
+- `store/repos-routing.ts` — `routingRepository` (routes, interned immutable prefix versions, per-family continuation
+  state) and `usageRepository` (metric availability preserved).
 - `store/recovery.ts` — `recoverOnOpen`: `executing` actions → `in_doubt` (never retried), expired leases released.
 - `util/redact.ts` — `registerSecret` / `redact`: every secret the store touches is registered and scrubbed from
   any text before it is logged (INV-05).

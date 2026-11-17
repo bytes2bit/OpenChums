@@ -16,6 +16,7 @@ import type {
   Chum,
   ChumId,
   ConnectorInstall,
+  ContinuationState,
   EffectClass,
   EngineCapabilities,
   EngineEvent,
@@ -209,8 +210,12 @@ export interface UsageRepository {
 export interface RoutingRepository {
   insertRoute(r: ModelRoute): void;
   routesBySession(sessionId: SessionId): ModelRoute[];
-  insertPrefixVersion(p: PromptPrefixVersion): void;
+  routesByTask(taskId: TaskId): ModelRoute[];
+  /** Prefix versions are immutable; inserting an identical fingerprint returns the existing version. */
+  internPrefixVersion(p: PromptPrefixVersion): PromptPrefixVersion;
   getPrefixVersion(id: PromptPrefixVersion["id"]): PromptPrefixVersion | undefined;
+  saveContinuation(c: ContinuationState): void;
+  continuations(sessionId: SessionId): ContinuationState[];
 }
 
 /** Secrets live outside SQLite (INV-05). Values are returned only to trusted runtime code, never to sessions. */

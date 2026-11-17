@@ -13,7 +13,7 @@ Rust bridge contract is generated from them (S-081). No business logic.
 - `entities.ts` — one schema per SPEC §5 entity (`ENTITY_SCHEMAS`), plus shared value types (`ToolName`,
   `EffectClass`, `SkillPin`, `LeaseName`, `ModelRole`, `ModelFamily`, `Effort`, `Metric`, …). Fixtures in
   `test/fixtures/entities.ts` hold one valid and one invalid example per entity. `SUPPORTING_SCHEMAS` holds persisted
-  records that are not §5 rows (`Lease`).
+  records that are not §5 rows (`Lease`, `ContinuationState`).
 - `engine.ts` — engine boundary messages (`EngineCapabilities`, `SessionSpec`, `TurnInput`, `EngineEvent`,
   `RawUsage`, inference failures, `ApprovalDecision`); the Rust bridge contract is generated from them (S-081).
 

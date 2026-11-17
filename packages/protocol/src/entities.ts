@@ -688,8 +688,28 @@ export const Lease = z
   });
 export type Lease = z.infer<typeof Lease>;
 
+/**
+ * Planner state of one model family's continuation inside a session (§7.6). Disposable: losing it costs only
+ * cache reuse, never durable state (INV-07, INV-17).
+ */
+export const ContinuationState = z
+  .object({
+    sessionId: SessionId,
+    family: ModelFamily,
+    modelId: z.string().min(1),
+    prefixHash: Sha256,
+    effort: Effort,
+    cacheKey: z.string().regex(/^oc_[0-9a-f]{40}$/),
+    turns: NonNegInt,
+    tokens: NonNegInt,
+    ref: z.string().max(512).optional(),
+    generation: NonNegInt,
+  })
+  .strict();
+export type ContinuationState = z.infer<typeof ContinuationState>;
+
 /** Persisted records that support §5 entities. */
-export const SUPPORTING_SCHEMAS = { Lease } as const;
+export const SUPPORTING_SCHEMAS = { Lease, ContinuationState } as const;
 export type SupportingName = keyof typeof SUPPORTING_SCHEMAS;
 
 /** Every §5 entity schema by name: used by doc generation and fixture tests. */

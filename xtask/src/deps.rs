@@ -26,6 +26,8 @@ pub fn check_packages(packages: &[Package]) -> Vec<String> {
                 dep.dev
                     && !["openchums-protocol", "openchums-core", "openchums-util"]
                         .contains(&package.name.as_str())
+            } else if package.name == "xtask" {
+                !workspace || name == "openchums-protocol"
             } else if package.name == "openchums-protocol" {
                 !workspace && protocol.contains(&name)
             } else if package.name == "openchums-core" {
@@ -291,6 +293,19 @@ mod tests {
             ])
             .is_empty()
         );
+    }
+    #[test]
+    fn tooling_depends_on_protocol_but_no_subsystems() {
+        assert!(!illegal("xtask", "openchums-protocol", false));
+        for dep in [
+            "openchums-core",
+            "openchums-store",
+            "openchums-engine",
+            "openchums-daemon",
+        ] {
+            assert!(illegal("xtask", dep, false));
+            assert!(illegal("xtask", dep, true));
+        }
     }
     #[test]
     fn protocol_has_no_workspace_dependencies() {

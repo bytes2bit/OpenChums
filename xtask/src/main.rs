@@ -11,13 +11,17 @@ fn run() -> Result<(), String> {
     if args.first().is_some_and(|arg| arg == "check-commits") {
         return xtask::commits::check_args(root, &args[1..]);
     }
+    if args.first().is_some_and(|arg| arg == "gen") {
+        return xtask::schema_docs::check_args(root, &args[1..]);
+    }
     if args == ["deps"] {
         return xtask::deps::check_workspace(root);
     }
     if args != ["check"] {
-        return Err("usage: cargo xtask <check|deps|check-commits>".into());
+        return Err("usage: cargo xtask <check|deps|gen|check-commits>".into());
     }
     xtask::deps::check_workspace(root)?;
+    xtask::schema_docs::generate(root, true)?;
     for args in [
         vec!["fmt", "--all", "--check"],
         vec!["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],

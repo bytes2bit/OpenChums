@@ -40,8 +40,13 @@ record fields support pure domain transformations; call that record's `validate(
 cross-field relationships, and revalidate changed nested records too. Validated scalar fields cannot be
 constructed with invalid contents. Schema metadata retains strict object shapes, defaults, string patterns,
 limits, non-null optional values, and the UTF-16 length annotation; cross-field checks remain runtime
-validation. `entity_schemas()` and `supporting_schemas()` expose named `RootSchema` maps for S-012; generated
-documents are not changed by S-011.
+validation. `entity_schemas()` and `supporting_schemas()` expose named `RootSchema` maps consumed by S-012
+`cargo xtask gen`. That command generates all eighteen entities plus `Lease` and `ContinuationState` in
+`docs/generated/entities.schema.json` and `entities.md`; `cargo xtask gen --check` fails on missing or stale
+output. The JSON envelope remains `{protocolVersion: 1, entities: {...}}`. Schemas are independently usable
+inside that envelope, with references expanded and exact whole-integer bounds. Markdown shows input
+requiredness and concrete types. Cross-field refinements remain runtime checks; standard JSON Schema
+length validators count Unicode code points rather than the annotated UTF-16 code-unit convention.
 
 `Clock` and `IdGen` are `Send + Sync` and dyn-compatible. `IdGen` implementations supply unique bodies for the
 requested `IdKind`; `IdGenExt::next::<TaskId>()` validates and brands them even through `dyn IdGen`.

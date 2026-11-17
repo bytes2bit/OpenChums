@@ -113,7 +113,9 @@ Extend this table in the same commit that introduces a path.
 6. `openchums-testkit` appears only under `[dev-dependencies]`. Cross-crate and scenario tests live in
    `crates/testkit/tests/`.
 7. Every OpenChums crate starts with `#![forbid(unsafe_code)]`.
-8. Harness (from S-081): the bridge crate may depend on retained harness crates and `openchums-protocol`; no
+8. Repository tooling (`xtask`) may depend on `openchums-protocol` to generate schema documentation, but
+   never on core, subsystem or daemon crates.
+9. Harness (from S-081): the bridge crate may depend on retained harness crates and `openchums-protocol`; no
    retained crate may depend on an excluded upstream surface (CLI/TUI, GUI, App Server implementation). The root
    workspace never depends on harness crates; it reaches the bridge over IPC only.
 
@@ -128,7 +130,7 @@ installed on this machine). The repository has no Node or pnpm.
 | --- | --- | --- |
 | `cargo xtask check` | port | The gate for every commit: `deps` → `gen --check` → `fmt --check` → `clippy --workspace --all-targets -D warnings` → `test --workspace`. Offline once dependencies are fetched. |
 | `cargo xtask deps` | port | Enforces the dependency rules above (crate graph via `cargo metadata` + `core` source scan); its own tests show illegal dependencies fail. |
-| `cargo xtask gen` | port | Regenerates `docs/generated/` (entity JSON Schema + Markdown) from `openchums-protocol`. Commit the output. |
+| `cargo xtask gen [--root <directory>]` | port | Regenerates `docs/generated/` (entity JSON Schema + Markdown) from `openchums-protocol`. Commit the output. |
 | `cargo xtask gen --check` | port | Fails if generated files are stale (part of `check`). |
 | `cargo xtask check-commits [<range>]` | port | Validates commit messages (PLAN §1.3) over a git range (default: all of `HEAD`). |
 | `git config core.hooksPath .githooks` | port | Enables the local `commit-msg` hook (already set in this clone). |

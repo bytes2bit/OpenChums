@@ -1,6 +1,6 @@
 # Progress
 
-Next step: **Rust port** of S-003…S-052 (ADR-0012; see “Rust port” below), then S-053
+Next step: **S-013 Rust port** task state machine (ADR-0012; see “Rust port” below), then remaining S-014…S-052 ports and S-053
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -67,8 +67,8 @@ step's tests with the same INV/SC IDs, and fills its row here. Rows read `pendin
 | S-006 | 5d2f986 | `xtask` deps | 7 → 10 | Cargo metadata checks normal/dev/build and target dependencies; source scanner strips comments/literals and rejects I/O, ambient time, randomness. Pure crates remain pure in dev dependencies. |
 | S-007 | 3a335c5 | CI, `xtask` check-commits, hook | 2 → 3 | Archived commit checker ported; hook and CI use Rust, with explicit locked crate fetch before offline checks. Follow-up fix rejects repeated step IDs. |
 | S-010 | 1c9e614 | `crates/protocol` | 9 → 26 + 1 doctest | Port 06ef5ab plus timezone parity fix: typed IDs, safe-integer milliseconds, bundled named zones and Intl fixed offsets, Unicode locales, error/result JSON, dyn-compatible Clock/IdGen. |
-| S-011 | (this) | `crates/protocol` | 39 expanded (5 grouped) → 61 | Complete: port 26e9231, exact INV-05 fix 1463e22, and D-37/ADR-0014 owner-approved malformed-Unicode rejection; concrete types for 18 entities and supporting records, strict JSON/defaults/refinements, UTF-16 limits, safe integers and boundary regressions. |
-| S-012 | pending | `xtask` gen, `docs/generated` | 2 → | |
+| S-011 | 1e22cbd | `crates/protocol` | 39 expanded (5 grouped) → 61 | Complete: port 26e9231, exact INV-05 fix 1463e22, and D-37/ADR-0014 owner-approved malformed-Unicode rejection; concrete types for 18 entities and supporting records, strict JSON/defaults/refinements, UTF-16 limits, safe integers and boundary regressions. |
+| S-012 | (this) | `xtask` schema_docs, `docs/generated` | 2 → 4 (+1 dependency boundary) | Schemars-derived independent schemas for 18 entities + Lease/ContinuationState, deterministic JSON/Markdown, exact safe-integer bounds, actual CLI missing/fresh/stale tests, `gen --check` before fmt/Clippy/tests; no new registry dependency. |
 | S-013 | pending | `crates/core` | 7 → | |
 | S-014 | pending | `crates/core` | 19 → | cron + trigger |
 | S-015 | pending | `crates/core` | 5 → | |
@@ -117,7 +117,7 @@ Commit-check correction (S-007): the archived checker counted distinct IDs, allo
 
 ## Notes for the next session
 - **Resume with the Rust port** (table above), then S-053 (taint tracking) → S-059 and Phase 5 (S-060 → S-065) to reach **M1**.
-- Next Rust port step: **S-012** schema documentation generation; this session stops after S-011 for the requested final verdict. S-011 is complete with 61 entity tests retaining all 39 expanded archived cases, the exact INV-05 exemption, and actual JSON Unicode regressions. The owner chose rejection of malformed Unicode (D-37, ADR-0014), closing the lone-surrogate compatibility question. S-012 and every later Rust step remain unported; the crate skeleton for core has no domain logic yet.
+- Next Rust port step: **S-013** task state machine in `crates/core`; read PLAN and cited SPEC sections first. S-012 is complete: `cargo xtask gen` generates schema JSON/Markdown, `gen --check` detects missing/stale outputs without writing, and the offline gate checks freshness before fmt/Clippy/tests. S-013 and every later Rust step remain unported; core still has no domain logic. D-37/ADR-0014 malformed-Unicode rejection and valid-Unicode UTF-16 constraints remain unchanged.
 - Current Rust APIs: protocol primitives, concrete entity/supporting types, `entity_schemas()` / `supporting_schemas()`, and repository checks. Default checks are offline. `TimeZone` accepts archived Intl fixed offsets and named zones, rejects `Factory`, and exposes `to_jiff()` using only bundled data. `jiff-core` 0.1.4 and `jiff-tzdb` 0.1.9 preserve the seven-day release-age limit.
 - TypeScript reference: `git show ts-daemon-archive:<path>`, or a read-only worktree of that branch outside this repo.
 - Archived TypeScript MCP reference only (S-050, `packages/runtime` on `ts-daemon-archive`; Rust gateway/SDK integration is not ported yet): `@modelcontextprotocol/sdk` resolves to 1.32.2 under the 7-day release-age rule (upstream Codex pins 1.32.0). Its `LATEST_PROTOCOL_VERSION` is `2025-11-25`; `SUPPORTED_PROTOCOL_VERSIONS` adds 2025-06-18, 2025-03-26, 2024-11-05, 2024-10-07. Server side: `dist/esm/server/{index,mcp,streamableHttp}.js`. Plan: gateway = one loopback `node:http` server routing `/mcp/<sessionId>` with a constant-time bearer check, low-level `Server` + stateless `StreamableHTTPServerTransport` per request; tools sorted by name and pinned to a capability version (revocations apply immediately; additions need a version bump). Record the pinned revision/SDK in the S-055 ADR.

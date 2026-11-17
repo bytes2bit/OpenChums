@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+openchums-protocol = { path = "../crates/protocol" }
 serde_json.workspace = true
 regex.workspace = true
 

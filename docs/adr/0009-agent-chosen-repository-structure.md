@@ -8,10 +8,13 @@
 SPEC §4.2, PLAN §2. The owner delegated layout to the agent that begins implementation.
 
 ## Decision
-The layout, its rationale and dependency rules are recorded in root `AGENTS.md` (S-002) and enforced by
-`pnpm deps` (S-006): `packages/protocol`, `packages/core` (pure), `packages/runtime` (store, engine, gateway,
-connector host, services, daemon as directories with enforced boundaries), `packages/testkit`, `connectors/*`,
-and `harness/` for the reduced Rust fork. Packages are created only when a step needs them.
+The layout, its rationale and dependency rules are recorded in root `AGENTS.md` and enforced by
+`cargo xtask deps` (S-006). Since ADR-0012 it is one root Cargo workspace whose crates are the logical components:
+`openchums-protocol`, `openchums-core` (pure), `openchums-util`, `openchums-store`, `openchums-engine`,
+`openchums-gateway`, `openchums-testkit`, with later crates for the connector host, services and the daemon. It also
+holds `xtask` for repository tooling, `connectors/*`, and `harness/` as a separate Cargo workspace for the reduced
+Codex fork. Crates are created only when a step needs them. The first, TypeScript layout is on branch
+`ts-daemon-archive`.
 
 ## Consequences
 Later steps may refine the layout (e.g. after S-080/S-081 extraction evidence) by updating `AGENTS.md` and the

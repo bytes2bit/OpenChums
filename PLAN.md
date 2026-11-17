@@ -20,7 +20,7 @@ Every session, in this order. During initial bootstrap, before `AGENTS.md` and t
 2. Read the progress log. It names the next step and anything blocked.
 3. Read that step below, the spec sections it cites, and the relevant component documentation.
 4. Do the step. Nothing more.
-5. Run `pnpm check`. It must pass.
+5. Run `cargo xtask check`. It must pass.
 6. Update the progress log and commit, together, as one commit.
 7. Take the next step, or stop with a clean working tree.
 
@@ -29,7 +29,7 @@ Every session, in this order. During initial bootstrap, before `AGENTS.md` and t
 - **One step, one commit.** A step is small enough to review in one sitting and leaves the repository green.
 - If a step turns out to need groundwork in another component, do the groundwork as its own commit first, give it a sub-ID (`S-041a`), and record it in the progress log.
 - If a step is too big, split it the same way. Never merge two steps into one commit.
-- Never commit with `pnpm check` failing. Never make it pass by weakening, skipping or deleting a test.
+- Never commit with `cargo xtask check` failing. Never make it pass by weakening, skipping or deleting a test.
 
 ### 1.3 Commit format
 
@@ -62,7 +62,7 @@ Every session, in this order. During initial bootstrap, before `AGENTS.md` and t
 
 - Default checks never use the network, real credentials or real personal data. Fixtures are synthetic (spec D-22). Explicit live verification is separate, opt-in and uses synthetic inputs with the owner's test account.
 - The fake engine is the default in tests. Live inference runs only when `OPENCHUMS_LIVE_ENGINE=1`; a live build uses the extracted harness, never the installed `codex` CLI or upstream App Server.
-- Retain only required Codex harness code and dependencies; preserve pinned provenance and upstream licence/notices. Root checks include Rust, TypeScript and their internal IPC contract.
+- Retain only required Codex harness code and dependencies; preserve pinned provenance and upstream licence/notices. Root checks include every Rust workspace (daemon and harness) and their internal IPC contract.
 - OpenAI is the initial provider and ChatGPT sign-in the initial authentication method. Discover eligible model IDs, efforts and cache features on that path; never assume API-key behavior or silently fall back to API billing.
 - Keep the base continuation reusable across bounded Terra/Sol work. No Astra, cross-model cache-hit assumption, speculative warm-up calls or claim of subscription savings without evidence.
 - Use standard MCP/official SDKs. OpenChums connector metadata and helpers must not require a server or protocol fork.
@@ -83,10 +83,10 @@ Names such as `protocol`, `core`, `store`, `engine-codex` and `connector-host` i
 ### Boundaries the chosen layout must preserve
 
 - Domain decisions and state machines remain testable without provider/network or persistence I/O. Wire concrete implementations at the runtime composition boundary.
-- Shared schemas define OpenChums data and the validated TypeScript/Rust bridge contract. Business logic does not depend on Rust implementation internals.
+- Shared Rust types define OpenChums data and the validated bridge contract. Business logic does not depend on Rust implementation internals.
 - The fork includes only required Codex harness/support code. The bridge cannot depend on excluded upstream CLI/TUI, GUI or App Server surfaces. Preserve upstream provenance, licences and notices at the chosen locations.
 - The gateway remains the only model-directed external action path. Connectors and clients can be added without modifying core runtime implementation (INV-01, INV-13).
-- Offline tests use the fake engine by default. Checks cover the actual TypeScript/Rust code, generated contracts and meaningful dependency boundaries.
+- Offline tests use the fake engine by default. Checks cover the actual Rust code (daemon and harness workspaces), the bridge contract, generated documentation and meaningful dependency boundaries.
 
 The agent defines concrete import/dependency rules for its chosen structure, documents them in `AGENTS.md` and enforces them at S-006. Architectural responsibilities remain required; they do not imply one package per component.
 
@@ -103,12 +103,12 @@ Legend: 🔒 needs owner input. **M-n** marks a spec milestone. "Spec" lists the
 | S-000 | Initialize the OpenChums repository as the destination for the harness-only source fork. Add `.gitignore`, `.editorconfig`, `README.md` stub and a notice that OpenChums-authored licensing awaits D-28. Do not label imported upstream code as unlicensed. | First commit exists on `main`; README states the extraction scope. Upstream source import/provenance happens in S-080/S-081. | §4.3, §18 |
 | S-001 | Inspect the upstream harness/dependency shape and choose an initial repository layout under §2. Create the progress log from Appendix B at a chosen location. Keep the reviewed spec/plan canonical; relocation is optional. | Initial structure rationale and documentation/progress locations are ready to record in S-002; no speculative application scaffolding yet. Later extraction findings may refine the layout. | §4.2, D-36 |
 | S-002 | Write root `AGENTS.md` using Appendix A's requirements and the agent's S-001 choices, preserving machine/owner rules. | The structure rationale, actual document locations, logical-component mapping and initial dependency rules are recorded; subsequent paths/commands are added as introduced. A fresh agent can locate the contract and next step. | D-36 |
-| S-003 | Configure pnpm-managed TypeScript, strict typechecking, lint/format/tests and root `pnpm check` for the chosen layout; pin Node LTS. Choose the Rust/Cargo integration locations; S-081 activates its build/tests after extraction. | Initial checks pass and the chosen commands/locations are recorded in `AGENTS.md`. Once harness sources exist, root checks cannot silently omit them. | §4.6, D-36 |
+| S-003 | Configure the root Cargo workspace on a pinned Rust toolchain with formatting, Clippy, tests and the root `cargo xtask check` for the chosen layout. Choose the harness location; S-081 activates its build/tests after extraction. | Initial checks pass and the chosen commands/locations are recorded in `AGENTS.md`. Once harness sources exist, root checks cannot silently omit them. | §4.6, D-36 |
 | S-004 | Establish component documentation using Appendix C where useful. Add a scaffolding helper only if the chosen structure benefits from it. | Initial component documentation describes actual responsibilities/interfaces; any helper creates code that passes checks. No mandatory package-per-component generator. | §2 |
 | S-005 | Create only the initial modules and test support required by the next implementation steps in the chosen structure. Extend the `AGENTS.md` map as each is introduced. | A minimal starting skeleton passes checks; no requirement to pre-create every logical component or match a fixed tree. | §4.2, D-36 |
-| S-006 | Enforce the concrete dependency rules recorded in `AGENTS.md`, using checks appropriate to the chosen module/package/crate boundaries; wire them into `pnpm check`. | A deliberately illegal dependency fails the check, with a test demonstrating the intended boundary. | §2, INV-13 |
-| S-007 | CI workflow running `pnpm check` on push, and a commit-message check requiring a step ID. | CI config is present and its commands pass locally. | — |
-| S-008 | ADR template and records for D-04–D-07, D-09–D-10 and D-33–D-36. Mark owner decisions as settled; record reversible implementation details separately. | Records cover the fork-only scope, standard MCP, mixed TS/Rust stack, subscription auth, model routing, caching and agent-chosen structure; no obsolete App Server/no-fork recommendation. | §18 |
+| S-006 | Enforce the concrete dependency rules recorded in `AGENTS.md`, using checks appropriate to the chosen module/package/crate boundaries; wire them into `cargo xtask check`. | A deliberately illegal dependency fails the check, with a test demonstrating the intended boundary. | §2, INV-13 |
+| S-007 | CI workflow running `cargo xtask check` on push, and a commit-message check requiring a step ID. | CI config is present and its commands pass locally. | — |
+| S-008 | ADR template and records for D-04–D-07, D-09–D-10 and D-33–D-36. Mark owner decisions as settled; record reversible implementation details separately. | Records cover the fork-only scope, standard MCP, Rust stack (owner decision, ADR-0012), subscription auth, model routing, caching and agent-chosen structure; no obsolete App Server/no-fork recommendation. | §18 |
 
 ### Phase 1 — Protocol and domain logic (pure, no I/O)
 
@@ -116,7 +116,7 @@ Legend: 🔒 needs owner input. **M-n** marks a spec milestone. "Spec" lists the
 | --- | --- | --- | --- |
 | S-010 | `protocol`: primitives — typed IDs, timestamps, error envelope, `Result`, `Clock` and `IdGen` interfaces. | Unit tests pass. | §4.6 |
 | S-011 | `protocol`: entity schemas for every row of the data model. | Each schema has a valid and an invalid fixture test. | §5 |
-| S-012 | `protocol`: doc generation (`pnpm gen`) from schemas into the generated-documentation location recorded in `AGENTS.md`; check fails if generated output is stale. | Stale output fails `pnpm check`. | §4.6 |
+| S-012 | `protocol`: doc generation (`cargo xtask gen`) from schemas into the generated-documentation location recorded in `AGENTS.md`; check fails if generated output is stale. | Stale output fails `cargo xtask check`. | §4.6 |
 | S-013 | `core`: task state machine. | Table-driven tests cover every legal transition and reject every illegal one. | §6.1 |
 | S-014 | `core`: trigger evaluation — schedules in the Chum's timezone, dedupe keys, batch windows, idempotency key derivation. | Tests with a fake clock cover daylight-saving changes and redelivery. | §6.2, INV-08 |
 | S-015 | `core`: lease manager — acquire, heartbeat, expire, release. | Concurrent acquisition tests pass. | §6.3, INV-09 |
@@ -305,10 +305,10 @@ It MUST contain:
 - The actual repository map: source entry points, retained upstream harness/support code, bridge, domain logic, persistence, gateway, connectors/SDKs, clients, tests and fixtures. Include only locations that exist or are being introduced in the current step; extend the map as code lands.
 - The reasoning behind the chosen layout and concrete dependency rules that implement §2. State which logical components share a package or module and where enforced boundaries live.
 - Canonical locations of the specification, plan, progress log, ADRs, upstream provenance/patch inventory, generated code/docs and licence/notices. Keep links accurate if anything moves.
-- Working install, build, check, generation and test commands for the chosen TypeScript/Rust arrangement, including how offline/default checks differ from opt-in live verification. Never claim an unimplemented command works.
+- Working install, build, check, generation and test commands for the chosen Rust arrangement, including how offline/default checks differ from opt-in live verification. Never claim an unimplemented command works.
 - The session workflow, step/commit convention, progress and blocker recording, and rules for handling defaults versus owner decisions (§1).
 - The key invariants (§3 of the spec), especially gateway enforcement, credentials, durable state, connector independence, per-model cache boundaries and subscription/model restrictions.
-- Code conventions appropriate to the actual modules/crates, public interfaces and generated-file rules. Do not impose a TypeScript entry-point path or package naming pattern before choosing the layout.
+- Code conventions appropriate to the actual modules/crates, public interfaces and generated-file rules. Do not impose a crate naming pattern or entry-point path before choosing the layout.
 
 Keep `AGENTS.md` current in the same change as a new path, command or boundary. Later agents read it to discover the structure; this plan must not become a competing fixed directory map. Additional agent-specific instruction files are optional.
 

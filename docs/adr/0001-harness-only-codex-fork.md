@@ -13,7 +13,7 @@ Fork `openai/codex` at a pinned commit and retain only the harness: agent loop, 
 ChatGPT subscription auth and refresh, model capability discovery, context/compaction primitives, tool dispatch,
 sandbox and approval hooks, and the crates those paths need. Exclude the upstream CLI/TUI, GUI, App Server
 implementation and unrelated features. Never require an installed `codex` executable. An OpenChums-owned headless
-Rust bridge connects the harness to the TypeScript daemon over a versioned IPC contract (`AgentEngine`, §4.3).
+Rust bridge connects the harness to the daemon (a separate process; ADR-0012) over a versioned IPC contract (`AgentEngine`, §4.3).
 The engine interface exists for tests (fake engine) and integration, not to substitute for the fork.
 
 ## Consequences

@@ -10,10 +10,12 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0002](0002-standard-mcp.md) Standard MCP, metadata beside it | D-05, D-06 | Settled / default |
 | [0003](0003-client-api-json-rpc-websocket.md) Client API transport | D-07 | Default |
 | [0004](0004-sqlite-and-filesystem-store.md) SQLite + filesystem store | D-09 | Default |
-| [0005](0005-typescript-daemon-rust-harness.md) TS daemon, Rust harness | D-10 | Default |
+| [0005](0005-typescript-daemon-rust-harness.md) TS daemon, Rust harness | D-10 | Superseded by 0012 |
 | [0006](0006-chatgpt-subscription-openai.md) ChatGPT-subscription OpenAI | D-33 | Settled (owner) |
 | [0007](0007-model-routing-luna-terra-sol.md) Luna/Terra/Sol routing, no Astra | D-34 | Settled (owner) |
 | [0008](0008-openai-tuned-caching.md) OpenAI-tuned caching | D-35 | Settled (owner) |
 | [0009](0009-agent-chosen-repository-structure.md) Agent-chosen structure | D-36 | Settled / default |
-| [0010](0010-sqlite-driver-node-sqlite.md) SQLite driver: `node:sqlite` | D-09 | Default |
+| [0010](0010-sqlite-driver-node-sqlite.md) SQLite driver: `node:sqlite` | D-09 | Superseded by 0013 |
 | [0011](0011-gateway-action-pipeline.md) Gateway action pipeline | D-11, D-12 | Default |
+| [0012](0012-rust-daemon.md) Rust daemon | D-10 | Settled (owner) |
+| [0013](0013-sqlite-driver-rusqlite.md) SQLite driver: `rusqlite` (bundled) | D-09 | Default |

@@ -1,6 +1,6 @@
 # ADR-0005: TypeScript/Node daemon, Rust/Cargo harness and bridge
 
-- Status: Accepted (default, reversible in plan Phase 1, within D-04)
+- Status: Superseded by [ADR-0012](0012-rust-daemon.md) (owner decision: the daemon is Rust)
 - Date: 2026-11-17
 - Decision IDs: D-10 · Step: S-008
 

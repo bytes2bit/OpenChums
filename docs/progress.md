@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-053
+Next step: **Rust port** of S-003…S-052 (ADR-0012; see “Rust port” below), then S-053
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -47,7 +47,57 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-042 | a35f6e6 | 2026-11-17 | `packages/testkit`: `FakeClock` (+ `Timers` port in `runtime/src/util/timers.ts`), `SequentialIds`, `tempDir`, `startScenario` (<1 s). Phase 3 complete. |
 | S-050 | 09beacf | 2026-11-17 | Gateway on the official MCP SDK 1.32.2 (loopback, per-session bearer, stateless Streamable HTTP). Tool-surface rules in `core/src/tools.ts`: listing = pinned version ∩ currently permitted (revocations immediate), additions need `refreshCapabilities`. `chum.*` tools are not narrowed by a skill's `neededTools` (decision). `mcpToolInvoker` connects the fake engine to the gateway. |
 | S-051 | eaa42c6 | 2026-11-17 | `ActionPipeline` (`runtime/src/gateway/pipeline.ts`): classify → policy → outbox (payload stored as an artifact whose hash is the payload hash) → hold/deny/notify/ask; `approve`/`deny`/`reconsider` for the Client API and recovery. Tests in `testkit/test/gateway-pipeline.test.ts` incl. an MCP end-to-end path. ADR-0011. |
-| S-052 | (this) | 2026-11-17 | `chum.*` runtime tools (`gateway/runtime-tools.ts`): artifact get/put, ask_user (message + blocker alert), memory propose (label ceilings) / search, task.update (owner only; cannot succeed with unfinished actions; releases leases). Deps hold no secret store or grant/policy repository; INV-04/05 tests enumerate the surface. Pipeline executor now receives the session. |
+| S-052 | ed40fbc | 2026-11-17 | `chum.*` runtime tools (`gateway/runtime-tools.ts`): artifact get/put, ask_user (message + blocker alert), memory propose (label ceilings) / search, task.update (owner only; cannot succeed with unfinished actions; releases leases). Deps hold no secret store or grant/policy repository; INV-04/05 tests enumerate the surface. Pipeline executor now receives the session. |
+
+The table above records the **TypeScript** implementation, kept on the local branch `ts-daemon-archive`
+(`ed40fbc`). The owner then made the daemon Rust (ADR-0012), and those steps are being ported; see below.
+
+## Rust port (ADR-0012)
+
+Work happens on the local branch `rust-port`; `main` stays at `ed40fbc` until the owner reviews and merges.
+Each port commit cites the original step ID (`refactor(<scope>): port … to Rust [S-nnn]`), carries over that
+step's tests with the same INV/SC IDs, and fills its row here. Rows read `pending` until ported.
+
+| Step | Port commit | Rust location | Tests (TS → Rust) | Note |
+| --- | --- | --- | --- | --- |
+| S-008 | (this) | `docs/` | — | Owner decision recorded: ADR-0012 (Rust daemon), ADR-0013 (`rusqlite`); SPEC v0.6, PLAN, AGENTS.md, components index. |
+| S-003 | pending | workspace, `xtask/` | — | Cargo workspace, toolchain pin, `cargo xtask check`; TS tooling removed. |
+| S-004 | pending | crate READMEs | — | |
+| S-005 | pending | `crates/protocol`, `crates/core` | — | |
+| S-006 | pending | `xtask` deps | 7 → | |
+| S-007 | pending | CI, `xtask` check-commits, hook | 2 → | |
+| S-010 | pending | `crates/protocol` | 9 → | |
+| S-011 | pending | `crates/protocol` | 5 → | |
+| S-012 | pending | `xtask` gen, `docs/generated` | 2 → | |
+| S-013 | pending | `crates/core` | 7 → | |
+| S-014 | pending | `crates/core` | 19 → | cron + trigger |
+| S-015 | pending | `crates/core` | 5 → | |
+| S-016 | pending | `crates/core` | 7 → | |
+| S-017 | pending | `crates/core` | 9 → | |
+| S-018 | pending | `crates/core` | 6 → | |
+| S-019 | pending | `crates/core` | 8 → | |
+| S-020 | pending | `crates/core` | 10 → | |
+| S-021 | pending | `crates/core` | 8 → | |
+| S-022 | pending | `crates/core` | 7 → | |
+| S-023 | pending | `crates/core`, `crates/protocol` | 4 → | port traits + engine boundary types |
+| S-024 | pending | `crates/core` | 11 → | |
+| S-025 | pending | `crates/core` | 6 → | |
+| S-030 | pending | `crates/store`, `crates/util` | 5 → | ADR-0013 |
+| S-031 | pending | `crates/store` | 4 → | |
+| S-032 | pending | `crates/store` | 5 → | |
+| S-033 | pending | `crates/store` | 4 → | |
+| S-034 | pending | `crates/store` | 5 → | |
+| S-035 | pending | `crates/store` | 6 → | |
+| S-036 | pending | `crates/store` | 5 → | |
+| S-037 | pending | `crates/store`, `crates/util` | 3 → | |
+| S-038 | pending | `crates/store` | 2 → | |
+| S-039 | pending | `crates/store` | 1 → | |
+| S-040 | pending | `crates/engine` | 3 → | |
+| S-041 | pending | `crates/engine` | 4 → | |
+| S-042 | pending | `crates/testkit` | 4 → | |
+| S-050 | pending | `crates/gateway`, `crates/core` | 11 + 9 → | tool surfaces in core |
+| S-051 | pending | `crates/gateway` | 25 → | |
+| S-052 | pending | `crates/gateway` | 12 → | |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
@@ -59,9 +109,12 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | 0001–0009 | S-008 | Records of settled owner decisions and retained defaults (see `docs/adr/README.md`). |
 | 0010 | S-030 | SQLite driver is the built-in `node:sqlite` (no native addon). |
 | 0011 | S-051 | Gateway pipeline: outbox payload artifact, non-blocking approval, external actions need a task. |
+| 0012 | S-008 | Owner decision: the daemon and all OpenChums code are Rust; harness stays a separate workspace. Supersedes 0005. |
+| 0013 | S-030 | SQLite driver is `rusqlite` (bundled). Supersedes 0010. |
 
 ## Notes for the next session
-- **Resume at S-053** (taint tracking), then S-054 → S-059 and Phase 5 (S-060 → S-065) to reach **M1**.
+- **Resume with the Rust port** (table above), then S-053 (taint tracking) → S-059 and Phase 5 (S-060 → S-065) to reach **M1**.
+- TypeScript reference: `git show ts-daemon-archive:<path>`, or a read-only worktree of that branch outside this repo.
 - MCP SDK (installed at S-050 into `packages/runtime`; record the pin and negotiation in the S-055 ADR): `@modelcontextprotocol/sdk` resolves to 1.32.2 under the 7-day release-age rule (upstream Codex pins 1.32.0). Its `LATEST_PROTOCOL_VERSION` is `2025-11-25`; `SUPPORTED_PROTOCOL_VERSIONS` adds 2025-06-18, 2025-03-26, 2024-11-05, 2024-10-07. Server side: `dist/esm/server/{index,mcp,streamableHttp}.js`. Plan: gateway = one loopback `node:http` server routing `/mcp/<sessionId>` with a constant-time bearer check, low-level `Server` + stateless `StreamableHTTPServerTransport` per request; tools sorted by name and pinned to a capability version (revocations apply immediately; additions need a version bump). Record the pinned revision/SDK in the S-055 ADR.
 - Design hooks already in place for Phase 4/5: `FakeEngine` takes a `ToolInvoker` (wire it to an MCP client of the session gateway at S-050); policy (`evaluatePolicy`), grant matching, action lifecycle and `payloadHash` are in `core`; repositories for actions/grants/alerts/audit exist; `recoverOnOpen` exists for S-064; `Timers` port + `FakeClock` exist for the scheduler (S-061).
 - Scenario tests (SC-01…SC-03) go in `packages/testkit/test/`; extend `startScenario` to boot the daemon once S-060 lands.

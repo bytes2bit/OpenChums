@@ -1,6 +1,6 @@
 # OpenChums — Specification
 
-Version 0.5 · 2026-11-17 · Supersedes v0.4
+Version 0.6 · 2026-11-17 · Supersedes v0.5
 Status: working draft updated to the owner's architecture decisions. Harness extraction, subscription access and baseline cache capabilities must be verified before M3; M4 requires cache replay evidence. Later milestones retain the gates in §18. This revision changes documentation only.
 
 ## 0. How to read this document
@@ -189,7 +189,7 @@ The harness bridge MUST satisfy:
 
 **Extraction scope.** Retain the agent loop, request/stream handling, subscription authentication and refresh, model capability discovery, context/compaction primitives, tool dispatch, sandbox and approval hooks, plus dependencies required by those paths. Adapt coding-specific defaults, prompts and tool registrations to OpenChums. Do not bring in the upstream CLI/TUI, GUI, App Server implementation or unrelated product features. A source inventory MUST record retained code, exclusions, dependency reasons, upstream commit, licence and notices. Physical extraction and a dependency audit must prove the harness builds independently of the excluded surfaces.
 
-**Embedding.** The retained harness is Rust. A small OpenChums-owned headless bridge connects it to the TypeScript daemon through a versioned internal IPC contract. This bridge is not the upstream App Server and MUST NOT require the `codex` executable. Exact crate boundaries and IPC framing are verified during extraction; no stable upstream library API is assumed. Harness configuration, auth and session state are isolated under the runtime home; personal Codex configuration, MCP servers and credentials are not imported implicitly.
+**Embedding.** The retained harness is Rust. A small OpenChums-owned headless bridge connects it to the daemon, which runs it as a separate process, through a versioned internal IPC contract. This bridge is not the upstream App Server and MUST NOT require the `codex` executable. Exact crate boundaries and IPC framing are verified during extraction; no stable upstream library API is assumed. Harness configuration, auth and session state are isolated under the runtime home; personal Codex configuration, MCP servers and credentials are not imported implicitly.
 
 **Fake engine.** A scripted engine implementing the same interface is a first-class test implementation; its source location follows D-36. All core and scenario tests run against it, with no network and no credentials.
 
@@ -225,9 +225,11 @@ $OPENCHUMS_HOME/
 
 Secrets go to the OS keychain where one exists, otherwise to an encrypted file whose key is supplied at start. Backup and migration are a stop, a copy of this directory, and a start.
 
-### 4.6 Stack `[DEFAULT]` (D-10)
+### 4.6 Stack `[OWNER]` (D-10)
 
-TypeScript on a pinned Node.js LTS, managed with pnpm, for the OpenChums daemon and SDKs. The extracted Codex harness and headless bridge retain Rust/Cargo, with a pinned toolchain. The implementing agent chooses the package/workspace/crate arrangement and source locations (D-36). Root checks cover the actual TypeScript/Rust code and IPC contract. Do not port the harness to TypeScript just to match the daemon. Shared schemas define the OpenChums data shapes and internal bridge messages, with generated bindings/validation at the Rust boundary; no package named `protocol` is required. Skill scripts remain subprocesses in any language.
+Rust, built with Cargo on a pinned toolchain, for everything OpenChums writes: the daemon, domain logic, store, gateway, connector host, builtin connectors and repository tooling. The extracted Codex harness and the headless bridge are Rust too. The daemon runs the bridge as a separate process over a versioned internal IPC contract. Bridge messages are the shared OpenChums Rust types, validated on both sides, so no cross-language binding generation is needed. The implementing agent chooses the crate/workspace arrangement and source locations (D-36); no crate named `protocol` is required. Root checks cover all Rust code (daemon and harness), the IPC contract and generated schema documentation.
+
+Stored and wire formats are language-neutral JSON (entities, the Client API, MCP), so clients and third-party connectors may use any language. For example, a Tauri desktop client speaks the Client API and may run the daemon as a sidecar. Skill scripts remain subprocesses in any language.
 
 ### 4.7 Provider and subscription access `[OWNER]` (D-33)
 
@@ -769,6 +771,7 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 | D-33 | Initial provider is OpenAI, using an eligible ChatGPT subscription through retained Codex auth/transport. Other providers and API-key billing are outside initial scope. |
 | D-34 | Configurable `gpt-luna-6` base; dynamically raise supported reasoning effort and/or use GPT-6.1 Terra or Sol when needed. No Astra. Validate exact IDs and account access. |
 | D-35 | OpenAI-tuned caching and bounded per-model continuations are required to reduce routine subscription usage. Measure actual behavior; never assume cross-model cache transfer or API discounts equal subscription quota savings. |
+| D-10 | The daemon, domain logic, store, gateway, connector host, builtin connectors and repository tooling are Rust (pinned toolchain, Cargo), like the extracted harness and headless bridge, which runs as a separate process over a versioned IPC contract using shared Rust types. Replaces the v0.5 TypeScript default (v0.6). |
 | D-36 | The agent that begins implementation chooses the repository structure after inspecting the harness, records the actual layout, dependency rules and commands in root `AGENTS.md`, and keeps them current. No fixed folder tree, package list or mandatory documentation move is prescribed. Routine layout decisions need no further owner approval. |
 
 ### Implementation defaults retained or updated in this revision
@@ -779,7 +782,6 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 | D-07 | `[DEFAULT]` | Client API is JSON-RPC 2.0 over WebSocket with a resumable event stream. Clients are not MCP servers. | M2 |
 | D-08 | `[DEFAULT]` | One authoritative host. Migration by directory copy. | M8 |
 | D-09 | `[DEFAULT]` | SQLite plus filesystem under one home directory. | M1 |
-| D-10 | `[DEFAULT]` | TypeScript/Node LTS daemon and SDKs; Rust/Cargo extracted harness and headless bridge. OpenChums schemas generate validated bridge contracts. | Phase 1 of the plan, within D-04 |
 | D-11 | `[DEFAULT]` | External writes default to approval before execution; grants convert to notify-on-execution. No silent mode. | Owner may veto any time |
 | D-12 | `[DEFAULT]` | Private workspace is the Chum's directory under the runtime home; everything else is external. | M2 |
 | D-13 | `[DEFAULT]` | Every session kind is isolated, not only learning. | M1 |
@@ -816,6 +818,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 — Rust daemon (owner decision)
+
+The owner made D-10 an owner decision: the daemon and everything OpenChums writes are Rust, in one language with the extracted harness. The harness bridge still runs as a separate process over a versioned IPC contract, now using shared Rust types instead of generated cross-language bindings. Wire and storage formats, the Client API, standard MCP and every other decision are unchanged. The steps first implemented in TypeScript (S-003 to S-052) are ported (ADR-0012, ADR-0013).
 
 ### v0.5 — Repository structure delegated to the implementing agent
 

@@ -1,6 +1,6 @@
 # ADR-0010: SQLite driver is Node's built-in `node:sqlite`
 
-- Status: Accepted (default, reversible)
+- Status: Superseded by [ADR-0013](0013-sqlite-driver-rusqlite.md) (Rust port)
 - Date: 2026-11-17
 - Decision IDs: D-09 · Step: S-030
 

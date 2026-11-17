@@ -2,6 +2,11 @@
 
 Read this first, every session. Then read [docs/progress.md](docs/progress.md) for the next step and blockers.
 
+> **Rust port in progress (ADR-0012).** The daemon is moving from TypeScript to Rust. Until `docs/progress.md`
+> marks the port complete, paths and commands marked *port* may not exist yet. The TypeScript implementation of
+> S-003…S-052 is kept on the local branch `ts-daemon-archive` as the behavioural reference. The commit that
+> completes the port removes this note.
+
 ## Machine rules (CachyOS / Arch) — preserve verbatim
 
 This machine runs CachyOS (Arch). Installing packages the wrong way breaks it.
@@ -21,7 +26,11 @@ Settled owner decisions (do not reopen; see SPEC §18):
 - **Harness-only Codex fork** (D-04): extract only the Codex agent loop, transport, ChatGPT auth/refresh, model
   discovery, context primitives, tool dispatch, sandbox/approval hooks and their required dependencies.
   Never bring in the upstream CLI/TUI, GUI, App Server implementation, or require an installed `codex`.
-- **Standard MCP** (D-05) with official SDKs. No MCP fork or private dialect. OpenChums metadata sits beside MCP.
+- **Standard MCP** (D-05) with official SDKs (Rust: `rmcp`). No MCP fork or private dialect. OpenChums metadata
+  sits beside MCP.
+- **Rust everywhere OpenChums writes code** (D-10, ADR-0012): daemon, domain logic, store, gateway, connector host,
+  builtin connectors and tooling, plus the harness and its bridge. Wire/storage JSON formats are unchanged and
+  language-neutral; clients (e.g. a later Tauri app) speak the Client API.
 - **ChatGPT-subscription OpenAI inference** (D-33). No other providers, no silent API-key billing fallback.
 - **Models** (D-34): configurable `gpt-luna-6` base; escalate effort and/or GPT-6.1 Terra / Sol; **never Astra**.
 - **Cache-aware context and routing** (D-35): stable versioned prefixes, bounded per-model continuations,
@@ -34,94 +43,106 @@ Settled owner decisions (do not reopen; see SPEC §18):
 | --- | --- |
 | Specification (contract) | [SPEC.md](SPEC.md) |
 | Implementation plan (order, workflow) | [PLAN.md](PLAN.md) |
-| Progress log (next step, blockers) | [docs/progress.md](docs/progress.md) |
+| Progress log (next step, blockers, port tracking) | [docs/progress.md](docs/progress.md) |
 | ADRs | [docs/adr/](docs/adr/README.md) (template `0000-template.md`, index in `README.md`) |
 | Component index and README outline | [docs/components.md](docs/components.md) |
-| Generated schema docs | `docs/generated/` (`pnpm gen`; never edit by hand) |
+| Generated schema docs | `docs/generated/` (`cargo xtask gen`; never edit by hand) |
 | Upstream provenance / patch inventory | `docs/upstream/` (from S-080); imported licence/notices beside the code in `harness/` (S-081) |
 | Licence | Upstream Apache-2.0 for imported Codex code; OpenChums-authored code unlicensed pending D-28 |
 
 ## Repository layout
 
-Only rows marked *present* exist. Extend this table in the same commit that introduces a path.
+Status: *present* exists now; *port* exists once the Rust port reaches it; *planned* arrives with the named step.
+Extend this table in the same commit that introduces a path.
 
 | Path | Status | Logical components (PLAN names) |
 | --- | --- | --- |
 | `SPEC.md`, `PLAN.md`, `README.md` | present | contract, plan |
 | `docs/` | present | progress log, ADRs, generated docs, upstream provenance |
-| `.github/workflows/ci.yml` | present | CI: `pnpm install --frozen-lockfile`, `pnpm check`, commit-message check |
-| `.githooks/` | present | local git hooks (`commit-msg`) |
-| `scripts/` | present | repo tooling run by Node directly (`scripts/lib` pure logic, `scripts/test` tests) |
-| `packages/protocol` | present | `protocol`: primitives, entity schemas, Client API and bridge message schemas |
-| `packages/core` | present | `core`: pure domain logic and port interfaces |
-| `packages/runtime` | present | `store`, `engine`, `engine-fake`, `gateway`, `connector-host`, scheduler, coordinator, session manager, `runtime` daemon |
-| `packages/testkit` | present | `testkit`: fake clock/IDs, temp home, scenario harness, fake connector |
-| `connectors/<name>` | planned (S-059) | builtin connectors, each a standalone standard MCP server package |
-| `harness/` | planned (S-081) | reduced Codex Rust fork (`engine-codex` upstream side) and the OpenChums headless bridge |
+| `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, `rustfmt.toml` | port | root workspace, pinned toolchain (1.99.1), `cargo xtask` alias |
+| `xtask/` | port | repository tooling: `check`, `deps`, `gen`, `check-commits` |
+| `.github/workflows/ci.yml` | port | CI: `cargo xtask check` and the commit-message check |
+| `.githooks/` | port | local `commit-msg` hook (`cargo xtask check-commits --file`) |
+| `crates/protocol` (`openchums-protocol`) | port | `protocol`: primitives, entity types, engine bridge messages, JSON Schema |
+| `crates/core` (`openchums-core`) | port | `core`: pure domain logic and port traits |
+| `crates/util` (`openchums-util`) | port | redaction registry, `Timers`, system clock |
+| `crates/store` (`openchums-store`) | port | `store`: SQLite + files, migrations, repositories, secret stores, recovery |
+| `crates/engine` (`openchums-engine`) | port | `engine`, `engine-fake`: turn runner, E1–E6 contract suite, fake engine, gateway MCP client |
+| `crates/gateway` (`openchums-gateway`) | port | `gateway`: session MCP endpoint, tool surfaces, action pipeline, `chum.*` tools |
+| `crates/testkit` (`openchums-testkit`) | port | `testkit`: fake clock/IDs, temp home, scenario harness; cross-crate and scenario tests in `tests/` |
+| `crates/connector-host` | planned (S-054) | `connector-host`: manifests, lifecycle, supervision, MCP clients, events, trust |
+| `crates/services` | planned (S-061) | scheduler + event router, coordinator, session manager |
+| `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | planned (S-060) | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
+| `connectors/<name>` | planned (S-059) | builtin connectors, each a standalone standard MCP server crate (`rmcp`) |
+| `harness/` | planned (S-081) | separate Cargo workspace: reduced Codex Rust fork + OpenChums headless bridge crate |
 
 ### Why this layout
 
 - **Upstream shape.** `openai/codex` is a 174-crate Cargo workspace (`codex-rs/`, Rust 1.99.1). The
-  `codex-core` + `codex-login` closure is 97 crates and already excludes `cli`, `tui`, `exec` and `app-server`;
-  it does include the `codex-app-server-protocol` *types* crate (flagged for S-080). The harness therefore
-  stays a Cargo workspace of retained crates under one directory (`harness/`), isolated from TypeScript
-  tooling, with the OpenChums bridge as one more crate in that workspace. The daemon talks to it only over a
-  versioned IPC contract whose schemas live in `packages/protocol`.
-- **`protocol` is its own package** because clients, the CLI, the connector SDK and the Rust bridge codegen
-  must consume schemas without depending on the runtime.
-- **`core` is its own package** so that "domain logic has no I/O" is enforced by the package manager: `core`
-  does not declare SQLite, MCP or network dependencies, so it cannot import them.
-- **One `runtime` package** holds the subsystems that share one process and lifecycle (store, engine adapters,
-  gateway, connector host, services, daemon). Splitting them into packages adds ceremony without stronger
-  guarantees; their boundaries are enforced by the dependency checker instead (S-006).
-- **Connectors live outside the runtime** as separate packages so adding one changes no core runtime file
-  (INV-13). Clients and SDKs get their own packages when their steps arrive.
-- **pnpm workspace at the repository root**, with the Cargo workspace in `harness/` driven from root scripts.
+  `codex-core` + `codex-login` closure is 97 crates. It excludes `cli`, `tui`, `exec` and `app-server` but includes
+  the `codex-app-server-protocol` *types* crate (flagged for S-080). The harness stays a **separate** Cargo
+  workspace under `harness/`, which keeps upstream pins, lints and the lockfile isolated (easier rebases, no
+  `links` conflicts such as `libsqlite3-sys`). The bridge crate there depends on `openchums-protocol` by path.
+  The daemon runs the bridge as a child process over a versioned IPC contract using those shared types.
+- **Crates are the component boundaries.** Unlike the earlier TypeScript layout, Rust crates enforce dependency
+  direction at compile time at no extra cost, so each logical component is its own crate. Crates are created
+  only when a step needs them.
+- **`protocol` stays dependency-light** so the CLI, connectors, the bridge and future clients can use the types
+  without pulling in the runtime.
+- **`core` has no I/O.** It declares no async runtime, SQLite, MCP, HTTP or process crates, so it cannot use them;
+  `cargo xtask deps` also scans its source for I/O, ambient time and randomness.
+- **Connectors live outside the daemon** as separate crates (ordinary MCP servers), so adding one changes no core
+  runtime file (INV-13).
+- **The composition root is a library** (`openchums-daemon`) with a thin `openchumsd` binary, so a later Tauri
+  client can run the daemon as a sidecar or embed it.
 
-### Dependency rules (enforced by `pnpm deps`)
+### Dependency rules (enforced by `cargo xtask deps`)
 
-1. `protocol` depends only on its schema library. No other workspace package.
-2. `core` depends only on `protocol`. No Node I/O built-ins (`node:fs`, `node:net`, `node:sqlite`,
-   `node:child_process`, `node:http`, …); `node:crypto` is allowed for hashing only. No `Date.now()` /
-   `Math.random()` — time and IDs come through `Clock` / `IdGen`.
-3. Inside `runtime/src`, each subsystem directory imports only `protocol`, `core`, `runtime/src/util`, its own
-   files and its declared third-party libraries. Only the composition root (`runtime/src/daemon`) wires
-   subsystems together; the package entry `runtime/src/index.ts` may re-export them.
-4. `connectors/*` never import `runtime` or `core`; they are ordinary MCP servers.
-5. Nothing imports `testkit` except tests. Scenario tests live in `packages/testkit/test/` so `runtime` never
-   depends on `testkit` (no workspace cycle).
-6. Rust (from S-081): the bridge crate may depend on retained harness crates; no retained crate may depend on an
-   excluded upstream surface (CLI/TUI, GUI, App Server implementation).
+1. `openchums-protocol` depends on no workspace crate. Third-party: `serde`, `serde_json`, `schemars`, `thiserror`,
+   `jiff` only.
+2. `openchums-core` depends only on `openchums-protocol` plus pure crates (`serde`, `serde_json`, `sha2`, `hex`,
+   `jiff`, `thiserror`). No async runtime, SQLite, MCP, HTTP or process crates. Its source may not use `std::fs`,
+   `std::net`, `std::process`, `std::env`, `std::thread`, `SystemTime::now`, `Instant::now`,
+   `jiff::Timestamp::now`, `Zoned::now` or randomness — time and IDs come through `Clock` / `IdGen`; `sha2` is
+   for hashing only.
+3. `openchums-util` depends only on `openchums-protocol` (plus small pure crates such as `regex`).
+4. Subsystem crates (`store`, `engine`, `gateway`, later `connector-host`, `services`) depend only on `protocol`,
+   `core`, `util` and their declared third-party crates — never on each other. They cooperate through the port
+   traits in `core`. Only `openchums-daemon` (the composition root) depends on several subsystem crates.
+5. `connectors/*` never depend on `openchums-core` or any subsystem/daemon crate; they are ordinary MCP servers.
+6. `openchums-testkit` appears only under `[dev-dependencies]`. Cross-crate and scenario tests live in
+   `crates/testkit/tests/`.
+7. Every OpenChums crate starts with `#![forbid(unsafe_code)]`.
+8. Harness (from S-081): the bridge crate may depend on retained harness crates and `openchums-protocol`; no
+   retained crate may depend on an excluded upstream surface (CLI/TUI, GUI, App Server implementation). The root
+   workspace never depends on harness crates; it reaches the bridge over IPC only.
 
 ## Commands
 
-Only commands listed here work. Add one in the same commit that makes it work.
+Only commands listed here work (*port*: once the port lands). Add one in the same commit that makes it work.
 
-Toolchain: Node 26 LTS (`.node-version`), pnpm 12.19 (`packageManager` in `package.json`; on this machine
-pnpm lives at `~/.local/bin/pnpm` — put `~/.local/bin` on `PATH`). Rust/Cargo arrives with the harness (S-081).
+Toolchain: Rust 1.99.1 via rustup (pinned in `rust-toolchain.toml`, with `clippy` and `rustfmt`; already
+installed on this machine). The repository has no Node or pnpm.
 
-| Command | Does |
-| --- | --- |
-| `pnpm install` | Install workspace dependencies (releases younger than 7 days are refused; see `pnpm-workspace.yaml`). |
-| `pnpm check` | The gate for every commit: `deps` → `gen:check` → `typecheck` → `lint` → `test`. Offline. |
-| `pnpm deps` | `node scripts/check-deps.ts`: enforces the dependency rules above (rules live in `scripts/lib/deps.ts`, tests in `scripts/test/`). |
-| `pnpm gen` | Regenerate `docs/generated/` (entity JSON Schema + Markdown) from `packages/protocol`. Commit the output. |
-| `pnpm gen:check` | Fails if generated files are stale (part of `pnpm check`). |
-| `pnpm typecheck` | `tsc -p tsconfig.json` (TypeScript 7, no emit) over every package, connector and script. |
-| `pnpm lint` | `biome check .` — lint + formatting check for TS/JSON (Markdown is not formatted by tooling). |
-| `pnpm format` | `biome check --write .` — apply formatting and safe fixes. |
-| `pnpm check:commits [<range>]` | Validates commit messages (PLAN §1.3) over a git range (default: all of `HEAD`). |
-| `git config core.hooksPath .githooks` | Enables the local `commit-msg` hook that runs the same check (already set in this clone). |
-| `pnpm test` | `vitest run` over `packages/*/test`, `connectors/*/test`, `scripts/test`. |
+| Command | Status | Does |
+| --- | --- | --- |
+| `cargo xtask check` | port | The gate for every commit: `deps` → `gen --check` → `fmt --check` → `clippy --workspace --all-targets -D warnings` → `test --workspace`. Offline once dependencies are fetched. |
+| `cargo xtask deps` | port | Enforces the dependency rules above (crate graph via `cargo metadata` + `core` source scan); its own tests show illegal dependencies fail. |
+| `cargo xtask gen` | port | Regenerates `docs/generated/` (entity JSON Schema + Markdown) from `openchums-protocol`. Commit the output. |
+| `cargo xtask gen --check` | port | Fails if generated files are stale (part of `check`). |
+| `cargo xtask check-commits [<range>]` | port | Validates commit messages (PLAN §1.3) over a git range (default: all of `HEAD`). |
+| `git config core.hooksPath .githooks` | port | Enables the local `commit-msg` hook (already set in this clone). |
+| `cargo fmt` | port | Applies formatting (`rustfmt.toml`). |
+| `cargo test -p <crate>` | port | One crate's tests. |
 
 Default checks are offline: no network, no credentials, fake engine. Live verification is opt-in only
-(`OPENCHUMS_LIVE_ENGINE=1`, from M3) and never runs inside `pnpm check`.
+(`OPENCHUMS_LIVE_ENGINE=1`, from M3) and never runs inside `cargo xtask check`.
 
 ## Session workflow (PLAN §1)
 
 1. Read this file, then `docs/progress.md`; read the next step in PLAN §3 and the spec sections it cites.
 2. Do that one step only. Groundwork gets its own sub-ID (`S-041a`) and commit.
-3. `pnpm check` must pass. Never weaken, skip or delete a test to make it pass.
+3. `cargo xtask check` must pass. Never weaken, skip or delete a test to make it pass.
 4. Update `docs/progress.md` (and this file if paths/commands/boundaries changed) in the same commit.
 5. Commit: `<type>(<scope>): <summary> [S-nnn]`, body with the why and spec IDs, one step ID per commit.
    New dependencies get a one-line justification in the commit body.
@@ -141,15 +162,23 @@ record under **Blocked** in the progress log with evidence and move to independe
 - INV-13 adding a connector/client changes no core runtime file. INV-15 no model call for bookkeeping.
 - INV-17 cache-aware prefixes/continuations, never relied on for correctness or authority.
   INV-18 subscription-first OpenAI, Luna base, Terra/Sol escalation, never Astra, no silent provider switch.
-- Tests covering an invariant or scenario name it: `it("INV-03: …")`, `it("SC-01: …")`.
+- Tests covering an invariant or scenario carry the ID in the name: `fn inv_03_…()`, `fn sc_01_…()`.
 
 ## Code conventions
 
-- TypeScript is run directly by Node's type stripping; there is no build step for development. Therefore only
-  erasable syntax is allowed (`erasableSyntaxOnly`: no `enum`, no parameter properties, no namespaces), and
-  relative imports use the `.ts` extension. Type-only imports use `import type` (`verbatimModuleSyntax`).
-- ESM everywhere (`"type": "module"`). Strict TypeScript with `noUncheckedIndexedAccess`.
-- Workspace packages export their `src/index.ts` through `package.json` `exports`; import other packages only
-  through that entry point, never by relative path into another package.
-- Tests live in `<package>/test/**/*.test.ts` and use Vitest. Invariant/scenario tests carry the ID in the name.
-- Biome owns formatting; run `pnpm format` before committing. Markdown is hand-formatted.
+- Edition 2024. `#![forbid(unsafe_code)]` in every crate. Clippy clean under `-D warnings`; `rustfmt` owns
+  formatting (`max_width = 110`). Markdown is hand-formatted.
+- Each crate exposes its API from `lib.rs`; other crates use only that public API.
+- **JSON shapes are fixed by the entity schemas** (`docs/generated/entities.schema.json`): serde
+  `rename_all = "camelCase"`, enum strings exactly as specified (`external.reversible`, `waiting_approval`, …),
+  `deny_unknown_fields` on every entity (strict). Changing a stored or wire shape is a spec change.
+- Validate at boundaries. IDs are newtypes with validated constructors (`<prefix>_<6–48 lowercase alnum>`);
+  `EpochMs(i64)`; entities are validated after deserialisation (store reads, bridge, Client API).
+- Errors: `thiserror` in libraries; `ErrorEnvelope` carries plain-language messages and never secrets or payload
+  content. Every log line and error passes through the redaction registry (INV-05).
+- Async: `tokio`. Async port traits are dyn-compatible (`async-trait` or boxed futures); repository ports stay
+  synchronous (ADR-0013).
+- Tests: unit tests in `#[cfg(test)] mod tests`, integration tests in `tests/`.
+- Dependencies: justify each new crate in one line of the commit body. Prefer the versions the pinned upstream
+  `codex-rs` uses for crates we share (`tokio`, `rmcp`, `serde`, `schemars`, `axum`, …), so the bridge and the
+  daemon agree. Only take releases at least 7 days old.

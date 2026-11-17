@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@openchums/core": "workspace:*",
-    "@openchums/protocol": "workspace:*"
+    "@openchums/protocol": "workspace:*",
+    "zod": "^4.6.7"
   }
 }

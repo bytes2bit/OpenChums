@@ -1,3 +1,5 @@
 export * from "./db.ts";
 export * from "./home.ts";
 export * from "./migrate.ts";
+export { MIGRATIONS } from "./migrations/index.ts";
+export * from "./repos-chum.ts";

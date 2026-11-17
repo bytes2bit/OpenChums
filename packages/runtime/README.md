@@ -12,8 +12,12 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
 - `store/db.ts` — `openDatabase` (WAL, foreign keys, `transaction` with nesting), `journalMode`.
 - `store/migrate.ts` — forward-only `migrate` runner with `schema_migrations`.
 - `store/home.ts` — `initHome`, `homeLayout`, `chumLayout`, `initChumDirs` (§4.5 layout, private permissions).
+- `store/migrations/` — `MIGRATIONS` (append-only; one file per migration).
+- `store/json.ts` — row convention: constraint/query columns plus the full entity in `data`, validated on read.
+- `store/repos-chum.ts` — `chumRepository`, `responsibilityRepository`, `triggerRepository`.
 
-**Dependencies.** `@openchums/protocol`, `@openchums/core`, Node built-ins (`node:sqlite`, `node:fs`, …).
+**Dependencies.** `@openchums/protocol`, `@openchums/core`, `zod` (schema types in generic helpers), Node built-ins
+(`node:sqlite`, `node:fs`, …).
 
 **Invariants/scenarios.** INV-05 (secrets outside SQLite), INV-07 (runtime owns truth), INV-08 (uniqueness in the
 database). SC-01–SC-03 at M1.

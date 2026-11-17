@@ -32,7 +32,7 @@ fn crash_child() {
     action_repository(&db).insert(&a).unwrap();
     a.state = ActionState::Executing;
     a.updated_at = at(T0 + 2);
-    action_repository(&db).update(&a).unwrap();
+    action_repository(&db).update(&a, ActionState::Approved).unwrap();
     db.execute_batch("CREATE TABLE crash_probe(id INTEGER PRIMARY KEY) STRICT")
         .unwrap();
     let _: StoreResult<()> = db.transaction(|| {

@@ -189,17 +189,18 @@ fn inv_03_inv_08_action_identity_immutable_execution_count_first_time() {
     let r = action_repository(&f.db);
     let mut a = action();
     r.insert(&a).unwrap();
+    let proposed = a.state;
     a.state = ActionState::Approved;
     a.grant_id = Some(id("grant_000001"));
     a.updated_at = at(T0 + 1);
-    r.update(&a).unwrap();
+    r.update(&a, proposed).unwrap();
     assert_eq!(r.count_executed_under_grant(&id("grant_000001"), T0).unwrap(), 0);
     a.state = ActionState::Executing;
     a.updated_at = at(T0 + 2);
-    r.update(&a).unwrap();
+    r.update(&a, ActionState::Approved).unwrap();
     a.state = ActionState::Succeeded;
     a.updated_at = at(T0 + 3);
-    r.update(&a).unwrap();
+    r.update(&a, ActionState::Executing).unwrap();
     assert_eq!(r.count_executed_under_grant(&id("grant_000001"), T0).unwrap(), 1);
     assert_eq!(
         r.count_executed_under_grant(&id("grant_000001"), T0 + 3).unwrap(),
@@ -208,9 +209,37 @@ fn inv_03_inv_08_action_identity_immutable_execution_count_first_time() {
     assert_eq!(r.list_by_state(&[ActionState::Succeeded], None).unwrap().len(), 1);
     let mut changed = a.clone();
     changed.payload_hash = Sha256::new("b".repeat(64)).unwrap();
-    assert!(r.update(&changed).unwrap_err().message().contains("immutable"));
+    assert!(
+        r.update(&changed, ActionState::Succeeded)
+            .unwrap_err()
+            .message()
+            .contains("immutable")
+    );
     a.id = id("act_000002");
     assert!(r.insert(&a).unwrap_err().message().contains("UNIQUE"));
+}
+#[test]
+fn inv_08_action_update_is_compare_and_set_on_prior_state() {
+    let f = Fixture::new();
+    task_repository(&f.db).insert_if_new(&task(1, "k")).unwrap();
+    let r = action_repository(&f.db);
+    r.insert(&action()).unwrap();
+    // Two writers both read the action as proposed; only the first write lands.
+    let mut asked = action();
+    asked.state = ActionState::AwaitingApproval;
+    asked.updated_at = at(T0 + 1);
+    r.update(&asked, ActionState::Proposed).unwrap();
+    let mut granted = action();
+    granted.state = ActionState::Approved;
+    granted.grant_id = Some(id("grant_000001"));
+    granted.updated_at = at(T0 + 2);
+    let err = r.update(&granted, ActionState::Proposed).unwrap_err();
+    assert_eq!(err.code(), ErrorCode::Conflict);
+    assert!(err.message().contains("awaiting_approval, not proposed"));
+    let stored = r.get(&asked.id).unwrap().unwrap();
+    assert_eq!(stored.state, ActionState::AwaitingApproval);
+    assert_eq!(stored.grant_id, None);
+    assert_eq!(r.count_executed_under_grant(&id("grant_000001"), T0).unwrap(), 0);
 }
 #[test]
 fn only_active_grants_listed() {

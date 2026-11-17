@@ -139,7 +139,7 @@ impl ActionPipeline {
             },
         )?;
         self.d.tx.transaction(&mut || {
-            self.d.actions.update(&approved)?;
+            self.d.actions.update(&approved, action.state)?;
             self.resolve_approval_alert(&approved)?;
             self.audit_action(
                 &approved,
@@ -150,7 +150,10 @@ impl ActionPipeline {
         let (content, tool) = self.load(&approved)?;
         let client = (self.d.executor)(tool_namespace(&approved.tool), &Self::session_of(&approved));
         let result = if let Some(c) = client {
-            self.execute(approved.clone(), &tool, &content, c, false).await?
+            match self.execute(approved.clone(), &tool, &content, c, false).await {
+                Ok(r) => r,
+                Err(e) => return self.settled_elsewhere(id, approved.state, e),
+            }
         } else {
             self.unavailable(&approved)
         };
@@ -166,7 +169,7 @@ impl ActionPipeline {
             Some("denied by the user".into()),
         )?;
         self.d.tx.transaction(&mut || {
-            self.d.actions.update(&denied)?;
+            self.d.actions.update(&denied, a.state)?;
             self.resolve_approval_alert(&denied)?;
             self.audit_action(&denied, "action.deny", json!({"kind":"client","id":client_id}))
         })?;
@@ -185,6 +188,25 @@ impl ActionPipeline {
         if !matches!(a.state, ActionState::Proposed | ActionState::Approved) {
             return Ok(a);
         }
+        let read = a.state;
+        match self.reconsider_read(a).await {
+            Ok(a) => Ok(a),
+            Err(e) => self.settled_elsewhere(id, read, e),
+        }
+    }
+    /// A `Conflict` from a compare-and-set action write means another caller moved the action after this
+    /// one read it. That caller owns the next step, so report the current action instead of failing.
+    fn settled_elsewhere(&self, id: &ActionId, read: ActionState, e: ErrorEnvelope) -> PortResult<Action> {
+        if e.code() == ErrorCode::Conflict {
+            let current = self.get(id)?;
+            if current.state != read {
+                return Ok(current);
+            }
+        }
+        Err(e)
+    }
+    async fn reconsider_read(&self, a: Action) -> PortResult<Action> {
+        let id = &a.id.clone();
         let (content, tool) = self.load(&a)?;
         let session = Self::session_of(&a);
         let Some(client) = (self.d.executor)(tool_namespace(&a.tool), &session) else {
@@ -205,7 +227,7 @@ impl ActionPipeline {
                     Some(format!("grant no longer applies: {}", decision.reason)),
                 )?;
                 self.d.tx.transaction(&mut || {
-                    self.d.actions.update(&voided)?;
+                    self.d.actions.update(&voided, a.state)?;
                     self.audit_action(&voided, "action.void", json!({"kind":"runtime"}))
                 })?;
                 return Ok(voided);
@@ -398,7 +420,7 @@ impl ActionPipeline {
                     Some(format!("policy: {}", d.reason)),
                 )?;
                 self.d.tx.transaction(&mut || {
-                    self.d.actions.update(&denied)?;
+                    self.d.actions.update(&denied, a.state)?;
                     self.audit_action(&denied, "action.deny", json!({"kind":"runtime"}))
                 })?;
                 return Ok(text(
@@ -410,7 +432,7 @@ impl ActionPipeline {
             PolicyMode::Notify => {
                 let mut approved = transition_action(&a, ActionState::Approved, now, None)?;
                 approved.grant_id = d.grant_id;
-                self.d.actions.update(&approved)?;
+                self.d.actions.update(&approved, a.state)?;
                 return self.execute(approved, t, c, client, true).await;
             }
             PolicyMode::Allow => return Err(fault("external action cannot be allowed silently")),
@@ -441,7 +463,7 @@ impl ActionPipeline {
         body += &format!("Why approval is needed: {}.", d.reason);
         let alert = self.make_alert(&a, "approval_request", &title, &body)?;
         self.d.tx.transaction(&mut || {
-            self.d.actions.update(&waiting)?;
+            self.d.actions.update(&waiting, a.state)?;
             self.d.alerts.insert(&alert)?;
             self.audit_action(&waiting, "action.request_approval", json!({"kind":"runtime"}))
         })?;
@@ -495,7 +517,7 @@ impl ActionPipeline {
                 };
                 let voided = transition_action(&a, state, now, Some(format!("approval void: {why}")))?;
                 self.d.tx.transaction(&mut || {
-                    self.d.actions.update(&voided)?;
+                    self.d.actions.update(&voided, a.state)?;
                     self.audit_action(&voided, "action.void", json!({"kind":"runtime"}))
                 })?;
                 return Ok(text(
@@ -530,7 +552,7 @@ impl ActionPipeline {
             None
         };
         self.d.tx.transaction(&mut || {
-            self.d.actions.update(&executing)?;
+            self.d.actions.update(&executing, a.state)?;
             if let Some(alert) = &alert {
                 self.d.alerts.insert(alert)?;
             }
@@ -564,7 +586,7 @@ impl ActionPipeline {
                     "The call did not complete. It will be checked before anything is retried.",
                 )?;
                 self.d.tx.transaction(&mut || {
-                    self.d.actions.update(&doubt)?;
+                    self.d.actions.update(&doubt, executing.state)?;
                     self.d.alerts.insert(&alert)?;
                     self.audit_action(&doubt, "action.in_doubt", json!({"kind":"runtime"}))
                 })?;
@@ -597,7 +619,7 @@ impl ActionPipeline {
             ),
         )?;
         self.d.tx.transaction(&mut || {
-            self.d.actions.update(&final_action)?;
+            self.d.actions.update(&final_action, executing.state)?;
             self.audit_action(
                 &final_action,
                 if r.is_error {

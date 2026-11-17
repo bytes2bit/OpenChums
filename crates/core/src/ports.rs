@@ -120,7 +120,10 @@ pub trait ArtifactStore: Send + Sync {
 }
 pub trait ActionRepository: Send + Sync {
     fn insert(&self, v: &Action) -> PortResult<()>;
-    fn update(&self, v: &Action) -> PortResult<()>;
+    /// Compare-and-set: writes `v` only while the stored action is still in state `from`, otherwise
+    /// fails with `Conflict`. Action states form a DAG, so a matching state means no other writer moved
+    /// the action since it was read; concurrent callers cannot both execute it (INV-08).
+    fn update(&self, v: &Action, from: ActionState) -> PortResult<()>;
     fn get(&self, id: &ActionId) -> PortResult<Option<Action>>;
     fn list_by_state(&self, states: &[ActionState], chum_id: Option<&ChumId>) -> PortResult<Vec<Action>>;
     fn count_executed_under_grant(&self, id: &GrantId, since: i64) -> PortResult<u64>;

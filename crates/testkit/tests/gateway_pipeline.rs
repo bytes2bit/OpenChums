@@ -505,6 +505,107 @@ async fn revoked_grant_voids_stalled_approved_action() {
     );
     assert_eq!(f.calls().len(), 1);
 }
+// The daemon runs on a multi-threaded runtime, so racing callers must not both execute one action.
+const RACE_ROUNDS: usize = 50;
+fn spawn_approve(f: &Fixture, a: &Action) -> tokio::task::JoinHandle<PortResult<Action>> {
+    let (p, id, hash) = (f.pipeline.clone(), a.id.clone(), a.payload_hash.clone());
+    tokio::spawn(async move {
+        p.approve(
+            &id,
+            ApproveInput {
+                client_id: client_id(),
+                payload_hash: hash,
+                ttl_ms: None,
+            },
+        )
+        .await
+    })
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn inv_08_concurrent_approvals_execute_once() {
+    for _ in 0..RACE_ROUNDS {
+        let f = Fixture::new();
+        f.pipeline
+            .handle(f.call(write(), json!({"path":"reports/daily.xlsx","rows":12})))
+            .await
+            .unwrap();
+        let a = f.actions().remove(0);
+        let racers: Vec<_> = (0..4).map(|_| spawn_approve(&f, &a)).collect();
+        let mut won = 0;
+        for r in racers {
+            match r.await.unwrap() {
+                Ok(v) => {
+                    assert_eq!(v.state, ActionState::Succeeded);
+                    won += 1;
+                }
+                Err(e) => assert!(
+                    matches!(e.code(), ErrorCode::Conflict | ErrorCode::FailedPrecondition),
+                    "{}",
+                    e.message()
+                ),
+            }
+        }
+        assert_eq!(won, 1);
+        assert_eq!(f.calls().len(), 1);
+        assert_eq!(f.actions()[0].state, ActionState::Succeeded);
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn inv_08_concurrent_reconsiders_execute_stalled_approval_once() {
+    for _ in 0..RACE_ROUNDS {
+        let f = Fixture::new();
+        f.pipeline
+            .handle(f.call(write(), json!({"path":"a.txt"})))
+            .await
+            .unwrap();
+        let a = f.actions().remove(0);
+        f.up.store(false, Ordering::SeqCst);
+        assert_eq!(approve(&f, &a).await.state, ActionState::Approved);
+        f.up.store(true, Ordering::SeqCst);
+        let racers: Vec<_> = (0..4)
+            .map(|_| {
+                let (p, id) = (f.pipeline.clone(), a.id.clone());
+                tokio::spawn(async move { p.reconsider(&id).await })
+            })
+            .collect();
+        for r in racers {
+            let state = r.await.unwrap().unwrap().state;
+            assert!(
+                matches!(state, ActionState::Executing | ActionState::Succeeded),
+                "{state:?}"
+            );
+        }
+        assert_eq!(f.calls().len(), 1);
+        assert_eq!(f.actions()[0].state, ActionState::Succeeded);
+    }
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn inv_08_racing_approve_and_deny_reach_one_outcome() {
+    for _ in 0..RACE_ROUNDS {
+        let f = Fixture::new();
+        f.pipeline
+            .handle(f.call(write(), json!({"path":"a.txt"})))
+            .await
+            .unwrap();
+        let a = f.actions().remove(0);
+        let approving = spawn_approve(&f, &a);
+        let (p, id) = (f.pipeline.clone(), a.id.clone());
+        let denying = tokio::spawn(async move { p.deny(&id, &client_id()) });
+        let (approved, denied) = (approving.await.unwrap(), denying.await.unwrap());
+        match f.actions()[0].state {
+            ActionState::Succeeded => {
+                assert!(approved.is_ok());
+                assert!(denied.is_err(), "a denial must not land on an executed action");
+                assert_eq!(f.calls().len(), 1);
+            }
+            ActionState::Denied => {
+                assert!(denied.is_ok());
+                assert!(f.calls().is_empty(), "a denied action must not execute");
+            }
+            s => panic!("unexpected final state {s:?}"),
+        }
+    }
+}
 #[tokio::test]
 async fn inv_01_inv_02_fake_engine_external_write_passes_real_mcp_gateway_and_waits() {
     let f = Fixture::new();

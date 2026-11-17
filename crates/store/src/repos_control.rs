@@ -17,18 +17,33 @@ impl ActionRepository for SqliteActionRepository {
     fn insert(&self, v: &Action) -> StoreResult<()> {
         self.0.execute("INSERT INTO actions(id,chum_id,task_id,session_id,state,grant_id,idempotency_key,executed_at,updated_at,data) VALUES(?,?,?,?,?,?,?,?,?,?)",params![v.id.as_str(),v.chum_id.as_str(),v.task_id.as_str(),v.session_id.as_str(),enum_str(&v.state),v.grant_id.as_ref().map(|v|v.as_str()),v.idempotency_key.as_str(),executed(v.state).then(||v.updated_at.get()),v.updated_at.get(),encode(v)?])
     }
-    fn update(&self, v: &Action) -> StoreResult<()> {
+    fn update(&self, v: &Action, from: ActionState) -> StoreResult<()> {
         let data = encode(v)?;
-        let prev = self.get(&v.id)?.ok_or_else(|| store_error("Action not found."))?;
-        if prev.payload_hash != v.payload_hash
-            || prev.idempotency_key != v.idempotency_key
-            || prev.tool != v.tool
-        {
-            return Err(store_error(
-                "Action tool, payload hash and idempotency key are immutable (INV-03, INV-08).",
-            ));
-        }
-        self.0.execute("UPDATE actions SET state=?,grant_id=?,executed_at=coalesce(executed_at,?),updated_at=?,data=? WHERE id=?",params![enum_str(&v.state),v.grant_id.as_ref().map(|v|v.as_str()),executed(v.state).then(||v.updated_at.get()),v.updated_at.get(),data,v.id.as_str()])
+        // One write transaction makes the read-check-write atomic across threads and processes.
+        self.0.transaction(|| {
+            let prev = self.get(&v.id)?.ok_or_else(|| store_error("Action not found."))?;
+            if prev.payload_hash != v.payload_hash
+                || prev.idempotency_key != v.idempotency_key
+                || prev.tool != v.tool
+            {
+                return Err(store_error(
+                    "Action tool, payload hash and idempotency key are immutable (INV-03, INV-08).",
+                ));
+            }
+            if prev.state != from {
+                return Err(ErrorEnvelope::new(
+                    ErrorCode::Conflict,
+                    format!(
+                        "Action {} is {}, not {}; another change was applied first (INV-08).",
+                        v.id,
+                        enum_str(&prev.state),
+                        enum_str(&from)
+                    ),
+                )
+                .expect("nonempty conflict"));
+            }
+            self.0.execute("UPDATE actions SET state=?,grant_id=?,executed_at=coalesce(executed_at,?),updated_at=?,data=? WHERE id=?",params![enum_str(&v.state),v.grant_id.as_ref().map(|v|v.as_str()),executed(v.state).then(||v.updated_at.get()),v.updated_at.get(),data,v.id.as_str()])
+        })
     }
     fn get(&self, id: &ActionId) -> StoreResult<Option<Action>> {
         one(&self.0, "SELECT data FROM actions WHERE id=?", [id.as_str()])

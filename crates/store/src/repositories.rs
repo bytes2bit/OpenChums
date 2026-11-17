@@ -26,6 +26,7 @@ pub struct Repositories {
     pub audit: Arc<dyn AuditLog>,
     pub routing: Arc<dyn RoutingRepository>,
     pub usage: Arc<dyn UsageRepository>,
+    pub clients: Arc<dyn ClientRepository>,
 }
 /// Build every repository over `db` and `home`; `ids` is used only for lease identifiers.
 pub fn repositories(db: &Database, home: &HomeLayout, ids: Arc<dyn IdGen>) -> Repositories {
@@ -49,5 +50,6 @@ pub fn repositories(db: &Database, home: &HomeLayout, ids: Arc<dyn IdGen>) -> Re
         audit: Arc::new(audit_log(db)),
         routing: Arc::new(routing_repository(db)),
         usage: Arc::new(usage_repository(db)),
+        clients: Arc::new(client_repository(db)),
     }
 }

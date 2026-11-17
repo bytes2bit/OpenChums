@@ -37,7 +37,7 @@ pub enum BlockedReason {
 }
 
 /// Plain-language failure. Details must contain neither secrets nor payload content (INV-05).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "ErrorEnvelopeWire", into = "ErrorEnvelopeWire")]
 pub struct ErrorEnvelope {
     code: ErrorCode,
@@ -46,6 +46,16 @@ pub struct ErrorEnvelope {
     retryable: Option<bool>,
     retry_after_ms: Option<EpochMs>,
     details: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+// The published schema is the wire form (camelCase), not the in-memory struct.
+impl JsonSchema for ErrorEnvelope {
+    fn schema_name() -> String {
+        "ErrorEnvelope".into()
+    }
+    fn json_schema(generator: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
+        ErrorEnvelopeWire::json_schema(generator)
+    }
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

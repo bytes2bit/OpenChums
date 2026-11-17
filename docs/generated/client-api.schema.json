@@ -1,0 +1,604 @@
+{
+  "methods": {
+    "client.list": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "description": "Parameters of a method that takes none; an omitted `params` means the same.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "clients": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "createdAt": {
+                  "format": "int64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "id": {
+                  "pattern": "^client_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string",
+                  "x-length-unit": "utf16"
+                },
+                "revokedAt": {
+                  "format": "int64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "createdAt",
+                "id",
+                "name"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "clients"
+        ],
+        "title": "ClientList",
+        "type": "object"
+      },
+      "summary": "List paired clients, revoked ones included."
+    },
+    "client.pair": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PairParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "additionalProperties": false,
+            "properties": {
+              "createdAt": {
+                "format": "int64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "pattern": "^client_[0-9a-z]{6,48}$",
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              },
+              "revokedAt": {
+                "format": "int64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "createdAt",
+              "id",
+              "name"
+            ],
+            "type": "object"
+          },
+          "token": {
+            "allOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              }
+            ],
+            "description": "The new client's bearer token. Shown once; the runtime keeps only its hash."
+          }
+        },
+        "required": [
+          "client",
+          "token"
+        ],
+        "title": "Paired",
+        "type": "object"
+      },
+      "summary": "Pair a new client and return its token, shown once."
+    },
+    "client.revoke": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "clientId": {
+            "pattern": "^client_[0-9a-z]{6,48}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "clientId"
+        ],
+        "title": "ClientRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "Done",
+        "type": "object"
+      },
+      "summary": "Revoke a client's token; its open connections close."
+    },
+    "events.subscribe": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "afterSeq": {
+            "allOf": [
+              {
+                "format": "uint64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            ],
+            "description": "The last sequence number the client has; 0 for everything."
+          },
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "afterSeq",
+          "chumId"
+        ],
+        "title": "SubscribeParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "latestSeq": {
+            "allOf": [
+              {
+                "format": "uint64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            ],
+            "description": "The newest sequence number when the subscription started; every later event follows as a notification."
+          }
+        },
+        "required": [
+          "chumId",
+          "latestSeq"
+        ],
+        "title": "Subscribed",
+        "type": "object"
+      },
+      "summary": "Stream a Chum's events after `afterSeq`, then every new one, as `event` notifications."
+    },
+    "events.unsubscribe": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chumId"
+        ],
+        "title": "ChumRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "Done",
+        "type": "object"
+      },
+      "summary": "Stop streaming a Chum's events on this connection."
+    }
+  },
+  "notification": "event",
+  "path": "/rpc",
+  "protocolVersion": 1,
+  "schemas": {
+    "ChumEvent": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "format": "int64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "chumId": {
+          "pattern": "^chum_[0-9a-z]{6,48}$",
+          "type": "string"
+        },
+        "data": {
+          "additionalProperties": true,
+          "description": "Identifiers and the changed record; never secrets or payload content (INV-05).",
+          "type": "object"
+        },
+        "kind": {
+          "allOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string",
+              "x-length-unit": "utf16"
+            }
+          ],
+          "description": "What changed, as `<entity>.<change>` (for example `task.updated`)."
+        },
+        "seq": {
+          "allOf": [
+            {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Gap-free and increasing per Chum; a client resumes after the last one it saw (§12.2)."
+        }
+      },
+      "required": [
+        "at",
+        "chumId",
+        "data",
+        "kind",
+        "seq"
+      ],
+      "title": "ChumEvent",
+      "type": "object"
+    },
+    "ClientRecord": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "createdAt": {
+          "format": "int64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "pattern": "^client_[0-9a-z]{6,48}$",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string",
+          "x-length-unit": "utf16"
+        },
+        "revokedAt": {
+          "format": "int64",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tokenHash": {
+          "allOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          ],
+          "description": "SHA-256 of the client's bearer token. The token itself is shown once, at pairing, and never stored."
+        }
+      },
+      "required": [
+        "createdAt",
+        "id",
+        "name",
+        "tokenHash"
+      ],
+      "title": "ClientRecord",
+      "type": "object"
+    },
+    "ErrorEnvelope": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "blockedReason": {
+          "anyOf": [
+            {
+              "description": "Why a request is blocked, always paired with a plain-language message (SPEC §6.1).",
+              "enum": [
+                "connector_unavailable",
+                "device_offline",
+                "lease_held",
+                "budget_exhausted",
+                "missing_input",
+                "auth_required",
+                "model_unavailable",
+                "subscription_limited"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "code": {
+          "description": "Shared machine-readable failure codes (SPEC §4.6).",
+          "enum": [
+            "invalid_argument",
+            "not_found",
+            "already_exists",
+            "conflict",
+            "failed_precondition",
+            "permission_denied",
+            "unauthenticated",
+            "resource_exhausted",
+            "unavailable",
+            "cancelled",
+            "deadline_exceeded",
+            "blocked",
+            "internal"
+          ],
+          "type": "string"
+        },
+        "details": {
+          "additionalProperties": true,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "message": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "retryAfterMs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retryable": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "ErrorEnvelope",
+      "type": "object"
+    },
+    "RpcRequest": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "description": "A request (with `id`) or a notification (without). Unknown members are rejected.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "A request identifier: a JSON number or string, echoed in the response."
+        },
+        "jsonrpc": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "params": true
+      },
+      "required": [
+        "jsonrpc",
+        "method"
+      ],
+      "title": "RpcRequest",
+      "type": "object"
+    },
+    "RpcResponse": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "description": "A response: exactly one of `result` and `error`. `id` is null only when the request's id was unreadable.",
+      "properties": {
+        "error": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "data": {
+              "properties": {
+                "blockedReason": {
+                  "anyOf": [
+                    {
+                      "description": "Why a request is blocked, always paired with a plain-language message (SPEC §6.1).",
+                      "enum": [
+                        "connector_unavailable",
+                        "device_offline",
+                        "lease_held",
+                        "budget_exhausted",
+                        "missing_input",
+                        "auth_required",
+                        "model_unavailable",
+                        "subscription_limited"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "code": {
+                  "description": "Shared machine-readable failure codes (SPEC §4.6).",
+                  "enum": [
+                    "invalid_argument",
+                    "not_found",
+                    "already_exists",
+                    "conflict",
+                    "failed_precondition",
+                    "permission_denied",
+                    "unauthenticated",
+                    "resource_exhausted",
+                    "unavailable",
+                    "cancelled",
+                    "deadline_exceeded",
+                    "blocked",
+                    "internal"
+                  ],
+                  "type": "string"
+                },
+                "details": {
+                  "additionalProperties": true,
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "message": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "retryAfterMs": {
+                  "anyOf": [
+                    {
+                      "format": "int64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "retryable": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "type": "object"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "type": "object"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "description": "A request identifier: a JSON number or string, echoed in the response."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "jsonrpc": {
+          "type": "string"
+        },
+        "result": true
+      },
+      "required": [
+        "jsonrpc"
+      ],
+      "title": "RpcResponse",
+      "type": "object"
+    }
+  }
+}

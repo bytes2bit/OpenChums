@@ -610,7 +610,9 @@ An unavailable connector blocks only the tasks that depend on it, with reason `c
 
 ### 12.1 Transport `[DEFAULT]` (D-07)
 
-JSON-RPC 2.0 over WebSocket. Loopback and a local socket by default. Remote access goes through the user's own TLS reverse proxy or private network; OpenChums does not implement transport cryptography. Each client is paired with its own revocable token.
+JSON-RPC 2.0 over WebSocket. Loopback by default; a local (Unix-domain) socket is deferred (ADR-0027). Remote access goes through the user's own TLS reverse proxy or private network; OpenChums does not implement transport cryptography. Each client is paired with its own revocable token.
+
+`[DEFAULT]` (ADR-0027): the token is sent as a bearer header on the WebSocket upgrade. The runtime stores only its SHA-256. The first client is paired with local access to the home; other clients are paired, listed and revoked by a paired client (`client.*`).
 
 ### 12.2 Surface
 
@@ -626,6 +628,8 @@ JSON-RPC 2.0 over WebSocket. Loopback and a local socket by default. Remote acce
 | `skill.*` | List, inspect, confirm verification, retire |
 | `memory.*` | Search, correct, delete |
 | `connector.*` | Install, configure, enable, disable, remove |
+| `client.*` | Pair, list and revoke clients (ADR-0027) |
+| `events.*` | Subscribe to a Chum's event stream from a sequence number (ADR-0027) |
 
 All state changes are also published on a per-Chum event stream with monotonically increasing sequence numbers. A client reconnects with its last sequence number and catches up. That is the whole mechanism for phone-to-laptop continuity: the conversation lives in the runtime, and any client can resume it.
 
@@ -843,6 +847,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — Client API pairing and event stream (2026-11-17, S-070a)
+
+§12.1 named a revocable token per client but not how it is carried, stored or issued, and §12.2 did not say how a client asks for the stream. ADR-0027 decides: a bearer header on the WebSocket upgrade; only the token's SHA-256 is stored; the first client is paired locally, others through `client.*`; `events.subscribe` from a sequence number delivers each missed event exactly once, read from the store. The local socket is deferred.
 
 ### v0.6 owner decision — GPT-6.2 Sol and no speed modes (2026-11-17, S-024)
 

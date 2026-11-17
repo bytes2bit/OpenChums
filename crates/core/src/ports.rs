@@ -107,6 +107,18 @@ pub struct StreamEvent {
 pub trait EventStream: Send + Sync {
     fn publish(&self, id: &ChumId, kind: &str, data: &JsonObject, at: EpochMs) -> PortResult<StreamEvent>;
     fn since(&self, id: &ChumId, after_seq: u64, limit: Option<usize>) -> PortResult<Vec<StreamEvent>>;
+    /// The newest sequence number published for this Chum; 0 before the first event.
+    fn latest_seq(&self, id: &ChumId) -> PortResult<u64>;
+}
+/// Paired Client API clients (§12.1, ADR-0027). Only token hashes are stored, never tokens (INV-05).
+pub trait ClientRepository: Send + Sync {
+    /// Fails with `AlreadyExists` when the id or the token hash is taken.
+    fn insert(&self, v: &ClientRecord) -> PortResult<()>;
+    fn get(&self, id: &ClientId) -> PortResult<Option<ClientRecord>>;
+    fn get_by_token_hash(&self, hash: &Sha256) -> PortResult<Option<ClientRecord>>;
+    fn list(&self) -> PortResult<Vec<ClientRecord>>;
+    /// Mark the client revoked at `at`, once. Returns the record as revoked, or None if it does not exist.
+    fn revoke(&self, id: &ClientId, at: EpochMs) -> PortResult<Option<ClientRecord>>;
 }
 pub trait MemoryRepository: Send + Sync {
     fn active_for(&self, id: &ChumId, key: &str) -> PortResult<Option<MemoryRecord>>;

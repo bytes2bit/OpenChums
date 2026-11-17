@@ -44,6 +44,11 @@ pub fn migrations() -> Vec<Migration> {
             name: "model routes, prefix versions, continuations, usage".into(),
             sql: include_str!("migrations/0007-routing-usage.sql").into(),
         },
+        Migration {
+            version: 8,
+            name: "paired clients".into(),
+            sql: include_str!("migrations/0008-clients.sql").into(),
+        },
     ]
 }
 pub fn applied_versions(db: &Database) -> StoreResult<Vec<i64>> {

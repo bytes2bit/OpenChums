@@ -301,3 +301,44 @@ fn event_stream_gap_free_scoped_and_resumable() {
     }
     assert_eq!(r.since(&id(B), 0, None).unwrap()[0].seq, 1);
 }
+#[test]
+fn event_stream_reports_its_latest_sequence_per_chum() {
+    let f = Fixture::new();
+    let r = event_stream(&f.db);
+    assert_eq!(r.latest_seq(&id(A)).unwrap(), 0);
+    for _ in 0..3 {
+        r.publish(&id(A), "chum.updated", &parse(json!({})), at(T0))
+            .unwrap();
+    }
+    assert_eq!(r.latest_seq(&id(A)).unwrap(), 3);
+    assert_eq!(r.latest_seq(&id(B)).unwrap(), 0);
+}
+fn client(id_: &str, hash: char) -> ClientRecord {
+    parse(json!({"id": id_, "name": "Phone", "tokenHash": hash.to_string().repeat(64), "createdAt": T0}))
+}
+#[test]
+fn inv_05_clients_store_unique_token_hashes_and_revoke_once() {
+    let f = Fixture::new();
+    let r = client_repository(&f.db);
+    let phone = client("client_000001", 'a');
+    r.insert(&phone).unwrap();
+    let hash = Sha256::new("a".repeat(64)).unwrap();
+    assert_eq!(r.get_by_token_hash(&hash).unwrap(), Some(phone.clone()));
+    // Neither the id nor the token hash may be reused.
+    assert_eq!(r.insert(&phone).unwrap_err().code(), ErrorCode::AlreadyExists);
+    assert_eq!(
+        r.insert(&client("client_000002", 'a')).unwrap_err().code(),
+        ErrorCode::AlreadyExists
+    );
+    r.insert(&client("client_000002", 'b')).unwrap();
+    assert_eq!(r.list().unwrap().len(), 2);
+    let revoked = r.revoke(&phone.id, at(T0 + 10)).unwrap().unwrap();
+    assert_eq!(revoked.revoked_at, Some(at(T0 + 10)));
+    // Revocation is permanent and keeps its first time.
+    assert_eq!(
+        r.revoke(&phone.id, at(T0 + 99)).unwrap().unwrap().revoked_at,
+        Some(at(T0 + 10))
+    );
+    assert_eq!(r.get(&phone.id).unwrap().unwrap().revoked_at, Some(at(T0 + 10)));
+    assert!(r.revoke(&id("client_000404"), at(T0)).unwrap().is_none());
+}

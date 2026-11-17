@@ -162,6 +162,17 @@ impl EventStream for SqliteEventStream {
             })
         })
     }
+    fn latest_seq(&self, id: &ChumId) -> StoreResult<u64> {
+        let seq: Option<i64> = self.0.with_conn(|c| {
+            c.query_row(
+                "SELECT stream_seq FROM chum_sequences WHERE chum_id=?",
+                [id.as_str()],
+                |r| r.get(0),
+            )
+            .optional()
+        })?;
+        Ok(seq.unwrap_or(0) as u64)
+    }
     fn since(&self, id: &ChumId, after: u64, limit: Option<usize>) -> StoreResult<Vec<StreamEvent>> {
         let rows: Vec<(i64, i64, String, String)> = self.0.with_conn(|c| {
             c.prepare(

@@ -19,6 +19,8 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
   key, immutable identity), `leaseRepository` (core lease rules inside an IMMEDIATE transaction).
 - `store/repos-conversation.ts` — `sessionRepository` (+ foreground pointer), `messageRepository` and `eventStream`
   with per-Chum counters incremented inside the inserting transaction (gap-free).
+- `store/repos-memory.ts` — `memoryRepository`: partial unique index (one active record per subject), FTS5 search
+  ordered by bm25 then recency/use then id (deterministic), `ftsQuery` sanitiser, real deletion, history.
 
 **Dependencies.** `@openchums/protocol`, `@openchums/core`, `zod` (schema types in generic helpers), Node built-ins
 (`node:sqlite`, `node:fs`, …).

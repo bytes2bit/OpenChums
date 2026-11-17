@@ -138,7 +138,12 @@ export interface MemoryRepository {
   activeFor(chumId: ChumId, subjectKey: string): MemoryRecord | undefined;
   /** Applies a planned write atomically; the database enforces one active record per subject. */
   apply(write: MemoryWrite): void;
+  /** Active records only; deterministic for a fixed store and query (§8.2). Does not mutate. */
   search(chumId: ChumId, query: string, limit: number): MemoryRecord[];
+  /** Records retrieval use, which feeds ranking. */
+  markUsed(ids: readonly MemoryId[], at: EpochMs): void;
+  /** History of a subject, newest first, including superseded records. */
+  history(chumId: ChumId, subjectKey: string): MemoryRecord[];
   get(id: MemoryId): MemoryRecord | undefined;
   /** Real deletion (§8.2); callers add a contentless audit entry. */
   delete(id: MemoryId): void;

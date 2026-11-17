@@ -7,7 +7,7 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
 | --- | --- | --- |
 | `src/store` | SQLite + filesystem persistence, migrations, repositories, secret store, recovery | S-030 → S-039 |
 | `src/engine` | `AgentEngine` adapters: event validation, turn runner, E1–E6 contract suite (fake engine from S-041) | S-040 → |
-| `src/util` | Shared helpers usable by every subsystem (`redact`) | as needed |
+| `src/util` | Shared helpers usable by every subsystem (`redact`, `Timers`, `systemClock`) | as needed |
 
 **Public API.** `src/index.ts` re-exports each subsystem's `index.ts`.
 - `store/db.ts` — `openDatabase` (WAL, foreign keys, `transaction` with nesting), `journalMode`.

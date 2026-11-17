@@ -1,0 +1,15 @@
+{
+  "name": "@openchums/testkit",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Test support: fake clock and timers, deterministic ids, temp homes, in-process scenario harness, fake connector.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@openchums/core": "workspace:*",
+    "@openchums/protocol": "workspace:*",
+    "@openchums/runtime": "workspace:*"
+  }
+}

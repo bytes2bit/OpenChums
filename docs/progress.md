@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-042
+Next step: S-050
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -43,7 +43,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-038 | 82f5eb9 | 2026-11-17 | `recoverOnOpen` with a SIGKILL child-process crash test; idempotent; live leases survive restart. |
 | S-039 | e683cd3 | 2026-11-17 | Migration 0007: routes, interned immutable prefix versions, continuation state (`ContinuationState` schema), usage. Restart test; auth token stays in the secret store. Phase 2 complete. |
 | S-040 | 1f7f20d | 2026-11-17 | Engine contract suite as plain code (`runEngineContract`), validated turn runner; tests prove each defect class is detected. |
-| S-041 | (this) | 2026-11-17 | `FakeEngine` in `runtime/src/engine/fake.ts`; passes E1–E6 suite. |
+| S-041 | d83458e | 2026-11-17 | `FakeEngine` in `runtime/src/engine/fake.ts`; passes E1–E6 suite. |
+| S-042 | (this) | 2026-11-17 | `packages/testkit`: `FakeClock` (+ `Timers` port in `runtime/src/util/timers.ts`), `SequentialIds`, `tempDir`, `startScenario` (<1 s). Phase 3 complete. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

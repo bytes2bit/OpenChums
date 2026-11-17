@@ -55,7 +55,7 @@ Only rows marked *present* exist. Extend this table in the same commit that intr
 | `packages/protocol` | present | `protocol`: primitives, entity schemas, Client API and bridge message schemas |
 | `packages/core` | present | `core`: pure domain logic and port interfaces |
 | `packages/runtime` | present | `store`, `engine`, `engine-fake`, `gateway`, `connector-host`, scheduler, coordinator, session manager, `runtime` daemon |
-| `packages/testkit` | planned (S-042) | `testkit`: fake clock/IDs, temp home, scenario harness, fake connector |
+| `packages/testkit` | present | `testkit`: fake clock/IDs, temp home, scenario harness, fake connector |
 | `connectors/<name>` | planned (S-059) | builtin connectors, each a standalone standard MCP server package |
 | `harness/` | planned (S-081) | reduced Codex Rust fork (`engine-codex` upstream side) and the OpenChums headless bridge |
 
@@ -88,7 +88,8 @@ Only rows marked *present* exist. Extend this table in the same commit that intr
    files and its declared third-party libraries. Only the composition root (`runtime/src/daemon`) wires
    subsystems together; the package entry `runtime/src/index.ts` may re-export them.
 4. `connectors/*` never import `runtime` or `core`; they are ordinary MCP servers.
-5. Nothing imports `testkit` except tests.
+5. Nothing imports `testkit` except tests. Scenario tests live in `packages/testkit/test/` so `runtime` never
+   depends on `testkit` (no workspace cycle).
 6. Rust (from S-081): the bridge crate may depend on retained harness crates; no retained crate may depend on an
    excluded upstream surface (CLI/TUI, GUI, App Server implementation).
 

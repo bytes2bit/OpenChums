@@ -4,7 +4,9 @@
 rules, context assembly, status, budgets, model routing and cache plans, plus the port interfaces outer layers
 implement. Deterministic and I/O-free: time and identifiers arrive through `Clock` and `IdGen`.
 
-**Public API.** `src/index.ts`. Modules are added from S-013.
+**Public API.** `src/index.ts` re-exports:
+- `task.ts` — `TASK_TRANSITIONS`, `canTransition`, `transitionTask` (returns required side effects), `assignOwner`,
+  `handOffOwner` (INV-09).
 
 **Dependencies.** `@openchums/protocol` only. No Node I/O built-ins; `node:crypto` for hashing only (rule 2 in
 `AGENTS.md`).

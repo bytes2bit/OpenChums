@@ -1,1 +1,1 @@
-export { PROTOCOL_VERSION } from "@openchums/protocol";
+export * from "./task.ts";

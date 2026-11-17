@@ -24,7 +24,9 @@ standard Rust `Result` while preserving `{ "ok": true, "value": … }` / `{ "ok"
 `entities.rs` exports all eighteen SPEC §5 entity structs, every shared enum/value type, and the persisted
 `Lease` and `ContinuationState` supporting records. Struct fields use Rust snake_case names while JSON keeps
 the archived camelCase names and exact enum strings. `Text<MIN, MAX>` measures string bounds in UTF-16 code
-units; `SafeInteger<MIN>` limits counters and versions to JavaScript's safe-integer range, accepting integer
+units for valid Unicode strings. Exact archived acceptance of JSON lone surrogates remains pending an owner
+decision (see `docs/progress.md`); standard Rust String/serde_json currently rejects those strings.
+`SafeInteger<MIN>` limits counters and versions to JavaScript's safe-integer range, accepting integer
 JSON numbers such as `1.0`. Pattern-bearing strings are validated newtypes. Optional fields reject explicit
 null, absent fields remain omitted on serialization, and archived defaults are materialized during parsing.
 
@@ -48,8 +50,9 @@ time of S-010 were too recent.
 
 Invariants: INV-05, INV-18 through validated boundary types.
 
-Validation: `cargo test -p openchums-protocol` (80 tests plus a compile-fail doctest proving ID kinds cannot be
-interchanged). The 54 entity tests retain all 39 expanded archived cases (five grouped declarations,
+Validation: `cargo test -p openchums-protocol` (81 tests plus a compile-fail doctest proving ID kinds cannot be
+interchanged). The 55 entity tests retain all 39 expanded archived cases (five grouped declarations,
 including 36 separately named fixture cases) and add strictness, null/default, pattern, integer, UTF-16,
-schema metadata, and supporting-record regressions. `cargo xtask check` is offline once dependencies are
+schema metadata, supporting-record regressions, and the exact lowercase-ASCII usage-counter exemption in
+the INV-05 field assertion. `cargo xtask check` is offline once dependencies are
 fetched.

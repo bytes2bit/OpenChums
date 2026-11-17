@@ -257,13 +257,31 @@ fn fixtures_cover_all_eighteen_entities() {
     assert_eq!(actual.len(), 18);
 }
 
+fn is_usage_counter_field(field: &str) -> bool {
+    field
+        .strip_suffix("Tokens")
+        .and_then(|prefix| prefix.as_bytes().last())
+        .is_some_and(u8::is_ascii_lowercase)
+}
+
+#[test]
+fn inv_05_usage_counter_exemption_requires_lowercase_ascii_before_tokens() {
+    assert!(!is_usage_counter_field("api_key_Tokens"));
+    assert!(!is_usage_counter_field("Tokens"));
+    assert!(is_usage_counter_field("inputTokens"));
+    assert!(!is_usage_counter_field("input1Tokens"));
+    assert!(!is_usage_counter_field("input_Tokens"));
+    assert!(!is_usage_counter_field("inputATokens"));
+    assert!(!is_usage_counter_field("éTokens"));
+}
+
 #[test]
 fn inv_05_entities_declare_no_credential_fields() {
     for (name, schema) in entity_schemas() {
         let fields = schema.schema.object.as_ref().expect("entity has fields");
         assert!(!fields.properties.is_empty(), "{name} exposes its fields");
         for field in fields.properties.keys() {
-            if field.ends_with("Tokens") {
+            if is_usage_counter_field(field) {
                 continue;
             }
             let lower = field.to_lowercase();

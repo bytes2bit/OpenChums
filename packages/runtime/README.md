@@ -15,6 +15,8 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
 - `store/migrations/` — `MIGRATIONS` (append-only; one file per migration).
 - `store/json.ts` — row convention: constraint/query columns plus the full entity in `data`, validated on read.
 - `store/repos-chum.ts` — `chumRepository`, `responsibilityRepository`, `triggerRepository`.
+- `store/repos-work.ts` — `eventRepository` (unique source+external id), `taskRepository` (unique idempotency
+  key, immutable identity), `leaseRepository` (core lease rules inside an IMMEDIATE transaction).
 
 **Dependencies.** `@openchums/protocol`, `@openchums/core`, `zod` (schema types in generic helpers), Node built-ins
 (`node:sqlite`, `node:fs`, …).

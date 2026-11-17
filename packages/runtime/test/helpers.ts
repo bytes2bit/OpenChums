@@ -18,3 +18,17 @@ export function fixedClock(start = 1_763_337_600_000): Clock & { advance(ms: num
     },
   };
 }
+
+import { type IdGen, type IdKind, type IdTypes, makeId } from "@openchums/protocol";
+
+/** Deterministic ids: `<prefix>_000001`, `<prefix>_000002`, … per kind. */
+export function sequentialIds(): IdGen {
+  const counters = new Map<IdKind, number>();
+  return {
+    next<K extends IdKind>(kind: K): IdTypes[K] {
+      const n = (counters.get(kind) ?? 0) + 1;
+      counters.set(kind, n);
+      return makeId(kind, String(n).padStart(6, "0"));
+    },
+  };
+}

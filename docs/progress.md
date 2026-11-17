@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-032
+Next step: S-033
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -33,7 +33,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-024 | bb20c7a | 2026-11-17 | Rules-based routing. Specialist model ids `gpt-6.1-terra`/`gpt-6.1-sol` are placeholders until S-084/S-085 resolve transport ids; an unavailable configured model blocks (no substitution). |
 | S-025 | a0ea33f | 2026-11-17 | Cache plan: per-family continuations, explicit boundaries, opaque keys, rotation bounds (40 turns / 60k tokens default, tunable). Phase 1 complete. |
 | S-030 | 1bbcad0 | 2026-11-17 | `packages/runtime` with SQLite connection (WAL), migration runner, home initialiser; ADR-0010 (`node:sqlite`). Package entry may re-export subsystems (dependency rule clarified). |
-| S-031 | (this) | 2026-11-17 | Migration 0001 (chums, responsibilities, triggers) and repositories; rows = key columns + validated JSON `data`. |
+| S-031 | d0c62bd | 2026-11-17 | Migration 0001 (chums, responsibilities, triggers) and repositories; rows = key columns + validated JSON `data`. |
+| S-032 | (this) | 2026-11-17 | Migration 0002 (events, tasks, leases); uniqueness enforced by SQLite; leases verified across two connections. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

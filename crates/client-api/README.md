@@ -1,0 +1,32 @@
+# client-api
+
+Purpose: the Client API (SPEC §12, [ADR-0027](../../docs/adr/0027-client-api-pairing-and-event-stream.md)):
+JSON-RPC 2.0 over one WebSocket at `/rpc`, paired-client tokens, and the resumable per-Chum event stream. It
+is the only way authority enters the runtime (INV-04). It reaches the rest of the runtime only through `core`
+ports and the method table the composition root fills in.
+
+Public API:
+
+- `ChangeFeed::new(stream, clock)`: `publish(chum, kind, data)` appends to the store's gap-free stream, then
+  wakes subscriptions; `since`, `latest`, `signal`. Every client-visible change is published here.
+- `ClientRegistry::new(ClientRegistryDeps)`: `pair(name, actor)` returns a record and a token shown once (only
+  its SHA-256 is stored, INV-05); `authenticate(token)` refuses unknown and revoked tokens alike; `revoke`
+  tells open connections to close; every pairing and revocation is audited. `token_hash(token)`.
+- `MethodTable`: `add::<M: ClientMethod>(handler)` registers a typed handler; parameters are decoded strictly
+  and invalid ones are reported by place, never by value. `Caller` carries the authenticated client id
+  (`actor()` for audit entries).
+- `ClientApi::start(ClientApiOptions)`: binds the configured address, refuses a foreign `Host` (403) and a
+  missing, unknown or revoked bearer token (401) before the upgrade. On a connection: text frames only (1 MiB),
+  batches, notifications, concurrent ordinary requests, and `events.subscribe {chumId, afterSeq}`, which
+  answers `{chumId, latestSeq}` and then sends every later event exactly once, in order, from the store.
+  `client.pair`, `client.list` and `client.revoke` are built in. `stop()` closes connections (1001).
+
+Dependencies: `openchums-protocol`, `openchums-core`, `openchums-util`; `tokio`, `axum` (`ws`),
+`futures-util`, `serde`, `serde_json`, `serde_path_to_error`, `sha2`, `hex`, `base64`, `rand`, `subtle`.
+Never another subsystem crate (AGENTS.md rule 4). Dev: `tokio-tungstenite` (a real WebSocket client),
+`openchums-testkit`.
+
+Invariants/scenarios: INV-04 (authority only from paired clients), INV-05 (tokens never stored or logged),
+INV-07 (the conversation and its events live in the runtime; any client resumes them); SC-11 at M2.
+
+Validation: `cargo test -p openchums-client-api`.

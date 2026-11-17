@@ -22,7 +22,7 @@ fn home_with_config(config: &str) -> tempfile::TempDir {
     temp
 }
 
-const FILE_SECRETS: &str = "[secrets]\nstore = \"file\"\n";
+const FILE_SECRETS: &str = "[runtime]\nlisten = \"127.0.0.1:0\"\n\n[secrets]\nstore = \"file\"\n";
 
 struct Running {
     child: Child,

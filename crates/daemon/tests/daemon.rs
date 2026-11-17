@@ -56,7 +56,11 @@ async fn start_with(passphrase: &str, engine: Option<Arc<dyn openchums_core::Age
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("config.toml"), "[secrets]\nstore = \"file\"\n").unwrap();
+    std::fs::write(
+        home.join("config.toml"),
+        "[runtime]\nlisten = \"127.0.0.1:0\"\n\n[secrets]\nstore = \"file\"\n",
+    )
+    .unwrap();
     let clock = Arc::new(FakeClock::default());
     let log = Captured::default();
     let mut o = DaemonOptions::new(&home);
@@ -230,4 +234,69 @@ async fn with_an_engine_the_daemon_runs_a_queued_task_to_its_outcome() {
         .collect();
     assert!(events.contains(&"task.started".to_owned()), "{events:?}");
     rig.daemon.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_daemon_serves_the_client_api_to_paired_clients_and_streams_chum_events() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
+    let rig = start("daemon-test-passphrase-not-real-0003").await;
+    let d = &rig.daemon;
+    let home = d.home.root.clone();
+    // Local clients find the endpoint in the home while the daemon runs.
+    let url = std::fs::read_to_string(home.join(CLIENT_API_URL_FILE)).unwrap();
+    assert_eq!(url, d.client_api.url());
+    let ready: Vec<_> = rig
+        .log
+        .events()
+        .into_iter()
+        .filter(|e| e["event"] == "daemon.ready")
+        .collect();
+    assert_eq!(ready[0]["clientApi"], url.as_str());
+    let now = rig.clock.now();
+    let chum: Chum = serde_json::from_value(serde_json::json!({"id": "chum_000001", "name": "Ledger",
+        "timezone": "Europe/Paris", "locale": "fr-FR", "paused": false, "createdAt": now}))
+    .unwrap();
+    d.repos.chums.insert(&chum).unwrap();
+    d.feed
+        .publish(&chum.id, "chum.created", Default::default())
+        .unwrap();
+    let actor = AuditActor {
+        kind: AuditActorKind::Runtime,
+        id: None,
+    };
+    let (_, token) = d.clients.pair("Laptop", &actor).unwrap();
+    // The token never reaches a log line.
+    assert!(!openchums_util::redact(&token).contains(&token));
+    let mut request = url.as_str().into_client_request().unwrap();
+    request.headers_mut().insert(
+        "authorization",
+        HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+    );
+    let (mut ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let subscribe = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "events.subscribe",
+        "params": {"chumId": "chum_000001", "afterSeq": 0}});
+    ws.send(Message::Text(subscribe.to_string().into()))
+        .await
+        .unwrap();
+    let mut got = vec![];
+    while got.len() < 2 {
+        if let Some(Ok(Message::Text(t))) = ws.next().await {
+            got.push(serde_json::from_str::<serde_json::Value>(t.as_str()).unwrap());
+        }
+    }
+    assert_eq!(got[0]["result"]["latestSeq"], 1);
+    assert_eq!(got[1]["params"]["kind"], "chum.created");
+    let Rig { daemon, .. } = rig;
+    daemon.shutdown().await;
+    // Stopping closes the connection and removes the endpoint file.
+    let closed = loop {
+        match ws.next().await {
+            Some(Ok(Message::Close(f))) => break f.map(|f| u16::from(f.code)),
+            Some(Ok(_)) => continue,
+            _ => break None,
+        }
+    };
+    assert_eq!(closed, Some(1001));
+    assert!(!home.join(CLIENT_API_URL_FILE).exists());
 }

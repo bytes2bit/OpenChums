@@ -12,11 +12,13 @@ tokens are kept, how a client asks for the stream, and what "catches up" guarant
 gap-free per-Chum event log (`stream_events`, S-033).
 
 ## Decision
-- **Endpoint.** One WebSocket endpoint, `ws://<runtime.listen>/rpc` (default `127.0.0.1:4317`). The daemon
-  refuses a non-loopback listen address. Remote access goes through the user's own TLS proxy (§12.1), whose
-  host names are allowed in the `Host` check by configuration. A Unix-domain socket is **deferred**: loopback
-  TCP alone serves the CLI and local clients in M2. Messages are text frames of at most 1 MiB; binary frames close
-  the connection. JSON is strict: unknown members are rejected and malformed Unicode is refused (D-37).
+- **Endpoint.** One WebSocket endpoint, `ws://<runtime.listen>/rpc` (default `127.0.0.1:4317`). A
+  non-loopback listen address (the user's private network, §12.1) is accepted only when configured and is
+  logged as a warning at start. Remote access otherwise goes through the user's own TLS proxy, whose host
+  names are allowed in the `Host` check by `[runtime] allowed_hosts`; loopback names and the listen address are
+  always allowed. While the daemon runs, `<home>/client-api.url` holds the actual URL for local clients. A
+  Unix-domain socket is **deferred**: loopback TCP alone serves the CLI and local clients in M2. Messages are
+  text frames of at most 1 MiB; binary frames close the connection. JSON is strict: unknown members are rejected and malformed Unicode is refused (D-37).
 - **Authentication.** The upgrade request carries `Authorization: Bearer <token>`; anything else gets 401 before
   the upgrade. A header (not a query parameter) keeps tokens out of URLs and logs, and a web page cannot set it,
   so a malicious site cannot drive the API from a browser. Each request on an open connection rechecks that the

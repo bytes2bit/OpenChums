@@ -68,6 +68,7 @@ Extend this table in the same commit that introduces a path.
 | `crates/testkit` (`openchums-testkit`) | present | `testkit`: fake clock/IDs, temp home, scenario harness; cross-crate and scenario tests in `tests/` |
 | `crates/connector-host` (`openchums-connector-host`) | present | `connector-host`: manifest validation, packages, install lifecycle, standard MCP client, supervision, event intake and polling, trust tiers and updates |
 | `crates/services` (`openchums-services`) | present | event router (S-056a), scheduler (S-061), session manager (S-062), coordinator (S-063) |
+| `crates/client-api` (`openchums-client-api`) | present | `client-api`: WebSocket JSON-RPC server, client pairing tokens, change feed and resumable per-Chum event stream, method table |
 | `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | present | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
 | `connectors/files` (`openchums-connector-files`, bin of the same name) | present | builtin Files connector: a standalone standard MCP server crate (`rmcp`) with its package manifest in `package/` |
 | `connectors/<name>` | planned (M7) | further builtin connectors, each a standalone standard MCP server crate |
@@ -103,7 +104,7 @@ Extend this table in the same commit that introduces a path.
    `jiff::Timestamp::now`, `Zoned::now` or randomness — time and IDs come through `Clock` / `IdGen`; `sha2` is
    for hashing only.
 3. `openchums-util` depends only on `openchums-protocol` (plus small pure crates such as `regex`).
-4. Subsystem crates (`store`, `engine`, `gateway`, `connector-host`, `services`) depend only on `protocol`,
+4. Subsystem crates (`store`, `engine`, `gateway`, `connector-host`, `services`, `client-api`) depend only on `protocol`,
    `core`, `util` and their declared third-party crates — never on each other. They cooperate through the port
    traits in `core`. Only `openchums-daemon` (the composition root) depends on several subsystem crates.
 5. `connectors/*` never depend on `openchums-core` or any subsystem/daemon crate; they are ordinary MCP servers.

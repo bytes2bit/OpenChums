@@ -39,8 +39,10 @@ pub enum SecretStoreKind {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct RuntimeSection {
-    /// The Client API address (S-070). Loopback by default (D-07).
+    /// The Client API address (S-070). Loopback by default (D-07); a private-network address only when set here.
     pub listen: String,
+    /// Extra `Host` names the Client API accepts: the user's own TLS proxy or private network name (ADR-0027).
+    pub allowed_hosts: Vec<String>,
     pub log_level: LogLevel,
 }
 
@@ -48,6 +50,7 @@ impl Default for RuntimeSection {
     fn default() -> Self {
         Self {
             listen: "127.0.0.1:4317".into(),
+            allowed_hosts: vec![],
             log_level: LogLevel::Info,
         }
     }
@@ -111,6 +114,10 @@ pub struct Config {
 pub struct ConfigError(pub String);
 
 impl Config {
+    /// The Client API listen address (checked when the configuration was read).
+    pub fn listen_addr(&self) -> SocketAddr {
+        self.runtime.listen.parse().expect("checked at load")
+    }
     /// Parse and check a configuration document.
     pub fn parse(text: &str) -> Result<Self, ConfigError> {
         let config: Config = toml::from_str(text).map_err(|e| {
@@ -134,6 +141,18 @@ impl Config {
         self.runtime.listen.parse::<SocketAddr>().map_err(|_| {
             ConfigError("config.toml: [runtime] listen must be an address such as 127.0.0.1:4317.".into())
         })?;
+        for host in &self.runtime.allowed_hosts {
+            let valid = !host.is_empty()
+                && host
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'[' | b']' | b':'));
+            if !valid {
+                return Err(ConfigError(
+                    "config.toml: [runtime] allowed_hosts must list host names such as chums.example.org."
+                        .into(),
+                ));
+            }
+        }
         for (key, value) in [
             ("base", &self.models.base),
             ("specialist_code", &self.models.specialist_code),
@@ -174,6 +193,7 @@ mod tests {
             r#"
 [runtime]
 listen = "127.0.0.1:5000"
+allowed_hosts = ["chums.example.org"]
 log_level = "debug"
 [models]
 base = "gpt-luna-6-mini"
@@ -186,6 +206,8 @@ builtin_dir = "/opt/openchums/connectors"
         )
         .unwrap();
         assert_eq!(c.runtime.log_level, LogLevel::Debug);
+        assert_eq!(c.runtime.allowed_hosts, ["chums.example.org"]);
+        assert_eq!(c.listen_addr().port(), 5000);
         assert_eq!(c.models.base, "gpt-luna-6-mini");
         assert_eq!(c.models.specialist_code, "gpt-6.1-terra");
         assert_eq!(c.secrets.store, SecretStoreKind::File);
@@ -201,6 +223,7 @@ builtin_dir = "/opt/openchums/connectors"
             ("[runtime]\nlisten = \"nowhere\"\n", "listen"),
             ("[runtime]\nlog_level = \"loud\"\n", "loud"),
             ("[runtime]\ncolour = \"blue\"\n", "colour"),
+            ("[runtime]\nallowed_hosts = [\"evil host/x\"]\n", "allowed_hosts"),
             ("[models]\nbase = \"gpt-6.1-astra\"\n", "Astra"),
             (
                 "[connectors]\npoll_interval_seconds = 10\n",

@@ -6,6 +6,7 @@ use crate::{
     ids::RandomIds,
     logging::Logger,
 };
+use openchums_client_api::*;
 use openchums_connector_host::*;
 use openchums_core::*;
 use openchums_gateway::*;
@@ -25,6 +26,8 @@ use std::{
     },
 };
 
+/// Written into the home while the daemon runs: the Client API's actual URL, for local clients (ADR-0027).
+pub const CLIENT_API_URL_FILE: &str = "client-api.url";
 /// Environment variable carrying the encrypted secret file's passphrase (§4.5).
 pub const SECRETS_PASSPHRASE_ENV: &str = "OPENCHUMS_SECRETS_PASSPHRASE";
 /// The daemon's version, checked against connector manifests' runtime ranges.
@@ -75,6 +78,8 @@ pub enum StartErrorKind {
     Secrets,
     /// The home or database cannot be prepared.
     Store,
+    /// The Client API cannot listen on its configured address.
+    Listen,
 }
 
 /// Why the daemon did not start, in plain language.
@@ -96,7 +101,7 @@ impl StartError {
         match self.kind {
             StartErrorKind::Config | StartErrorKind::Secrets => 2,
             StartErrorKind::Locked => 3,
-            StartErrorKind::Store => 1,
+            StartErrorKind::Store | StartErrorKind::Listen => 1,
         }
     }
 }
@@ -186,6 +191,11 @@ pub struct Daemon {
     pub control: Arc<DaemonControl>,
     pub pipeline: Arc<ActionPipeline>,
     pub gateway: Arc<Gateway>,
+    /// The per-Chum change feed every client-visible change is published on (§12.2).
+    pub feed: Arc<ChangeFeed>,
+    /// Paired clients (§12.1).
+    pub clients: Arc<ClientRegistry>,
+    pub client_api: Arc<ClientApi>,
     _lock: File,
 }
 
@@ -460,6 +470,37 @@ impl Daemon {
         });
         scheduler.start().map_err(store)?;
         coordinator.start().map_err(store)?;
+
+        // Clients reach the runtime last, once everything they can call is composed (§12, ADR-0027).
+        let feed = ChangeFeed::new(repos.stream.clone(), clock.clone());
+        let clients = ClientRegistry::new(ClientRegistryDeps {
+            tx: Arc::new(db.clone()),
+            clients: repos.clients.clone(),
+            audit: repos.audit.clone(),
+            ids: ids.clone(),
+            clock: clock.clone(),
+        });
+        let listen = config.listen_addr();
+        if !listen.ip().is_loopback() {
+            log.warn(
+                "client_api.not_loopback",
+                json!({"listen": listen.to_string(), "note": "reachable beyond this machine; use a private network or your own TLS proxy"}),
+            );
+        }
+        let client_api = ClientApi::start(ClientApiOptions {
+            listen,
+            allowed_hosts: config.runtime.allowed_hosts.clone(),
+            deps: ClientApiDeps {
+                registry: clients.clone(),
+                feed: feed.clone(),
+                chums: repos.chums.clone(),
+            },
+            methods: MethodTable::new(),
+        })
+        .await
+        .map(Arc::new)
+        .map_err(|e| StartError::new(StartErrorKind::Listen, e.message()))?;
+        let _ = std::fs::write(home.root.join(CLIENT_API_URL_FILE), client_api.url());
         let daemon = Daemon {
             home,
             config,
@@ -480,12 +521,16 @@ impl Daemon {
             control,
             pipeline,
             gateway,
+            feed,
+            clients,
+            client_api,
             _lock: lock,
         };
         daemon.log.info(
             "daemon.ready",
             json!({
                 "gateway": daemon.gateway.url(),
+                "clientApi": daemon.client_api.url(),
                 "events": daemon.events.url(),
                 "connectors": daemon.connector_host.list().map(|all| all.iter().map(|c| json!({
                     "id": c.connector.as_str(), "version": c.version.as_str(),
@@ -503,6 +548,9 @@ impl Daemon {
     /// Durable state needs no flushing: every change was committed when it was made (INV-07).
     pub async fn shutdown(self) {
         self.log.info("daemon.stopping", json!({}));
+        // Clients first: no request starts work while the rest stops.
+        self.client_api.stop().await;
+        let _ = std::fs::remove_file(self.home.root.join(CLIENT_API_URL_FILE));
         self.scheduler.stop();
         self.coordinator.stop();
         if let Some(sessions) = &self.sessions {

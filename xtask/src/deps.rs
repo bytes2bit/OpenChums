@@ -42,6 +42,7 @@ pub fn check_packages(packages: &[Package]) -> Vec<String> {
                 "openchums-gateway",
                 "openchums-connector-host",
                 "openchums-services",
+                "openchums-client-api",
             ]
             .contains(&package.name.as_str())
             {
@@ -334,13 +335,22 @@ mod tests {
     }
     #[test]
     fn subsystems_never_depend_on_one_another() {
-        for from in ["store", "engine", "gateway", "connector-host", "services", "util"] {
+        for from in [
+            "store",
+            "engine",
+            "gateway",
+            "connector-host",
+            "services",
+            "client-api",
+            "util",
+        ] {
             for to in [
                 "store",
                 "engine",
                 "gateway",
                 "connector-host",
                 "services",
+                "client-api",
                 "daemon",
             ] {
                 if from != to {

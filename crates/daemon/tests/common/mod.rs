@@ -20,7 +20,11 @@ pub fn temp_home() -> (tempfile::TempDir, std::path::PathBuf) {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("config.toml"), "[secrets]\nstore = \"file\"\n").unwrap();
+    std::fs::write(
+        home.join("config.toml"),
+        "[runtime]\nlisten = \"127.0.0.1:0\"\n\n[secrets]\nstore = \"file\"\n",
+    )
+    .unwrap();
     (temp, home)
 }
 

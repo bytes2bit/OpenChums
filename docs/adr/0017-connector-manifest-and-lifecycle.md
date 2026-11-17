@@ -76,15 +76,15 @@ removing one must not leave any of them usable.
    - The caller supplies the trust tier, which is recorded as given. S-057 enforces the tier rules.
 5. **Configuration.**
    - Values are checked against the manifest's fields. Unknown keys and wrong types are refused, and
-     error messages name keys, never values.
+     error messages name keys, never values. Values merge into the stored configuration.
    - A required field must end up with a value, supplied now, by its default, or from before. `null`
      clears a value.
    - Non-secret values are stored in `ConnectorInstall.config`.
-   - Secret values go only to the secret store, as `connector:<id>:config:<key>`. An omitted secret
-     keeps its stored value.
+   - Secret values go only to the secret store, as one JSON object in `connector:<id>:config`. Removal
+     can then delete them without reading the manifest. An omitted secret keeps its stored value.
    - Enabled tools must be declared in the manifest. Installing enables none (§4.4, §11.5).
 6. **Removal**, in order:
-   1. Delete the credentials: `connector:<id>:auth` and every secret config value.
+   1. Delete the credentials: the `connector:<id>:auth` and `connector:<id>:config` entries.
    2. In one transaction, record `removed` and revoke every unrevoked grant in the connector's
       namespace, for every Chum. Each revocation is audited as `grant.revoke`.
    3. Delete the package files.

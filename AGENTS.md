@@ -65,7 +65,7 @@ Extend this table in the same commit that introduces a path.
 | `crates/engine` (`openchums-engine`) | present | `engine`, `engine-fake`: turn runner, E1–E6 contract suite, fake engine, gateway MCP client |
 | `crates/gateway` (`openchums-gateway`) | present | `gateway`: session MCP endpoint, tool surfaces, action pipeline, `chum.*` tools, taint tracking |
 | `crates/testkit` (`openchums-testkit`) | present | `testkit`: fake clock/IDs, temp home, scenario harness; cross-crate and scenario tests in `tests/` |
-| `crates/connector-host` | planned (S-054) | `connector-host`: manifests, lifecycle, supervision, MCP clients, events, trust |
+| `crates/connector-host` (`openchums-connector-host`) | present | `connector-host`: manifest validation, packages, install lifecycle; later supervision, MCP clients, events, trust |
 | `crates/services` | planned (S-061) | scheduler + event router, coordinator, session manager |
 | `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | planned (S-060) | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
 | `connectors/<name>` | planned (S-059) | builtin connectors, each a standalone standard MCP server crate (`rmcp`) |
@@ -101,7 +101,7 @@ Extend this table in the same commit that introduces a path.
    `jiff::Timestamp::now`, `Zoned::now` or randomness — time and IDs come through `Clock` / `IdGen`; `sha2` is
    for hashing only.
 3. `openchums-util` depends only on `openchums-protocol` (plus small pure crates such as `regex`).
-4. Subsystem crates (`store`, `engine`, `gateway`, later `connector-host`, `services`) depend only on `protocol`,
+4. Subsystem crates (`store`, `engine`, `gateway`, `connector-host`, later `services`) depend only on `protocol`,
    `core`, `util` and their declared third-party crates — never on each other. They cooperate through the port
    traits in `core`. Only `openchums-daemon` (the composition root) depends on several subsystem crates.
 5. `connectors/*` never depend on `openchums-core` or any subsystem/daemon crate; they are ordinary MCP servers.

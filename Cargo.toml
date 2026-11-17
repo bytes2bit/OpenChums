@@ -31,6 +31,7 @@ tower = { version = "=0.5.3", features = ["util"] }
 reqwest = { version = "=0.13.2", default-features = false, features = ["json", "stream"] }
 
 url = { version = "=2.5.8", default-features = false }
+serde_path_to_error = "=0.1.20"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

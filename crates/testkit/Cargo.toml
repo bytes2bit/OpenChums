@@ -17,5 +17,6 @@ openchums-engine = { path = "../engine" }
 [dev-dependencies]
 serde.workspace = true
 openchums-gateway = { path = "../gateway" }
+openchums-connector-host = { path = "../connector-host" }
 [lints]
 workspace = true

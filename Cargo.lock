@@ -961,6 +961,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "openchums-connector-host"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "openchums-core",
+ "openchums-protocol",
+ "openchums-util",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "sha2 0.10.9",
+ "tempfile",
+ "url",
+]
+
+[[package]]
 name = "openchums-core"
 version = "0.1.0"
 dependencies = [
@@ -1042,6 +1058,7 @@ name = "openchums-testkit"
 version = "0.1.0"
 dependencies = [
  "jiff",
+ "openchums-connector-host",
  "openchums-core",
  "openchums-engine",
  "openchums-gateway",

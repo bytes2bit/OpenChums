@@ -1,0 +1,24 @@
+# Progress
+
+Next step: S-002
+
+Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
+
+## Done
+| Step | Commit | Date | Note |
+| --- | --- | --- | --- |
+| S-000 | e895da0 | 2026-11-17 | Repo initialized on `main`; README states extraction scope and D-28 licence status. |
+| S-001 | (this) | 2026-11-17 | Upstream inspected at `openai/codex@d32c2ba6`; layout chosen (see notes). |
+
+## Blocked
+| Step | Since | Reason and evidence | Unblocked by |
+| --- | --- | --- | --- |
+
+## Decisions made along the way
+| ADR | Step | One-line summary |
+| --- | --- | --- |
+
+## Notes for the next session
+- Upstream inspection (S-001, shallow clone of `openai/codex` HEAD `d32c2ba608b18f82c92cb266ab51060d4059212c`, 2026-11-17): `codex-rs/` is a 174-crate Cargo workspace pinned to Rust 1.99.1; licence Apache-2.0 with a `NOTICE` file. The normal-dependency closure of `codex-core` + `codex-login` is 97 crates. It excludes `cli`, `tui`, `exec`, `app-server` and `app-server-client`, but **includes `codex-app-server-protocol`** (types only; `core` uses `TurnStatus`, `ThreadHistoryBuilder`, `ServerNotification`, `build_turns_from_rollout_items`, `ThreadArchivedNotification` in 5 files). S-080 must decide whether to retain that types crate or patch the 5 call sites; it is not the App Server implementation.
+- Layout chosen: pnpm workspace of TypeScript packages under `packages/`, created only as steps need them; the reduced Rust harness fork and headless bridge go under `harness/` at S-081. Rationale is recorded in `AGENTS.md`.
+- Toolchain on this machine: Node 26.13.1 (LTS "Lithium", has `node:sqlite` with FTS5 and `Temporal`), pnpm 12.19.0 installed user-locally at `~/.local/bin/pnpm`, rustup with 1.97.1 and 1.99.1.

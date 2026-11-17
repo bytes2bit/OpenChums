@@ -55,7 +55,11 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
 - `gateway/pipeline.ts` — `ActionPipeline` (ADR-0011): `handle`/`dispatch` (classify with declared + observed
   effect → §10.2 policy with grant search and daily limits → outbox write → hold/deny/notify/ask), `approve`
   (binds to the payload hash, then executes), `deny`, `reconsider` (held or stalled actions; `in_doubt` never
-  re-executes). Alerts are stored before notifier delivery; audit entries carry refs and hashes only.
+  re-executes). Alerts are stored before notifier delivery; audit entries carry refs and hashes only. The
+  `executor(namespace, session)` resolves connectors and, for `chum`, the session-bound runtime tools.
+- `gateway/runtime-tools.ts` — `RUNTIME_TOOLS` (the six §4.4 `chum.*` tools; argument schemas in zod, listed as JSON
+  Schema with `additionalProperties: false`) and `runtimeToolClient(deps, session)`. No approval, grant, policy or
+  credential tool exists, and the deps cannot reach a secret store (INV-04, INV-05).
 
 **Dependencies.** `@openchums/protocol`, `@openchums/core`, `zod` (schema types in generic helpers),
 `@modelcontextprotocol/sdk` (official MCP SDK: gateway server, MCP clients; D-05), Node built-ins

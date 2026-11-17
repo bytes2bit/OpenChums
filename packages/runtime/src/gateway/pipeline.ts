@@ -98,8 +98,11 @@ export interface ActionPipelineDeps {
   readonly audit: AuditLog;
   readonly artifacts: ArtifactStore;
   readonly control: PipelineControl;
-  /** The client serving a namespace: a connector, or the runtime tools for `chum`. Undefined: unavailable. */
-  readonly executor: (namespace: string) => ConnectorClient | undefined;
+  /**
+   * The client serving a namespace for a session: a connector, or the runtime tools for `chum` (which act on the
+   * session's own Chum and task). Undefined: unavailable.
+   */
+  readonly executor: (namespace: string, session: GatewaySession) => ConnectorClient | undefined;
   /** The gateway's own look at the affected resource (e.g. the target file exists). Can only raise the class. */
   readonly observeEffect?: (
     tool: ToolDescriptor,
@@ -151,7 +154,7 @@ export class ActionPipeline {
   async handle(call: GatewayCall): Promise<ToolCallResult> {
     const { session, tool } = call;
     const ns = toolNamespace(tool.name);
-    const client = this.#d.executor(ns);
+    const client = this.#d.executor(ns, session);
     if (!client) {
       return text(`${ns} is unavailable right now; nothing was done.`, true, {
         status: "blocked",
@@ -194,7 +197,7 @@ export class ActionPipeline {
       this.#auditAction(approved, "action.approve", { kind: "client", id: input.clientId });
     });
     const { content, tool } = this.#load(approved);
-    const client = this.#d.executor(toolNamespace(approved.tool));
+    const client = this.#d.executor(toolNamespace(approved.tool), this.#sessionOf(approved));
     const result = client
       ? await this.#execute(approved, tool, content, client, false)
       : this.#unavailable(approved);
@@ -229,13 +232,9 @@ export class ActionPipeline {
     const action = this.#get(actionId);
     if (action.state !== "proposed" && action.state !== "approved") return action;
     const { content, tool } = this.#load(action);
-    const client = this.#d.executor(toolNamespace(action.tool));
+    const session = this.#sessionOf(action);
+    const client = this.#d.executor(toolNamespace(action.tool), session);
     if (!client) return action;
-    const session: GatewaySession = {
-      sessionId: action.sessionId,
-      chumId: action.chumId,
-      taskId: action.taskId,
-    };
     if (action.state === "approved" && action.approval) {
       const result = await this.#execute(action, tool, content, client, false);
       this.#wake(actionId, result);
@@ -595,6 +594,10 @@ export class ActionPipeline {
     const w = this.#waiters.get(actionId);
     this.#waiters.delete(actionId);
     w?.(result);
+  }
+
+  #sessionOf(action: Action): GatewaySession {
+    return { sessionId: action.sessionId, chumId: action.chumId, taskId: action.taskId };
   }
 
   #get(id: ActionId): Action {

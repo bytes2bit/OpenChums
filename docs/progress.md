@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-052
+Next step: S-053
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -46,7 +46,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-041 | d83458e | 2026-11-17 | `FakeEngine` in `runtime/src/engine/fake.ts`; passes E1–E6 suite. |
 | S-042 | a35f6e6 | 2026-11-17 | `packages/testkit`: `FakeClock` (+ `Timers` port in `runtime/src/util/timers.ts`), `SequentialIds`, `tempDir`, `startScenario` (<1 s). Phase 3 complete. |
 | S-050 | 09beacf | 2026-11-17 | Gateway on the official MCP SDK 1.32.2 (loopback, per-session bearer, stateless Streamable HTTP). Tool-surface rules in `core/src/tools.ts`: listing = pinned version ∩ currently permitted (revocations immediate), additions need `refreshCapabilities`. `chum.*` tools are not narrowed by a skill's `neededTools` (decision). `mcpToolInvoker` connects the fake engine to the gateway. |
-| S-051 | (this) | 2026-11-17 | `ActionPipeline` (`runtime/src/gateway/pipeline.ts`): classify → policy → outbox (payload stored as an artifact whose hash is the payload hash) → hold/deny/notify/ask; `approve`/`deny`/`reconsider` for the Client API and recovery. Tests in `testkit/test/gateway-pipeline.test.ts` incl. an MCP end-to-end path. ADR-0011. |
+| S-051 | eaa42c6 | 2026-11-17 | `ActionPipeline` (`runtime/src/gateway/pipeline.ts`): classify → policy → outbox (payload stored as an artifact whose hash is the payload hash) → hold/deny/notify/ask; `approve`/`deny`/`reconsider` for the Client API and recovery. Tests in `testkit/test/gateway-pipeline.test.ts` incl. an MCP end-to-end path. ADR-0011. |
+| S-052 | (this) | 2026-11-17 | `chum.*` runtime tools (`gateway/runtime-tools.ts`): artifact get/put, ask_user (message + blocker alert), memory propose (label ceilings) / search, task.update (owner only; cannot succeed with unfinished actions; releases leases). Deps hold no secret store or grant/policy repository; INV-04/05 tests enumerate the surface. Pipeline executor now receives the session. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
@@ -60,7 +61,7 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | 0011 | S-051 | Gateway pipeline: outbox payload artifact, non-blocking approval, external actions need a task. |
 
 ## Notes for the next session
-- **Resume at S-052** (`chum.*` runtime tools), then S-053 → S-059 and Phase 5 (S-060 → S-065) to reach **M1**.
+- **Resume at S-053** (taint tracking), then S-054 → S-059 and Phase 5 (S-060 → S-065) to reach **M1**.
 - MCP SDK (installed at S-050 into `packages/runtime`; record the pin and negotiation in the S-055 ADR): `@modelcontextprotocol/sdk` resolves to 1.32.2 under the 7-day release-age rule (upstream Codex pins 1.32.0). Its `LATEST_PROTOCOL_VERSION` is `2025-11-25`; `SUPPORTED_PROTOCOL_VERSIONS` adds 2025-06-18, 2025-03-26, 2024-11-05, 2024-10-07. Server side: `dist/esm/server/{index,mcp,streamableHttp}.js`. Plan: gateway = one loopback `node:http` server routing `/mcp/<sessionId>` with a constant-time bearer check, low-level `Server` + stateless `StreamableHTTPServerTransport` per request; tools sorted by name and pinned to a capability version (revocations apply immediately; additions need a version bump). Record the pinned revision/SDK in the S-055 ADR.
 - Design hooks already in place for Phase 4/5: `FakeEngine` takes a `ToolInvoker` (wire it to an MCP client of the session gateway at S-050); policy (`evaluatePolicy`), grant matching, action lifecycle and `payloadHash` are in `core`; repositories for actions/grants/alerts/audit exist; `recoverOnOpen` exists for S-064; `Timers` port + `FakeClock` exist for the scheduler (S-061).
 - Scenario tests (SC-01…SC-03) go in `packages/testkit/test/`; extend `startScenario` to boot the daemon once S-060 lands.

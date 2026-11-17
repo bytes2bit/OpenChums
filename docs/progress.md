@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-010
+Next step: S-011
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -15,7 +15,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-005 | 50d2833 | 2026-11-17 | `packages/protocol` and `packages/core` skeletons; cross-package `.ts` imports verified under Node type stripping. |
 | S-006 | d811269 | 2026-11-17 | `pnpm deps` enforces AGENTS.md dependency rules; tests show illegal imports fail. Rust rule 6 activates at S-081. |
 | S-007 | 3d8ca74 | 2026-11-17 | GitHub Actions CI (not run: nothing is pushed) + `pnpm check:commits` + local `commit-msg` hook. |
-| S-008 | (this) | 2026-11-17 | ADR template + ADR-0001…0009 for D-04–D-07, D-09–D-10, D-33–D-36. |
+| S-008 | 28ce443 | 2026-11-17 | ADR template + ADR-0001…0009 for D-04–D-07, D-09–D-10, D-33–D-36. |
+| S-010 | (this) | 2026-11-17 | Protocol primitives: branded IDs, `EpochMs`, `TimeZone`, error envelope with `BlockedReason`, `Result`, `Clock`/`IdGen`. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

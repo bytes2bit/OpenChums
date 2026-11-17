@@ -4,7 +4,14 @@
 and harness bridge messages. Schemas are the single definition; TypeScript types are inferred from them and the
 Rust bridge contract is generated from them (S-081). No business logic.
 
-**Public API.** `src/index.ts`: `PROTOCOL_VERSION`; primitives and schemas are added from S-010.
+**Public API.** `src/index.ts` re-exports:
+- `ids.ts` — branded ID schemas/types per kind (`ChumId`, `TaskId`, …), `makeId`, `Sha256`.
+- `time.ts` — `EpochMs` (integer ms, UTC), `DurationMs`, `TimeZone` (IANA), `Locale` (BCP 47).
+- `errors.ts` — `ErrorCode`, `BlockedReason` (§6.1), `ErrorEnvelope`, `blockedError`.
+- `result.ts` — `Result`, `ok`, `err`, `unwrap`.
+- `ports.ts` — `Clock`, `IdGen` (PLAN §1.6).
+
+**Schema library.** zod 4 (also used by the official MCP TypeScript SDK; has built-in JSON Schema export for docs and Rust bindings).
 
 **Dependencies.** Its schema library only. Never another workspace package.
 

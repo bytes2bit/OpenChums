@@ -6,5 +6,8 @@
   "description": "OpenChums shared schemas: primitives, entities, Client API and harness bridge messages.",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   }
 }

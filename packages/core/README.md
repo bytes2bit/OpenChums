@@ -26,6 +26,9 @@ implement. Deterministic and I/O-free: time and identifiers arrive through `Cloc
 - `context.ts` — `assembleContext`: stable prefix (instructions, sorted tool schemas, identity, policy, skill index)
   then changing suffix (task brief with date, memories, dialogue); per-section and total budgets (D-20);
   `PrefixFingerprint` hashes; pluggable `TokenEstimator` (INV-06, INV-17).
+- `status.ts` — `deriveStatus`: activities and headline priority (§12.3, INV-14).
+- `budget.ts` — `normalizeProviderUsage` (non-overlapping parts), `sumUsage` (unmeasured ≠ 0), `checkTaskBudget`
+  (`budget_exhausted`), `blockForInferenceFailure` (auth/model/subscription blockers, SC-31).
 
 **Dependencies.** `@openchums/protocol` only. No Node I/O built-ins; `node:crypto` for hashing only (rule 2 in
 `AGENTS.md`).

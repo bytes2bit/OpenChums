@@ -367,12 +367,14 @@ export const UsageRecord = z
     family: ModelFamily,
     modelId: z.string().min(1),
     effort: Effort,
-    /** Uncached input tokens. */
+    /**
+     * Normalised so the parts never overlap: input processed = inputTokens (uncached) + cacheReadTokens +
+     * cacheWriteTokens; outputTokens includes reasoning, and reasoningTokens is a breakdown of it, never added.
+     */
     inputTokens: Metric,
     outputTokens: Metric,
     cacheReadTokens: Metric,
     cacheWriteTokens: Metric,
-    /** Provider semantics: reasoning tokens may be included in output; normalisation avoids double counting. */
     reasoningTokens: Metric,
     /** Provider quota information where exposed; never credentials or prompt bodies. */
     quotaSnapshot: JsonObject.optional(),

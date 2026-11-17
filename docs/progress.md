@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-033
+Next step: S-034
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -34,7 +34,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-025 | a0ea33f | 2026-11-17 | Cache plan: per-family continuations, explicit boundaries, opaque keys, rotation bounds (40 turns / 60k tokens default, tunable). Phase 1 complete. |
 | S-030 | 1bbcad0 | 2026-11-17 | `packages/runtime` with SQLite connection (WAL), migration runner, home initialiser; ADR-0010 (`node:sqlite`). Package entry may re-export subsystems (dependency rule clarified). |
 | S-031 | d0c62bd | 2026-11-17 | Migration 0001 (chums, responsibilities, triggers) and repositories; rows = key columns + validated JSON `data`. |
-| S-032 | (this) | 2026-11-17 | Migration 0002 (events, tasks, leases); uniqueness enforced by SQLite; leases verified across two connections. |
+| S-032 | fc82a2e | 2026-11-17 | Migration 0002 (events, tasks, leases); uniqueness enforced by SQLite; leases verified across two connections. |
+| S-033 | (this) | 2026-11-17 | Migration 0003: sessions, foreground pointer, messages and client event stream with gap-free per-Chum sequences (two-connection interleaving test). |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

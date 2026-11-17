@@ -17,6 +17,8 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
 - `store/repos-chum.ts` — `chumRepository`, `responsibilityRepository`, `triggerRepository`.
 - `store/repos-work.ts` — `eventRepository` (unique source+external id), `taskRepository` (unique idempotency
   key, immutable identity), `leaseRepository` (core lease rules inside an IMMEDIATE transaction).
+- `store/repos-conversation.ts` — `sessionRepository` (+ foreground pointer), `messageRepository` and `eventStream`
+  with per-Chum counters incremented inside the inserting transaction (gap-free).
 
 **Dependencies.** `@openchums/protocol`, `@openchums/core`, `zod` (schema types in generic helpers), Node built-ins
 (`node:sqlite`, `node:fs`, …).

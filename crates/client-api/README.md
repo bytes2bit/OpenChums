@@ -21,6 +21,11 @@ Public API:
   answers `{chumId, latestSeq}` and then sends every later event exactly once, in order, from the store.
   `client.pair`, `client.list` and `client.revoke` are built in. `stop()` closes connections (1001).
 
+- `work_methods(WorkDeps)` (S-071): `runtime.info/health/pause/usage`, `chum.list/create/configure/pause`,
+  `task.list/get/cancel` (cancel releases leases and voids pending approvals through `ActionControl`) and
+  `activity.list` (headline and activities derived from runtime state, recent tasks). `RuntimeControl` and
+  `ActionControl` are the ports the composition root implements. Every change is audited with the client as actor.
+
 Dependencies: `openchums-protocol`, `openchums-core`, `openchums-util`; `tokio`, `axum` (`ws`),
 `futures-util`, `serde`, `serde_json`, `serde_path_to_error`, `sha2`, `hex`, `base64`, `rand`, `subtle`.
 Never another subsystem crate (AGENTS.md rule 4). Dev: `tokio-tungstenite` (a real WebSocket client),

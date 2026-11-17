@@ -20,7 +20,14 @@ config/usage/secrets, 3 locked, 1 other.
 
 Binary: `openchumsd [--home DIR] [--builtin-connectors DIR]`; SIGTERM/SIGINT shut down gracefully (exit 0).
 
-Dependencies: `protocol`, `core`, `util`, `store`, `gateway`, `connector-host`, `services`; `toml` 0.9.12 for
+Client API (S-070, S-071, ADR-0027): the daemon wraps the repositories clients follow (`publishing`, in
+`src/publish.rs`) so every write publishes its record on the Chum's stream inside the writer's transaction, composes
+`ClientApi` last with `work_methods` over `RuntimeHandle` (pause, `doctor` health checks, Chum directories,
+coordinator wake-ups) and `PipelineDecisions` (the pipeline's `deny`), writes `<home>/client-api.url` and stops it
+first. Contract tests in `tests/client_api.rs` check every request, result, error and event against the
+published schema (`tests/common/rpc.rs`).
+
+Dependencies: `protocol`, `core`, `util`, `store`, `gateway`, `connector-host`, `services`, `client-api`; `toml` 0.9.12 for
 `config.toml`; `jiff` for log timestamps; `rand` for IDs; `tokio` with `signal`. Dev-only: `testkit`,
 `engine` (the fake engine), `reqwest` (the emit endpoint in SC-03), `tempfile`.
 

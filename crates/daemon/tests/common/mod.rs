@@ -2,6 +2,7 @@
 //! engine until M3, so the child is the calling test binary itself, re-run on one named test function that
 //! starts a `Daemon` with the fake engine when the parent sets its environment.
 #![allow(dead_code)]
+pub mod rpc;
 use serde_json::Value;
 use std::{
     io::{BufRead, BufReader},
@@ -83,5 +84,60 @@ impl Proc {
     pub fn kill(mut self) {
         self.child.kill().unwrap();
         self.child.wait().unwrap();
+    }
+}
+
+/// A daemon in this test process on a fake clock, with a paired client token.
+pub struct Local {
+    pub temp: tempfile::TempDir,
+    pub clock: std::sync::Arc<openchums_testkit::FakeClock>,
+    pub daemon: openchums_daemon::Daemon,
+    pub token: String,
+}
+
+impl Local {
+    pub fn url(&self) -> String {
+        self.daemon.client_api.url().to_owned()
+    }
+    pub async fn client(&self) -> rpc::Rpc {
+        rpc::Rpc::connect(&self.url(), &self.token).await
+    }
+    /// Pair another client, as `client.pair` or `openchums init` would, and return its token.
+    pub fn pair(&self, name: &str) -> String {
+        let actor = openchums_protocol::AuditActor {
+            kind: openchums_protocol::AuditActorKind::Runtime,
+            id: None,
+        };
+        self.daemon.clients.pair(name, &actor).unwrap().1
+    }
+    pub async fn stop(self) {
+        self.daemon.shutdown().await;
+    }
+}
+
+/// Start a daemon in this process; `configure` adjusts the options (engine, connectors) before start.
+pub async fn local_daemon(configure: impl FnOnce(&mut openchums_daemon::DaemonOptions)) -> Local {
+    let (temp, home) = temp_home();
+    let clock = std::sync::Arc::new(openchums_testkit::FakeClock::default());
+    let mut o = openchums_daemon::DaemonOptions::new(&home);
+    o.secrets_passphrase = Some(PASSPHRASE.into());
+    o.builtin_connectors = Some(temp.path().join("no-builtins"));
+    o.clock = Some(clock.clone());
+    o.timers = Some(clock.clone());
+    o.log_sink = Some(Box::new(std::io::sink()));
+    configure(&mut o);
+    let daemon = openchums_daemon::Daemon::start(o)
+        .await
+        .unwrap_or_else(|e| panic!("{}", e.message));
+    let actor = openchums_protocol::AuditActor {
+        kind: openchums_protocol::AuditActorKind::Runtime,
+        id: None,
+    };
+    let token = daemon.clients.pair("Laptop", &actor).unwrap().1;
+    Local {
+        temp,
+        clock,
+        daemon,
+        token,
     }
 }

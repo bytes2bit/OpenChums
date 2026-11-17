@@ -6,9 +6,11 @@
 mod config;
 mod ids;
 mod logging;
+mod publish;
 mod runtime;
 
 pub use config::*;
 pub use ids::*;
 pub use logging::*;
+pub use publish::*;
 pub use runtime::*;

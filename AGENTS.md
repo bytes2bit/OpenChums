@@ -65,7 +65,7 @@ Extend this table in the same commit that introduces a path.
 | `crates/store` (`openchums-store`) | present | `store`: SQLite + files, migrations, repositories, secret stores, recovery |
 | `crates/engine` (`openchums-engine`) | present | `engine`, `engine-fake`: E1–E6 contract suite, fake engine, gateway MCP client (re-exports the turn runner, which lives in `core`) |
 | `crates/gateway` (`openchums-gateway`) | present | `gateway`: session MCP endpoint, tool surfaces, action pipeline, `chum.*` tools, taint tracking |
-| `crates/testkit` (`openchums-testkit`) | present | `testkit`: fake clock/IDs, temp home, scenario harness; cross-crate and scenario tests in `tests/` |
+| `crates/testkit` (`openchums-testkit`) | present | `testkit`: fake clock/IDs, temp home, scenario harness, `check_schema` (published JSON Schema subset checker); cross-crate and scenario tests in `tests/` |
 | `crates/connector-host` (`openchums-connector-host`) | present | `connector-host`: manifest validation, packages, install lifecycle, standard MCP client, supervision, event intake and polling, trust tiers and updates |
 | `crates/services` (`openchums-services`) | present | event router (S-056a), scheduler (S-061), session manager (S-062), coordinator (S-063) |
 | `crates/client-api` (`openchums-client-api`) | present | `client-api`: WebSocket JSON-RPC server, client pairing tokens, change feed and resumable per-Chum event stream, method table |

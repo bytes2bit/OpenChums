@@ -33,6 +33,9 @@ interface: on start it posts `EMIT_BODY` to `OPENCHUMS_EVENTS_URL` `EMIT_TIMES` 
 to `$HOME/emit.log`, and its `poll` tool returns `POLL_EVENTS` with cursor `c<n>`, logging each received
 cursor to `$HOME/polls.log`. `EMIT_TOKEN_FILE` saves the token so a test can reuse it after revocation.
 
+`check_schema(schema, value)` checks a value against the JSON Schema subset the protocol publishes (unknown
+keywords are errors); the daemon's Client API contract tests hold live traffic to `docs/generated/client-api.schema.json` with it.
+
 Dependencies: protocol/core for types and ports; util for timers; store and engine for scenario composition;
 tokio for deterministic scheduler yields (plus `io-std` for the test server); jiff for fixture timestamps;
 tempfile for private homes; serde_json for validated fixture construction; `rmcp` and `axum` for the test

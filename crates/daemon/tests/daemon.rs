@@ -257,10 +257,8 @@ async fn the_daemon_serves_the_client_api_to_paired_clients_and_streams_chum_eve
     let chum: Chum = serde_json::from_value(serde_json::json!({"id": "chum_000001", "name": "Ledger",
         "timezone": "Europe/Paris", "locale": "fr-FR", "paused": false, "createdAt": now}))
     .unwrap();
+    // Inserting the Chum publishes it on its stream (§12.2).
     d.repos.chums.insert(&chum).unwrap();
-    d.feed
-        .publish(&chum.id, "chum.created", Default::default())
-        .unwrap();
     let actor = AuditActor {
         kind: AuditActorKind::Runtime,
         id: None,

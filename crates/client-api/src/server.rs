@@ -47,6 +47,7 @@ struct Shared {
 
 pub struct ClientApi {
     url: String,
+    methods: Vec<&'static str>,
     addr: SocketAddr,
     stop: watch::Sender<bool>,
     server: tokio::task::JoinHandle<()>,
@@ -100,6 +101,9 @@ impl ClientApi {
             .map_err(|_| unavailable("The Client API address is unavailable."))?;
         let mut methods = builtin(o.deps.registry.clone());
         methods.merge(o.methods);
+        let mut names = methods.names();
+        names.extend([EventsSubscribe::NAME, EventsUnsubscribe::NAME]);
+        names.sort();
         let mut hosts = vec!["127.0.0.1".to_owned(), "localhost".to_owned(), "[::1]".to_owned()];
         let ip = match addr.ip() {
             std::net::IpAddr::V6(v6) => format!("[{v6}]"),
@@ -123,6 +127,7 @@ impl ClientApi {
         });
         Ok(Self {
             url: format!("ws://{addr}{CLIENT_API_PATH}"),
+            methods: names,
             addr,
             stop,
             server,
@@ -136,6 +141,11 @@ impl ClientApi {
 
     pub fn addr(&self) -> SocketAddr {
         self.addr
+    }
+
+    /// Every method this endpoint serves, in name order.
+    pub fn methods(&self) -> &[&'static str] {
+        &self.methods
     }
 
     /// Close every connection and stop listening.
@@ -213,7 +223,11 @@ fn rpc_error(code: i64, message: impl Into<String>) -> RpcError {
 
 fn method_error(e: MethodError) -> RpcError {
     match e {
-        MethodError::InvalidParams(m) => rpc_error(rpc_code::INVALID_PARAMS, m),
+        MethodError::InvalidParams(m) => RpcError {
+            code: rpc_code::INVALID_PARAMS,
+            data: ErrorEnvelope::new(ErrorCode::InvalidArgument, m.clone()).ok(),
+            message: m,
+        },
         MethodError::Failed(envelope) => RpcError {
             code: rpc_code::APPLICATION_ERROR,
             message: openchums_util::redact(envelope.message()),

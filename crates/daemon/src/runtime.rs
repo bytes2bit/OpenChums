@@ -5,6 +5,7 @@ use crate::{
     config::{Config, SecretStoreKind},
     ids::RandomIds,
     logging::Logger,
+    publish::publishing,
 };
 use openchums_client_api::*;
 use openchums_connector_host::*;
@@ -279,7 +280,10 @@ impl Daemon {
                 "leasesReleased": recovered.released_leases.len(),
             }),
         );
-        let repos = repositories(&db, &home, ids.clone());
+        let raw = repositories(&db, &home, ids.clone());
+        // Every client-visible change reaches the per-Chum stream with the change (§12.2, ADR-0027).
+        let feed = ChangeFeed::new(raw.stream.clone(), clock.clone());
+        let repos = publishing(raw, feed.clone());
 
         let secrets = open_secrets(&home, &config, o.secrets_passphrase.as_deref(), &log)?;
 
@@ -406,6 +410,7 @@ impl Daemon {
         connectors.boot().await.map_err(store)?;
 
         // Sessions run on the configured engine, each with its own workspace and gateway token (§7.1).
+        let health_engine = engine.clone();
         let sessions = engine.map(|engine| {
             SessionManager::new(SessionManagerDeps {
                 tx: Arc::new(db.clone()),
@@ -476,7 +481,6 @@ impl Daemon {
         coordinator.start().map_err(store)?;
 
         // Clients reach the runtime last, once everything they can call is composed (§12, ADR-0027).
-        let feed = ChangeFeed::new(repos.stream.clone(), clock.clone());
         let clients = ClientRegistry::new(ClientRegistryDeps {
             tx: Arc::new(db.clone()),
             clients: repos.clients.clone(),
@@ -499,7 +503,33 @@ impl Daemon {
                 feed: feed.clone(),
                 chums: repos.chums.clone(),
             },
-            methods: MethodTable::new(),
+            methods: work_methods(WorkDeps {
+                tx: Arc::new(db.clone()),
+                chums: repos.chums.clone(),
+                tasks: repos.tasks.clone(),
+                sessions: repos.sessions.clone(),
+                leases: repos.leases.clone(),
+                actions: repos.actions.clone(),
+                alerts: repos.alerts.clone(),
+                routing: repos.routing.clone(),
+                usage: repos.usage.clone(),
+                audit: repos.audit.clone(),
+                ids: ids.clone(),
+                clock: clock.clone(),
+                feed: feed.clone(),
+                control: Arc::new(RuntimeHandle {
+                    control: control.clone(),
+                    engine: health_engine,
+                    models: config.models.clone(),
+                    connectors: connector_host.clone(),
+                    db: db.clone(),
+                    home: home.clone(),
+                    clock: clock.clone(),
+                    audit: repos.audit.clone(),
+                    coordinator: Arc::downgrade(&coordinator),
+                }),
+                action_control: Arc::new(PipelineDecisions(pipeline.clone())),
+            }),
         })
         .await
         .map(Arc::new)
@@ -616,6 +646,215 @@ impl SessionHost for GatewaySessionHost {
     }
     fn close(&self, id: &SessionId) {
         self.gateway.close_session(id);
+    }
+}
+
+/// The Client API's view of the runtime (ADR-0027): pause, health, Chum directories, coordinator wake-ups.
+struct RuntimeHandle {
+    control: Arc<DaemonControl>,
+    engine: Option<Arc<dyn AgentEngine>>,
+    models: crate::config::ModelsSection,
+    connectors: Arc<ConnectorHost>,
+    db: Database,
+    home: HomeLayout,
+    clock: Arc<dyn Clock>,
+    audit: Arc<dyn AuditLog>,
+    coordinator: std::sync::Weak<Coordinator>,
+}
+
+fn check(name: &str, status: HealthStatus, detail: impl Into<String>) -> HealthCheck {
+    let detail: String = detail.into();
+    HealthCheck {
+        name: Text::new(name).expect("check name"),
+        status,
+        detail: Text::new(detail.chars().take(900).collect::<String>()).expect("bounded detail"),
+    }
+}
+
+impl RuntimeHandle {
+    async fn engine_checks(&self) -> Vec<HealthCheck> {
+        let Some(engine) = &self.engine else {
+            let none = "No model engine is configured, so tasks wait with model_unavailable; the Codex harness arrives in M3.";
+            return vec![
+                check("engine", HealthStatus::Warn, none),
+                check(
+                    "auth",
+                    HealthStatus::Unsupported,
+                    "No engine, so no subscription sign-in to check.",
+                ),
+                check(
+                    "models",
+                    HealthStatus::Unsupported,
+                    "No engine, so configured models cannot be resolved.",
+                ),
+                check(
+                    "cache",
+                    HealthStatus::Unsupported,
+                    "No engine, so cache telemetry is unavailable (not a measured miss).",
+                ),
+            ];
+        };
+        let caps = match engine.capabilities().await {
+            Ok(c) => c,
+            Err(e) => {
+                return vec![check(
+                    "engine",
+                    HealthStatus::Fail,
+                    format!("The engine did not report its capabilities: {}", e.message()),
+                )];
+            }
+        };
+        let mut out = vec![check(
+            "engine",
+            HealthStatus::Ok,
+            format!(
+                "{} (bridge protocol {})",
+                caps.engine.as_str(),
+                caps.protocol_version.get()
+            ),
+        )];
+        out.push(match caps.auth.state {
+            AuthState::SignedIn => check("auth", HealthStatus::Ok, "Signed in."),
+            AuthState::NotApplicable => {
+                check("auth", HealthStatus::Unsupported, "This engine needs no sign-in.")
+            }
+            AuthState::SignedOut => check(
+                "auth",
+                HealthStatus::Fail,
+                "Signed out: sign in to the ChatGPT account.",
+            ),
+            AuthState::Expired => check("auth", HealthStatus::Fail, "The sign-in expired: sign in again."),
+        });
+        let missing: Vec<&str> = [
+            &self.models.base,
+            &self.models.specialist_code,
+            &self.models.specialist_analysis,
+        ]
+        .into_iter()
+        .filter(|m| !caps.models.iter().any(|a| a.model_id.as_str() == m.as_str()))
+        .map(String::as_str)
+        .collect();
+        out.push(if missing.is_empty() {
+            check("models", HealthStatus::Ok, "Every configured model is available.")
+        } else {
+            check(
+                "models",
+                HealthStatus::Fail,
+                format!("Not available on this engine or account: {}.", missing.join(", ")),
+            )
+        });
+        let telemetry = caps.usage_metrics.cached_input_tokens;
+        let key = caps.cache.prompt_cache_key;
+        out.push(if !telemetry {
+            check(
+                "cache",
+                HealthStatus::Unsupported,
+                "The engine reports no cached-token counts, so cache reuse is unmeasured, not a miss.",
+            )
+        } else if key == Support::Supported {
+            check(
+                "cache",
+                HealthStatus::Ok,
+                "Cached-token counts and cache keys are reported.",
+            )
+        } else {
+            check(
+                "cache",
+                HealthStatus::Warn,
+                "Cached-token counts are reported, but cache keys are not confirmed.",
+            )
+        });
+        out
+    }
+}
+
+impl RuntimeControl for RuntimeHandle {
+    fn version(&self) -> String {
+        RUNTIME_VERSION.into()
+    }
+    fn paused(&self) -> bool {
+        self.control.runtime_paused()
+    }
+    fn set_paused(&self, paused: bool) {
+        self.control.set_paused(paused);
+    }
+    fn engine(&self) -> bool {
+        self.engine.is_some()
+    }
+    fn health(&self) -> BoxFuture<'_, Vec<HealthCheck>> {
+        Box::pin(async move {
+            let mut out = self.engine_checks().await;
+            out.push(match self.connectors.list() {
+                Ok(all) => {
+                    let degraded: Vec<String> = all
+                        .iter()
+                        .filter(|c| c.state == ConnectorState::Degraded)
+                        .map(|c| c.connector.to_string())
+                        .collect();
+                    let enabled = all.iter().filter(|c| c.state == ConnectorState::Enabled).count();
+                    if degraded.is_empty() {
+                        check("connectors", HealthStatus::Ok, format!("{enabled} enabled."))
+                    } else {
+                        check(
+                            "connectors",
+                            HealthStatus::Warn,
+                            format!("Degraded: {}.", degraded.join(", ")),
+                        )
+                    }
+                }
+                Err(e) => check("connectors", HealthStatus::Fail, e.message()),
+            });
+            let integrity: Result<String, _> = self
+                .db
+                .with_conn(|c| c.query_row("PRAGMA quick_check", [], |r| r.get(0)));
+            out.push(match integrity {
+                Ok(r) if r == "ok" => check(
+                    "store",
+                    HealthStatus::Ok,
+                    "The database passes its integrity check.",
+                ),
+                _ => check(
+                    "store",
+                    HealthStatus::Fail,
+                    "The database fails its integrity check.",
+                ),
+            });
+            let now = self.clock.now();
+            let newest = self
+                .audit
+                .list(None)
+                .ok()
+                .and_then(|a| a.iter().map(|e| e.at).max());
+            out.push(match newest {
+                Some(t) if t.get() > now.get() + 60_000 => check(
+                    "clock",
+                    HealthStatus::Warn,
+                    "The clock is behind the newest record; schedules may fire late.",
+                ),
+                _ => check(
+                    "clock",
+                    HealthStatus::Ok,
+                    format!("Runtime time is {} ms.", now.get()),
+                ),
+            });
+            out
+        })
+    }
+    fn prepare_chum(&self, id: &ChumId) -> PortResult<()> {
+        init_chum_dirs(&self.home, id).map(|_| ())
+    }
+    fn wake(&self) {
+        if let Some(c) = self.coordinator.upgrade() {
+            let _ = c.tick();
+        }
+    }
+}
+
+/// The user's decisions on actions go to the gateway pipeline (INV-04).
+struct PipelineDecisions(Arc<ActionPipeline>);
+impl ActionControl for PipelineDecisions {
+    fn deny(&self, id: &ActionId, client: &ClientId) -> PortResult<Action> {
+        self.0.deny(id, client)
     }
 }
 

@@ -9,6 +9,8 @@ pub use connector::*;
 pub use home::*;
 pub use ids::*;
 mod scenario;
+mod schema;
 /// The repository bundle now lives in the store; re-exported for existing tests.
 pub use openchums_store::{Repositories, repositories};
 pub use scenario::*;
+pub use schema::*;

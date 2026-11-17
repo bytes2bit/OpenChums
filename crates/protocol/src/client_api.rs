@@ -188,6 +188,164 @@ record!(Paired, PairedWire, |_:&Paired| Ok(()), {
 record!(ClientList, ClientListWire, |_:&ClientList| Ok(()), { clients:Vec<ClientInfo> });
 record!(ClientRef, ClientRefWire, |_:&ClientRef| Ok(()), { client_id:ClientId });
 
+// ---- runtime.* (S-071) ----
+record!(RuntimeInfo, RuntimeInfoWire, |_:&RuntimeInfo| Ok(()), {
+    version:Text<1,64>,
+    /// The whole runtime is paused (§10.7): no task starts and external actions are held.
+    paused:bool,
+    /// The client making this call.
+    client_id:ClientId,
+    now:EpochMs,
+    /// Whether a model engine is configured; without one, tasks wait with `model_unavailable`.
+    engine:bool,
+});
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HealthStatus {
+    Ok,
+    Warn,
+    Fail,
+    /// The capability does not exist on this engine or account; not a failure and not a measured zero.
+    Unsupported,
+}
+
+record!(HealthCheck, HealthCheckWire, |_:&HealthCheck| Ok(()), {
+    /// `engine`, `auth`, `models`, `cache`, `connectors`, `store` or `clock` (§15.3).
+    name:Text<1,64>,
+    status:HealthStatus,
+    detail:Text<0,1000>,
+});
+record!(Health, HealthWire, |_:&Health| Ok(()), { checks:Vec<HealthCheck> });
+record!(PauseParams, PauseParamsWire, |_:&PauseParams| Ok(()), { paused:bool });
+record!(RuntimePaused, RuntimePausedWire, |_:&RuntimePaused| Ok(()), { paused:bool });
+
+record!(UsageParams, UsageParamsWire, |_:&UsageParams| Ok(()), {
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="ChumId")]
+    chum_id:Option<ChumId>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="TaskId")]
+    task_id:Option<TaskId>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="EpochMs")]
+    since:Option<EpochMs>,
+});
+record!(UsageTotalsReport, UsageTotalsReportWire, |_:&UsageTotalsReport| Ok(()), {
+    turns:NonNegInt,
+    /// Input, cache read/write and output tokens without double counting (§15.2).
+    tokens:NonNegInt,
+    reasoning_tokens:NonNegInt,
+    cache_read_tokens:NonNegInt,
+    /// Counters some turn did not report: unmeasured, not zero.
+    unmeasured:Vec<String>,
+    /// Whether any counter is a local estimate rather than a provider figure.
+    estimated:bool,
+});
+record!(UsageReport, UsageReportWire, |_:&UsageReport| Ok(()), {
+    totals:UsageTotalsReport,
+    /// The newest records first, at most 500.
+    records:Vec<UsageRecord>,
+});
+
+// ---- chum.* (S-071) ----
+record!(ChumList, ChumListWire, |_:&ChumList| Ok(()), { chums:Vec<Chum> });
+record!(ChumCreateParams, ChumCreateParamsWire, |_:&ChumCreateParams| Ok(()), {
+    name:Text<1,80>,
+    timezone:TimeZone,
+    locale:Locale,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="JsonObject")]
+    appearance:Option<JsonObject>,
+});
+record!(ChumConfigureParams, ChumConfigureParamsWire, |_:&ChumConfigureParams| Ok(()), {
+    chum_id:ChumId,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="Text<1,80>")]
+    name:Option<Text<1,80>>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="TimeZone")]
+    timezone:Option<TimeZone>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="Locale")]
+    locale:Option<Locale>,
+    /// Client-owned data the runtime stores but never interprets.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="JsonObject")]
+    appearance:Option<JsonObject>,
+});
+record!(ChumPauseParams, ChumPauseParamsWire, |_:&ChumPauseParams| Ok(()), { chum_id:ChumId, paused:bool });
+
+// ---- task.* (S-071) ----
+record!(TaskListParams, TaskListParamsWire, |_:&TaskListParams| Ok(()), {
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="ChumId")]
+    chum_id:Option<ChumId>,
+    /// Defaults to every state.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="Vec<TaskState>")]
+    states:Option<Vec<TaskState>>,
+});
+record!(TaskList, TaskListWire, |_:&TaskList| Ok(()), { tasks:Vec<Task> });
+record!(TaskRef, TaskRefWire, |_:&TaskRef| Ok(()), { task_id:TaskId });
+record!(TimelineEntry, TimelineEntryWire, |_:&TimelineEntry| Ok(()), {
+    at:EpochMs,
+    /// `task.created`, `trigger`, `session.started`, `session.closed`, `model.selected`, `turn`, `action`,
+    /// `alert` or `task.finished` (§15.3).
+    kind:Text<1,64>,
+    summary:Text<0,1000>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="Text<1,128>")]
+    r#ref:Option<Text<1,128>>,
+});
+record!(TaskDetail, TaskDetailWire, |_:&TaskDetail| Ok(()), {
+    task:Task,
+    sessions:Vec<Session>,
+    actions:Vec<Action>,
+    alerts:Vec<Alert>,
+    routes:Vec<ModelRoute>,
+    usage:Vec<UsageRecord>,
+    /// Everything above in time order (§15.3).
+    timeline:Vec<TimelineEntry>,
+});
+
+// ---- activity.* (S-071) ----
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityKindWire {
+    Working,
+    Learning,
+    WaitingInput,
+    WaitingApproval,
+    Blocked,
+    Available,
+}
+record!(ActivityEntry, ActivityEntryWire, |_:&ActivityEntry| Ok(()), {
+    kind:ActivityKindWire,
+    title:Text<0,1000>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="TaskId")]
+    task_id:Option<TaskId>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="SessionId")]
+    session_id:Option<SessionId>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="BlockedInfo")]
+    blocked:Option<BlockedInfo>,
+    /// A parked learning session: listed, never the headline (§7.3).
+    parked:bool,
+});
+record!(ActivityStatus, ActivityStatusWire, |_:&ActivityStatus| Ok(()), {
+    chum_id:ChumId,
+    /// The Chum's own pause flag; `runtime.info` reports the runtime's.
+    paused:bool,
+    /// Derived from runtime state only (§12.3, INV-14).
+    headline:ActivityKindWire,
+    activities:Vec<ActivityEntry>,
+    /// Tasks that finished most recently, newest first, at most 20.
+    recent:Vec<Task>,
+});
+
 /// One Client API method: its name, parameters and result, declared once for server and clients.
 pub trait ClientMethod {
     const NAME: &'static str;
@@ -241,6 +399,30 @@ client_methods! {
     ClientListMethod = "client.list" (NoParams) -> ClientList;
     /// Revoke a client's token; its open connections close.
     ClientRevoke = "client.revoke" (ClientRef) -> Done;
+    /// The runtime's version, pause flag, clock and the calling client.
+    RuntimeInfoMethod = "runtime.info" (NoParams) -> RuntimeInfo;
+    /// Health checks (`doctor`): engine, auth, model mappings, cache telemetry, connectors, store, clock.
+    RuntimeHealth = "runtime.health" (NoParams) -> Health;
+    /// Pause or resume the whole runtime: no task starts and external actions are held while paused.
+    RuntimePause = "runtime.pause" (PauseParams) -> RuntimePaused;
+    /// Usage records and totals, raw provider counters kept apart from estimates and unmeasured counters.
+    RuntimeUsage = "runtime.usage" (UsageParams) -> UsageReport;
+    /// Every Chum.
+    ChumListMethod = "chum.list" (NoParams) -> ChumList;
+    /// Create a Chum with its private directories.
+    ChumCreate = "chum.create" (ChumCreateParams) -> Chum;
+    /// Change a Chum's name, time zone, locale or appearance.
+    ChumConfigure = "chum.configure" (ChumConfigureParams) -> Chum;
+    /// Pause or resume one Chum.
+    ChumPause = "chum.pause" (ChumPauseParams) -> Chum;
+    /// Tasks, optionally of one Chum and in some states, newest first.
+    TaskListMethod = "task.list" (TaskListParams) -> TaskList;
+    /// One task with its sessions, actions, alerts, model routes, usage and timeline.
+    TaskGet = "task.get" (TaskRef) -> TaskDetail;
+    /// Cancel a task: its leases are released and its pending approvals voided.
+    TaskCancel = "task.cancel" (TaskRef) -> Task;
+    /// What a Chum is doing now (headline and activities) and what it finished recently.
+    ActivityList = "activity.list" (ChumRef) -> ActivityStatus;
 }
 
 fn schema_json(schema: schemars::schema::RootSchema) -> serde_json::Value {

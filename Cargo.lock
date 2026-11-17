@@ -1154,6 +1154,7 @@ dependencies = [
  "openchums-services",
  "openchums-store",
  "openchums-util",
+ "regex",
  "reqwest",
  "rmcp",
  "serde",

@@ -446,6 +446,10 @@ impl Daemon {
             observer: Some(Arc::new(move |e: &CoordinatorEvent| {
                 log_coordinator(&coordinator_log, e)
             })),
+            runtime_paused: Some({
+                let control = control.clone();
+                Arc::new(move || control.runtime_paused())
+            }),
         });
 
         // Schedule and deadline triggers become tasks in plain code (§6.2, INV-15).

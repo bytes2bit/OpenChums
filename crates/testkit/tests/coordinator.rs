@@ -34,6 +34,7 @@ struct Rig {
     engine: FakeEngine,
     events: Arc<Mutex<Vec<CoordinatorEvent>>>,
     behaviour: Arc<Mutex<Behaviour>>,
+    runtime_paused: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Rig {
@@ -56,6 +57,7 @@ impl Rig {
             chum,
             engine,
             events: Arc::default(),
+            runtime_paused: Arc::default(),
             behaviour,
         }
     }
@@ -94,6 +96,10 @@ impl Rig {
             }),
             limits,
             observer: Some(Arc::new(move |e| events.lock().unwrap().push(e.clone()))),
+            runtime_paused: Some({
+                let p = self.runtime_paused.clone();
+                Arc::new(move || p.load(std::sync::atomic::Ordering::SeqCst))
+            }),
         })
     }
     fn task_for(&self, chum: &ChumId, title: &str, over: Value) -> Task {
@@ -269,6 +275,23 @@ async fn paused_chums_and_open_batch_windows_keep_tasks_queued() {
     assert_eq!(r.get(&held).state, TaskState::Queued);
     // A task of untrusted input runs in a tainted session (ADR-0016).
     assert!(r.sc.repos.sessions.list_by_task(&batched.id).unwrap()[0].tainted);
+    c.stop();
+}
+
+#[tokio::test]
+async fn a_paused_runtime_starts_no_task_until_it_resumes() {
+    let r = Rig::new();
+    r.runtime_paused.store(true, std::sync::atomic::Ordering::SeqCst);
+    let queued = r.task("Morning report", json!({}));
+    let c = r.coordinator(limits(4, 4), true);
+    assert!(c.start().unwrap().is_empty());
+    r.sc.clock.advance(60_000).await;
+    assert_eq!(r.get(&queued).state, TaskState::Queued);
+    assert!(r.engine.calls().is_empty(), "no inference while paused");
+    r.runtime_paused.store(false, std::sync::atomic::Ordering::SeqCst);
+    c.tick().unwrap();
+    r.until("the task to run", || r.get(&queued).state == TaskState::Succeeded)
+        .await;
     c.stop();
 }
 

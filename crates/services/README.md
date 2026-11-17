@@ -41,7 +41,7 @@ Public API:
   is spawned on the injected `Spawner`: one turn in the task's session, leases heartbeated on the injected
   `Timers`, usage recorded, the verdict applied and leases released, then another pass. `start()` passes now
   and every 5 s; `stop()` stops starting tasks. Every pass also recovers `running` tasks with no run in this
-  process (ADR-0025): their input's leases are re-taken and they continue in their own session. `CoordinatorEvent`s go to an optional observer.
+  process (ADR-0025): their input's leases are re-taken and they continue in their own session. `CoordinatorEvent`s go to an optional observer. While `runtime_paused` reports true, no task is promoted or started.
 
 Dependencies: `openchums-protocol`, `openchums-core`, `openchums-util` (`Timers`), `serde_json`. Never another subsystem crate (AGENTS.md
 rule 4); tests that need the real store live in `crates/testkit/tests/`.

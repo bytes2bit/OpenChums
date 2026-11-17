@@ -54,6 +54,9 @@ pub struct CoordinatorDeps {
     pub spawn: Spawner,
     pub limits: CoordinatorLimits,
     pub observer: Option<CoordinatorObserver>,
+    /// Whether the whole runtime is paused (§10.7): then no task is promoted or started. Running turns
+    /// finish; their external actions are held by the gateway's policy.
+    pub runtime_paused: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 #[derive(Default)]
@@ -115,7 +118,8 @@ impl Coordinator {
             .into_iter()
             .map(|c| (c.id, c.paused))
             .collect();
-        let is_paused = |id: &ChumId| paused.get(id).copied().unwrap_or(true);
+        let runtime_paused = self.d.runtime_paused.as_ref().is_some_and(|p| p());
+        let is_paused = |id: &ChumId| runtime_paused || paused.get(id).copied().unwrap_or(true);
 
         for task in self.d.tasks.list_by_state(&[TaskState::Queued], None)? {
             if may_promote(&task, is_paused(&task.chum_id), now) {

@@ -65,8 +65,8 @@ step's tests with the same INV/SC IDs, and fills its row here. Rows read `pendin
 | S-004 | folded into crate commits | crate READMEs | — | Protocol/core introduced at S-005; each later crate follows the component outline. |
 | S-005 | 1f311da | `crates/protocol`, `crates/core` | — | Dependency-isolated skeletons, crate READMEs; workspace glob activated. |
 | S-006 | 5d2f986 | `xtask` deps | 7 → 10 | Cargo metadata checks normal/dev/build and target dependencies; source scanner strips comments/literals and rejects I/O, ambient time, randomness. Pure crates remain pure in dev dependencies. |
-| S-007 | 7121b15 | CI, `xtask` check-commits, hook | 2 → 3 | Archived commit checker ported; hook and CI use Rust, with explicit locked crate fetch before offline checks. |
-| S-010 | pending | `crates/protocol` | 9 → | |
+| S-007 | 3a335c5 | CI, `xtask` check-commits, hook | 2 → 3 | Archived commit checker ported; hook and CI use Rust, with explicit locked crate fetch before offline checks. Follow-up fix rejects repeated step IDs. |
+| S-010 | (this) | `crates/protocol` | 9 → 23 + 1 doctest | Validated typed IDs, safe-integer milliseconds, bundled IANA zones, Unicode locale identifiers, error envelopes, compatible result JSON, dyn-compatible Clock/IdGen. |
 | S-011 | pending | `crates/protocol` | 5 → | |
 | S-012 | pending | `xtask` gen, `docs/generated` | 2 → | |
 | S-013 | pending | `crates/core` | 7 → | |
@@ -116,6 +116,7 @@ Commit-check correction (S-007): the archived checker counted distinct IDs, allo
 
 ## Notes for the next session
 - **Resume with the Rust port** (table above), then S-053 (taint tracking) → S-059 and Phase 5 (S-060 → S-065) to reach **M1**.
+- Next Rust port step: **S-011** entity schemas. S-010 exports validated primitive schemas and typed ID generation; default checks remain offline. `jiff` disables system zone/zoneinfo lookup and uses its bundled database. The lockfile pins `jiff-core` 0.1.4 and `jiff-tzdb` 0.1.9 because newer compatible releases were younger than seven days.
 - TypeScript reference: `git show ts-daemon-archive:<path>`, or a read-only worktree of that branch outside this repo.
 - MCP SDK (installed at S-050 into `packages/runtime`; record the pin and negotiation in the S-055 ADR): `@modelcontextprotocol/sdk` resolves to 1.32.2 under the 7-day release-age rule (upstream Codex pins 1.32.0). Its `LATEST_PROTOCOL_VERSION` is `2025-11-25`; `SUPPORTED_PROTOCOL_VERSIONS` adds 2025-06-18, 2025-03-26, 2024-11-05, 2024-10-07. Server side: `dist/esm/server/{index,mcp,streamableHttp}.js`. Plan: gateway = one loopback `node:http` server routing `/mcp/<sessionId>` with a constant-time bearer check, low-level `Server` + stateless `StreamableHTTPServerTransport` per request; tools sorted by name and pinned to a capability version (revocations apply immediately; additions need a version bump). Record the pinned revision/SDK in the S-055 ADR.
 - Design hooks already in place for Phase 4/5: `FakeEngine` takes a `ToolInvoker` (wire it to an MCP client of the session gateway at S-050); policy (`evaluatePolicy`), grant matching, action lifecycle and `payloadHash` are in `core`; repositories for actions/grants/alerts/audit exist; `recoverOnOpen` exists for S-064; `Timers` port + `FakeClock` exist for the scheduler (S-061).

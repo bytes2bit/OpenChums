@@ -5,5 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+jiff.workspace = true
+
 [lints]
 workspace = true

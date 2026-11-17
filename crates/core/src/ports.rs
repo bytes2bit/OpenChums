@@ -214,6 +214,19 @@ pub trait EngineSession: Send + Sync {
     fn interrupt(&self) -> BoxFuture<'_, PortResult<()>>;
     fn close(&self) -> BoxFuture<'_, PortResult<()>>;
 }
+/// What a live session gets from outside the runtime services: its own workspace and gateway endpoint
+/// (§7.1, D-13). The composition root implements it over the home layout and the gateway.
+#[derive(Clone, Debug)]
+pub struct SessionEnvironment {
+    pub gateway: GatewayEndpoint,
+    pub workspace_dir: NonEmpty,
+}
+pub trait SessionHost: Send + Sync {
+    /// Prepare the session's workspace and open its gateway endpoint with a fresh token.
+    fn open(&self, session: &Session) -> PortResult<SessionEnvironment>;
+    /// Revoke the session's gateway token. Its workspace stays for the record.
+    fn close(&self, id: &SessionId);
+}
 pub trait AgentEngine: Send + Sync {
     fn capabilities(&self) -> BoxFuture<'_, PortResult<EngineCapabilities>>;
     fn start_session(&self, spec: SessionSpec) -> BoxFuture<'_, PortResult<Box<dyn EngineSession>>>;

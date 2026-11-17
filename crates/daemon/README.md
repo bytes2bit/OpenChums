@@ -9,8 +9,9 @@ opens the secret store (`[secrets] store = auto | keychain | file`; the file pas
 `OPENCHUMS_SECRETS_PASSPHRASE`), composes `ConnectorHost` (re-validates `installed` records, installs shipped
 packages as `builtin`), `EventRouter` + `EventIntake`, `ConnectorRuntime` (own directory first in `PATH`),
 `ActionPipeline` (`chum.*` to runtime tools, other namespaces to live connectors) and the `Gateway`, then
-boots enabled connectors, starts the `Scheduler` (logs `scheduler.tasks_created` and
-`scheduler.trigger_failed`) and logs `daemon.ready`. `Daemon::shutdown` stops the scheduler, gateway,
+boots enabled connectors, composes the `SessionManager` when `DaemonOptions.engine` is set (sessions get
+`chums/<chum>/workspace/<session>` and their own gateway endpoint), starts the `Scheduler` (logs `scheduler.tasks_created` and
+`scheduler.trigger_failed`) and logs `daemon.ready`. `Daemon::shutdown` stops the scheduler, engine sessions, gateway,
 connectors and event endpoint and releases the lock. `Logger` writes one redacted JSON object per line. `RandomIds`
 makes time-ordered random IDs. `StartError::exit_code`: 2 config/usage/secrets, 3 locked, 1 other.
 

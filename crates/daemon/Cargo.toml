@@ -30,6 +30,7 @@ tokio = { workspace = true, features = ["signal"] }
 [dev-dependencies]
 tempfile.workspace = true
 openchums-testkit = { path = "../testkit" }
+openchums-engine = { path = "../engine" }
 
 [lints]
 workspace = true

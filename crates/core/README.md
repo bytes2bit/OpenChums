@@ -59,6 +59,12 @@ Public API: exported from `src/lib.rs`:
   every raw engine event and collect a `TurnResult` (text, tool activity, usage, approval answers, status,
   failure, continuation). It is plain async code over the engine port, so runtime services can drive
   sessions without the engine crate; `openchums-engine` re-exports it.
+- Sessions (`session.rs`, ADR-0023): `SESSION_TRANSITIONS` and `transition_session` (stamps `closedAt`);
+  `plan_session` starts an `active` record, tainted for untrusted task input or a tainted predecessor;
+  `needs_rotation(&session, last_input_tokens, limits)`; `HANDOFF_REQUEST`, `parse_handoff_note` (first JSON
+  object, bounded fields) and `fallback_handoff_note(task)`; `session_context_packet(&SessionContext, budgets)`
+  builds the start-up packet (instructions, identity, task brief with the handoff note) until S-090. The
+  `SessionHost` port opens a session's workspace and gateway endpoint (`SessionEnvironment`).
 - Connector updates (`connector.rs`, ADR-0020): `connector_update_changes(&old, &new, &tool_effects)` lists
   what an update changes, in a stable order: `ConnectorUpdateChange` scope added, effect raised or lowered,
   output newly trusted, auth method or launch changed (all `escalates()`), and tools added or removed

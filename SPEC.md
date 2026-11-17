@@ -317,7 +317,7 @@ Every session is isolated: its own engine thread, workspace and gateway token `[
 
 ### 7.2 Rotation and handoff
 
-When a session reaches its limit, the runtime asks it for a structured handoff note (goal, state, decisions, open questions), stores the note, closes the session and starts a fresh one from a new context packet. The user sees no break. Rotation/compaction is an explicit cache boundary: preserve reusable versioned instructions, but measure the changed conversation prefix as cold where applicable. Do not rotate on every turn or keep unbounded history solely for a cache hit.
+When a session reaches its limit, the runtime asks it for a structured handoff note (goal, state, decisions, open questions), stores the note, closes the session and starts a fresh one from a new context packet. The user sees no break. `[DEFAULT]` (ADR-0023): the limit is the continuation limit (40 turns or 60,000 input tokens). The runtime writes the note from the task record when the session gives none. The successor is started before the switch, and the switch is one transaction that closes the old session with its note and moves task ownership, the foreground pointer and taint. An active session whose engine session is gone is rebuilt from the store. Rotation/compaction is an explicit cache boundary: preserve reusable versioned instructions, but measure the changed conversation prefix as cold where applicable. Do not rotate on every turn or keep unbounded history solely for a cache hit.
 
 ### 7.3 Routing user messages
 
@@ -840,6 +840,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — session lifecycle and rotation (2026-11-17, S-062)
+
+§7.2 described rotation but not the session state moves, the limit, how the note is obtained, or what a failure part-way through leaves. ADR-0023 decides: `active ⇄ parked`, `active|parked → closed → archived`; rotation at the continuation limit; the note is requested with an ordinary turn and written by the runtime when none comes back; the successor starts first and one transaction switches records, task ownership, the foreground pointer and taint; an active session without an engine session is rebuilt from the store (INV-07).
 
 ### v0.6 clarification — scheduler cursor and catch-up (2026-11-17, S-061)
 

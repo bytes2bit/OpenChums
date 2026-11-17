@@ -23,12 +23,24 @@ Public API:
   `SCHEDULER_RESCAN_MS`; `stop()` cancels the timer. `TickReport` lists created tasks, failed triggers
   (cursor unchanged, retried) and the next fire; an optional observer receives every report.
 
-The session manager (S-062) and coordinator (S-063) arrive later.
+- `SessionManager::new(SessionManagerDeps)` runs sessions (§7,
+  [ADR-0023](../../docs/adr/0023-session-lifecycle-and-rotation.md)) over the `AgentEngine` and `SessionHost`
+  ports. `create(NewSession)` starts the engine session, then stores the record and the task owner in one
+  transaction. `send(id, text, handlers)` runs a turn (the start-up context goes ahead of the first), counts
+  it and rotates at the continuation limit, returning `SessionTurn { result, rotated_to }`. `rotate(id)` gets
+  a handoff note (or writes one from the task), starts the successor and switches records, task owner,
+  foreground pointer and taint in one transaction. `park`, `resume`, `close` (releases task and foreground)
+  and `archive` follow the session state moves; `ensure_live` rebuilds an active session's engine session
+  from the store (INV-07); `shutdown` stops every engine session and keeps the records.
+
+The coordinator (S-063) arrives later.
 
 Dependencies: `openchums-protocol`, `openchums-core`, `openchums-util` (`Timers`), `serde_json`. Never another subsystem crate (AGENTS.md
 rule 4); tests that need the real store live in `crates/testkit/tests/`.
 
-Invariants/scenarios: INV-08 (one task per event, key and occurrence), INV-15 (no model call), §10.5 / ADR-0016
-(event payloads are tainted, event tasks untrusted); SC-03 at M1.
+Invariants/scenarios: INV-08 (one task per event, key and occurrence), INV-15 (no model call), §10.5 /
+ADR-0016 (event payloads are tainted, event tasks untrusted, their sessions start tainted, taint survives
+rotation), INV-07 (sessions rebuilt from the store), INV-09 (one owner per task); SC-03 at M1.
 
-Validation: `cargo test -p openchums-testkit --test event_router --test scheduler`; `cargo test -p openchums-core schedule`.
+Validation: `cargo test -p openchums-testkit --test event_router --test scheduler --test sessions`;
+`cargo test -p openchums-core schedule session`.

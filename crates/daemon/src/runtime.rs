@@ -44,6 +44,9 @@ pub struct DaemonOptions {
     pub ids: Option<Arc<dyn IdGen>>,
     /// Where log lines go; standard error by default.
     pub log_sink: Option<Box<dyn Write + Send>>,
+    /// The agent engine sessions run on. None until the Codex harness lands (M3); without one the daemon
+    /// creates and schedules tasks but starts no session.
+    pub engine: Option<Arc<dyn AgentEngine>>,
 }
 
 impl DaemonOptions {
@@ -57,6 +60,7 @@ impl DaemonOptions {
             timers: None,
             ids: None,
             log_sink: None,
+            engine: None,
         }
     }
 }
@@ -176,9 +180,11 @@ pub struct Daemon {
     pub events: Arc<EventIntake>,
     pub router: Arc<EventRouter>,
     pub scheduler: Arc<Scheduler>,
+    /// Present when an engine is configured.
+    pub sessions: Option<Arc<SessionManager>>,
     pub control: Arc<DaemonControl>,
     pub pipeline: Arc<ActionPipeline>,
-    pub gateway: Gateway,
+    pub gateway: Arc<Gateway>,
     _lock: File,
 }
 
@@ -244,6 +250,7 @@ impl Daemon {
         }
         let config = Config::load(&home.config).map_err(|e| StartError::new(StartErrorKind::Config, e.0))?;
         let sink = o.log_sink.unwrap_or_else(|| Box::new(std::io::stderr()));
+        let engine = o.engine;
         let log = Arc::new(Logger::new(config.runtime.log_level, clock.clone(), sink));
         log.info(
             "daemon.starting",
@@ -382,9 +389,31 @@ impl Daemon {
             }),
         ))
         .await
+        .map(Arc::new)
         .map_err(store)?;
 
         connectors.boot().await.map_err(store)?;
+
+        // Sessions run on the configured engine, each with its own workspace and gateway token (§7.1).
+        let sessions = engine.map(|engine| {
+            SessionManager::new(SessionManagerDeps {
+                tx: Arc::new(db.clone()),
+                sessions: repos.sessions.clone(),
+                tasks: repos.tasks.clone(),
+                chums: repos.chums.clone(),
+                responsibilities: repos.responsibilities.clone(),
+                engine,
+                host: Arc::new(GatewaySessionHost {
+                    home: home.clone(),
+                    gateway: gateway.clone(),
+                }),
+                ids: ids.clone(),
+                clock: clock.clone(),
+                model: base_model(&config),
+                limits: DEFAULT_CONTINUATION_LIMITS,
+                budgets: DEFAULT_CONTEXT_BUDGETS,
+            })
+        });
 
         // Schedule and deadline triggers become tasks in plain code (§6.2, INV-15).
         let scheduler_log = log.clone();
@@ -414,6 +443,7 @@ impl Daemon {
             events,
             router,
             scheduler,
+            sessions,
             control,
             pipeline,
             gateway,
@@ -433,18 +463,72 @@ impl Daemon {
         Ok(daemon)
     }
 
-    /// Graceful shutdown: stop the scheduler so no new task is created, stop the gateway so no session can start new calls, stop every connector
-    /// without changing its record, stop the event endpoint, then release the store and the home lock.
+    /// Graceful shutdown: stop the scheduler so no new task is created, stop engine sessions (their records
+    /// stay as they are), stop the gateway so no session can start new calls, stop every connector without
+    /// changing its record, stop the event endpoint, then release the store and the home lock.
     /// Durable state needs no flushing: every change was committed when it was made (INV-07).
     pub async fn shutdown(self) {
         self.log.info("daemon.stopping", json!({}));
         self.scheduler.stop();
+        if let Some(sessions) = &self.sessions {
+            sessions.shutdown().await;
+        }
         self.gateway.stop().await;
         self.connectors.shutdown();
         self.events.stop();
         let log = self.log.clone();
         drop(self);
         log.info("daemon.stopped", json!({}));
+    }
+}
+
+/// The configured base model at medium effort: where every session starts (§7.5, D-34).
+fn base_model(config: &Config) -> ModelSelection {
+    ModelSelection {
+        family: ModelFamily::Luna,
+        model_id: NonEmpty::new(config.models.base.clone()).expect("validated base model"),
+        effort: Effort::new("medium").expect("known effort"),
+    }
+}
+
+/// Gives each session its own workspace under its Chum and its own gateway endpoint (§7.1, D-13).
+struct GatewaySessionHost {
+    home: HomeLayout,
+    gateway: Arc<Gateway>,
+}
+
+impl SessionHost for GatewaySessionHost {
+    fn open(&self, session: &Session) -> PortResult<SessionEnvironment> {
+        let dir = chum_layout(&self.home, &session.chum_id)
+            .workspace
+            .join(session.id.as_str());
+        std::fs::create_dir_all(&dir).map_err(|_| {
+            ErrorEnvelope::new(
+                ErrorCode::Unavailable,
+                "A session workspace could not be created.",
+            )
+            .expect("non-empty message")
+        })?;
+        let opened = self.gateway.open_session(GatewaySession {
+            session_id: session.id.clone(),
+            chum_id: session.chum_id.clone(),
+            task_id: session.task_id.clone(),
+        })?;
+        let invalid = |_| {
+            ErrorEnvelope::new(ErrorCode::Internal, "The gateway returned an invalid endpoint.")
+                .expect("non-empty message")
+        };
+        Ok(SessionEnvironment {
+            gateway: serde_json::from_value(json!({"url": opened.url, "token": opened.token}))
+                .map_err(invalid)?,
+            workspace_dir: NonEmpty::new(dir.to_string_lossy().into_owned()).map_err(|_| {
+                ErrorEnvelope::new(ErrorCode::Internal, "A session workspace path is empty.")
+                    .expect("non-empty message")
+            })?,
+        })
+    }
+    fn close(&self, id: &SessionId) {
+        self.gateway.close_session(id);
     }
 }
 

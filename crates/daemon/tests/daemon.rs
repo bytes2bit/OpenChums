@@ -38,6 +38,10 @@ struct Rig {
 }
 
 async fn start(passphrase: &str) -> Rig {
+    start_with(passphrase, None).await
+}
+
+async fn start_with(passphrase: &str, engine: Option<Arc<dyn openchums_core::AgentEngine>>) -> Rig {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
@@ -50,6 +54,7 @@ async fn start(passphrase: &str) -> Rig {
     o.clock = Some(clock.clone());
     o.timers = Some(clock.clone());
     o.log_sink = Some(Box::new(log.clone()));
+    o.engine = engine;
     let daemon = Daemon::start(o).await.unwrap_or_else(|e| panic!("{}", e.message));
     Rig {
         _temp: temp,
@@ -103,4 +108,73 @@ async fn the_daemon_scheduler_turns_a_due_schedule_into_one_task() {
     daemon.shutdown().await;
     clock.advance(24 * 60 * MINUTE).await;
     assert_eq!(tasks.list_by_state(&[TaskState::Queued], None).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn with_an_engine_the_daemon_runs_sessions_in_their_own_workspace_and_gateway_endpoint() {
+    use openchums_engine::*;
+    let specs: Arc<Mutex<Vec<SessionSpec>>> = Arc::default();
+    let seen = specs.clone();
+    let engine = FakeEngine::new(FakeEngineOptions {
+        script: Arc::new(move |_, ctx| {
+            seen.lock().unwrap().push(ctx.spec.clone());
+            vec![FakeStep::Say("Done.".into())]
+        }),
+        ..Default::default()
+    });
+    let rig = start_with(
+        "daemon-test-passphrase-not-real-0003",
+        Some(Arc::new(engine.clone())),
+    )
+    .await;
+    let d = &rig.daemon;
+    assert!(
+        start("daemon-test-passphrase-not-real-0004")
+            .await
+            .daemon
+            .sessions
+            .is_none()
+    );
+    let chum: Chum = serde_json::from_value(serde_json::json!({"id": "chum_000001", "name": "Ledger",
+        "timezone": "Europe/Paris", "locale": "fr-FR", "paused": false, "createdAt": rig.clock.now()}))
+    .unwrap();
+    d.repos.chums.insert(&chum).unwrap();
+    let sessions = d.sessions.clone().unwrap();
+    let s = sessions
+        .create(openchums_services::NewSession {
+            chum_id: chum.id.clone(),
+            kind: SessionKind::Conversation,
+            task_id: None,
+        })
+        .await
+        .unwrap();
+    sessions
+        .send(&s.id, "Hello", TurnHandlers::default())
+        .await
+        .unwrap();
+    let spec = specs.lock().unwrap()[0].clone();
+    assert!(
+        spec.gateway.url.starts_with(d.gateway.url()),
+        "{}",
+        spec.gateway.url
+    );
+    assert!(spec.gateway.url.ends_with(s.id.as_str()));
+    let workspace = std::path::PathBuf::from(spec.workspace_dir.as_str());
+    assert!(workspace.is_dir());
+    assert!(workspace.starts_with(d.home.chums.join("chum_000001")));
+    assert_eq!(spec.model.model_id.as_str(), "gpt-luna-6");
+    assert!(
+        d.gateway.surface(&s.id).is_some(),
+        "the session's gateway endpoint is open"
+    );
+
+    let Rig { daemon, .. } = rig;
+    let repo = daemon.repos.sessions.clone();
+    daemon.shutdown().await;
+    assert!(engine.closed_sessions().contains(&s.id));
+    assert_eq!(
+        repo.get(&s.id).unwrap().unwrap().state,
+        SessionState::Active,
+        "records outlive the process"
+    );
 }

@@ -1014,6 +1014,7 @@ dependencies = [
  "jiff",
  "openchums-connector-host",
  "openchums-core",
+ "openchums-engine",
  "openchums-gateway",
  "openchums-protocol",
  "openchums-services",

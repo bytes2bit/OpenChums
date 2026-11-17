@@ -1,0 +1,426 @@
+//! The session manager: creates, runs, rotates, parks, closes and archives sessions (SPEC §7, ADR-0023).
+//!
+//! The store holds the truth about every session; engine sessions are disposable and are rebuilt from the
+//! store whenever one is missing (INV-07). Rotation asks the session for a handoff note, then starts the
+//! successor and switches the records over in one transaction, so a failure leaves the old session in place.
+use openchums_core::*;
+use openchums_protocol::*;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+
+#[derive(Clone)]
+pub struct SessionManagerDeps {
+    pub tx: Arc<dyn Transactor>,
+    pub sessions: Arc<dyn SessionRepository>,
+    pub tasks: Arc<dyn TaskRepository>,
+    pub chums: Arc<dyn ChumRepository>,
+    pub responsibilities: Arc<dyn ResponsibilityRepository>,
+    pub engine: Arc<dyn AgentEngine>,
+    pub host: Arc<dyn SessionHost>,
+    pub ids: Arc<dyn IdGen>,
+    pub clock: Arc<dyn Clock>,
+    /// The model new sessions start on (the configured base model, §7.5).
+    pub model: ModelSelection,
+    pub limits: ContinuationLimits,
+    pub budgets: ContextBudgets,
+}
+
+/// A session to create.
+#[derive(Clone, Debug)]
+pub struct NewSession {
+    pub chum_id: ChumId,
+    pub kind: SessionKind,
+    /// Required for `task` sessions: the session becomes the task's owner (INV-09).
+    pub task_id: Option<TaskId>,
+}
+
+/// What one turn did.
+#[derive(Clone, Debug)]
+pub struct SessionTurn {
+    pub result: TurnResult,
+    /// The session that replaced this one after the turn reached its limit (§7.2).
+    pub rotated_to: Option<SessionId>,
+}
+
+struct Live {
+    engine: Arc<dyn EngineSession>,
+    /// The changing part of the start-up context, sent ahead of the session's first turn.
+    pending: Option<String>,
+}
+
+pub struct SessionManager {
+    d: SessionManagerDeps,
+    live: Mutex<HashMap<SessionId, Live>>,
+}
+
+fn err(code: ErrorCode, message: impl Into<String>) -> ErrorEnvelope {
+    ErrorEnvelope::new(code, message.into()).expect("non-empty message")
+}
+
+fn input_tokens(result: &TurnResult) -> u64 {
+    result
+        .usage
+        .iter()
+        .filter_map(|u| u.usage.input_tokens.map(|n| n.get()))
+        .max()
+        .unwrap_or(0)
+}
+
+impl SessionManager {
+    pub fn new(d: SessionManagerDeps) -> Arc<Self> {
+        Arc::new(Self {
+            d,
+            live: Mutex::new(HashMap::new()),
+        })
+    }
+
+    fn session(&self, id: &SessionId) -> PortResult<Session> {
+        self.d
+            .sessions
+            .get(id)?
+            .ok_or_else(|| err(ErrorCode::NotFound, format!("Session {id} does not exist.")))
+    }
+
+    fn task(&self, id: &TaskId) -> PortResult<Task> {
+        self.d
+            .tasks
+            .get(id)?
+            .ok_or_else(|| err(ErrorCode::NotFound, format!("Task {id} does not exist.")))
+    }
+
+    /// Whether an engine session is running for this session in this process.
+    pub fn is_live(&self, id: &SessionId) -> bool {
+        self.live.lock().expect("live sessions").contains_key(id)
+    }
+
+    /// Open the session's environment and start its engine session from a fresh context packet.
+    async fn start_engine(&self, session: &Session, handoff: Option<&HandoffNote>) -> PortResult<Live> {
+        let chum = self.d.chums.get(&session.chum_id)?.ok_or_else(|| {
+            err(
+                ErrorCode::NotFound,
+                format!("Chum {} does not exist.", session.chum_id),
+            )
+        })?;
+        let responsibilities = self.d.responsibilities.list_by_chum(&chum.id)?;
+        let task = match &session.task_id {
+            Some(id) => Some(self.task(id)?),
+            None => None,
+        };
+        let packet = session_context_packet(
+            &SessionContext {
+                session,
+                chum: &chum,
+                responsibilities: &responsibilities,
+                task: task.as_ref(),
+                handoff,
+                now: self.d.clock.now(),
+            },
+            self.d.budgets,
+        );
+        let env = self.d.host.open(session)?;
+        let spec = SessionSpec {
+            session_id: session.id.clone(),
+            chum_id: session.chum_id.clone(),
+            kind: session.kind,
+            model: self.d.model.clone(),
+            prefix: EnginePrefix {
+                text: packet.prefix,
+                hash: packet.fingerprint.prefix_hash,
+            },
+            gateway: env.gateway,
+            workspace_dir: env.workspace_dir,
+            resume_ref: None,
+            cache_key: None,
+        };
+        match self.d.engine.start_session(spec).await {
+            Ok(engine) => Ok(Live {
+                engine: Arc::from(engine),
+                pending: (!packet.suffix.is_empty()).then_some(packet.suffix),
+            }),
+            Err(e) => {
+                self.d.host.close(&session.id);
+                Err(e)
+            }
+        }
+    }
+
+    async fn stop_engine(&self, id: &SessionId, live: Option<Live>) {
+        if let Some(live) = live {
+            // Closing is best effort: the engine session is disposable and the store already says how it ended.
+            let _ = live.engine.close().await;
+        }
+        self.d.host.close(id);
+    }
+
+    fn take_live(&self, id: &SessionId) -> Option<Live> {
+        self.live.lock().expect("live sessions").remove(id)
+    }
+
+    /// The handoff note of the session this one replaced, if any.
+    fn inherited_handoff(&self, session: &Session) -> PortResult<Option<HandoffNote>> {
+        match &session.previous_session_id {
+            Some(prev) => Ok(self.d.sessions.get(prev)?.and_then(|p| p.handoff)),
+            None => Ok(None),
+        }
+    }
+
+    /// Create an `active` session and start its engine session. A task session becomes the task's owner.
+    /// Nothing is stored unless the engine session started.
+    pub async fn create(&self, req: NewSession) -> PortResult<Session> {
+        let task = match &req.task_id {
+            Some(id) => Some(self.task(id)?),
+            None => None,
+        };
+        if req.kind == SessionKind::Task && task.is_none() {
+            return Err(err(ErrorCode::InvalidArgument, "A task session needs a task."));
+        }
+        if let Some(t) = &task
+            && t.chum_id != req.chum_id
+        {
+            return Err(err(
+                ErrorCode::InvalidArgument,
+                "The task belongs to another Chum.",
+            ));
+        }
+        let id = self
+            .d
+            .ids
+            .next::<SessionId>()
+            .map_err(|_| err(ErrorCode::Internal, "A session id could not be generated."))?;
+        let now = self.d.clock.now();
+        let session = plan_session(id, &req.chum_id, req.kind, task.as_ref(), None, now);
+        let live = self.start_engine(&session, None).await?;
+        let stored = self.d.tx.transaction(&mut || {
+            if let Some(t) = &session.task_id {
+                let task = self.task(t)?;
+                self.d.tasks.update(&assign_owner(&task, &session.id, now)?)?;
+            }
+            self.d.sessions.insert(&session)
+        });
+        if let Err(e) = stored {
+            self.stop_engine(&session.id, Some(live)).await;
+            return Err(e);
+        }
+        self.live
+            .lock()
+            .expect("live sessions")
+            .insert(session.id.clone(), live);
+        Ok(session)
+    }
+
+    /// Make sure an `active` session has a running engine session, rebuilding it from the store if this
+    /// process has none (after a restart, a failed start or a dropped engine) (INV-07).
+    pub async fn ensure_live(&self, id: &SessionId) -> PortResult<()> {
+        if self.is_live(id) {
+            return Ok(());
+        }
+        let session = self.session(id)?;
+        if session.state != SessionState::Active {
+            return Err(err(
+                ErrorCode::FailedPrecondition,
+                format!("Session {id} is not active."),
+            ));
+        }
+        let handoff = self.inherited_handoff(&session)?;
+        let live = self.start_engine(&session, handoff.as_ref()).await?;
+        self.live.lock().expect("live sessions").insert(id.clone(), live);
+        Ok(())
+    }
+
+    /// Run one turn. The session's start-up context goes ahead of its first turn. Afterwards the turn is
+    /// counted, and a session at its turn or token limit is rotated (§7.2).
+    pub async fn send(&self, id: &SessionId, text: &str, handlers: TurnHandlers) -> PortResult<SessionTurn> {
+        self.ensure_live(id).await?;
+        let (engine, pending) = {
+            let mut all = self.live.lock().expect("live sessions");
+            let live = all
+                .get_mut(id)
+                .ok_or_else(|| err(ErrorCode::Unavailable, format!("Session {id} is not running.")))?;
+            (live.engine.clone(), live.pending.take())
+        };
+        let turn_id = self
+            .d
+            .ids
+            .next::<TurnId>()
+            .map_err(|_| err(ErrorCode::Internal, "A turn id could not be generated."))?;
+        let input = TurnInput {
+            turn_id,
+            text: match &pending {
+                Some(context) => format!("{context}\n\n{text}"),
+                None => text.to_owned(),
+            },
+            model: None,
+        };
+        let result = match run_turn_with_handlers(engine.as_ref(), input, handlers).await {
+            Ok(r) => r,
+            Err(e) => {
+                // The engine session is in an unknown state; drop it and rebuild on the next turn.
+                let live = self.take_live(id);
+                self.stop_engine(id, live).await;
+                return Err(e);
+            }
+        };
+        let mut counted = None;
+        self.d.tx.transaction(&mut || {
+            let mut s = self.session(id)?;
+            s.turns = NonNegInt::new(s.turns.get().saturating_add(1)).expect("non-negative turns");
+            self.d.sessions.update(&s)?;
+            counted = Some(s);
+            Ok(())
+        })?;
+        let counted = counted.expect("counted in the transaction");
+        let rotated_to = if needs_rotation(&counted, input_tokens(&result), self.d.limits) {
+            Some(self.rotate(id).await?)
+        } else {
+            None
+        };
+        Ok(SessionTurn { result, rotated_to })
+    }
+
+    /// Replace an active session with a fresh one (§7.2): ask it for a handoff note (the runtime writes one
+    /// if it gives none), start the successor from a new context packet that carries the note, then in one
+    /// transaction close the old session with its note, store the successor with the old one's taint, move
+    /// task ownership and the foreground pointer. Returns the successor's id.
+    pub async fn rotate(&self, id: &SessionId) -> PortResult<SessionId> {
+        let old = self.session(id)?;
+        if old.state != SessionState::Active {
+            return Err(err(
+                ErrorCode::FailedPrecondition,
+                format!("Session {id} is not active."),
+            ));
+        }
+        let task = match &old.task_id {
+            Some(t) => Some(self.task(t)?),
+            None => None,
+        };
+        let note = match self.ask_handoff(id).await {
+            Some(note) => note,
+            None => fallback_handoff_note(task.as_ref()),
+        };
+        let next_id = self
+            .d
+            .ids
+            .next::<SessionId>()
+            .map_err(|_| err(ErrorCode::Internal, "A session id could not be generated."))?;
+        let now = self.d.clock.now();
+        let mut next = plan_session(next_id, &old.chum_id, old.kind, task.as_ref(), Some(&old), now);
+        let live = self.start_engine(&next, Some(&note)).await?;
+        let switched = self.d.tx.transaction(&mut || {
+            // Re-read: the gateway may have tainted the old session since it was loaded.
+            let current = self.session(id)?;
+            next.tainted = next.tainted || current.tainted;
+            let mut closed = transition_session(&current, SessionState::Closed, now)?;
+            closed.handoff = Some(note.clone());
+            self.d.sessions.update(&closed)?;
+            self.d.sessions.insert(&next)?;
+            if let Some(t) = &current.task_id {
+                let task = self.task(t)?;
+                if task.owner_session_id.as_ref() == Some(id) {
+                    self.d.tasks.update(&hand_off_owner(&task, id, &next.id, now)?)?;
+                }
+            }
+            if self.d.sessions.get_foreground(&current.chum_id)?.as_ref() == Some(id) {
+                self.d.sessions.set_foreground(&current.chum_id, Some(&next.id))?;
+            }
+            Ok(())
+        });
+        if let Err(e) = switched {
+            self.stop_engine(&next.id, Some(live)).await;
+            return Err(e);
+        }
+        self.live
+            .lock()
+            .expect("live sessions")
+            .insert(next.id.clone(), live);
+        let old_live = self.take_live(id);
+        self.stop_engine(id, old_live).await;
+        Ok(next.id)
+    }
+
+    /// Ask a live session for its handoff note. `None` when it is not running or gives no usable note.
+    async fn ask_handoff(&self, id: &SessionId) -> Option<HandoffNote> {
+        self.ensure_live(id).await.ok()?;
+        let engine = self
+            .live
+            .lock()
+            .expect("live sessions")
+            .get(id)
+            .map(|l| l.engine.clone())?;
+        let turn_id = self.d.ids.next::<TurnId>().ok()?;
+        let input = TurnInput {
+            turn_id,
+            text: HANDOFF_REQUEST.into(),
+            model: None,
+        };
+        let result = run_turn(engine.as_ref(), input).await.ok()?;
+        if result.status != TurnStatus::Completed {
+            return None;
+        }
+        parse_handoff_note(&result.text)
+    }
+
+    fn set_state(&self, id: &SessionId, to: SessionState) -> PortResult<Session> {
+        let mut out = None;
+        self.d.tx.transaction(&mut || {
+            let now = self.d.clock.now();
+            let next = transition_session(&self.session(id)?, to, now)?;
+            self.d.sessions.update(&next)?;
+            if to == SessionState::Closed {
+                if self.d.sessions.get_foreground(&next.chum_id)?.as_ref() == Some(id) {
+                    self.d.sessions.set_foreground(&next.chum_id, None)?;
+                }
+                // A task left without its session can be picked up by another (INV-09).
+                if let Some(t) = &next.task_id {
+                    let task = self.task(t)?;
+                    if task.owner_session_id.as_ref() == Some(id) {
+                        let mut released = task.clone();
+                        released.owner_session_id = None;
+                        released.updated_at = now;
+                        self.d.tasks.update(&released)?;
+                    }
+                }
+            }
+            out = Some(next);
+            Ok(())
+        })?;
+        Ok(out.expect("set in the transaction"))
+    }
+
+    /// Park an active session (§7.3): its record stays, its engine session stops; `resume` continues it.
+    pub async fn park(&self, id: &SessionId) -> PortResult<Session> {
+        let parked = self.set_state(id, SessionState::Parked)?;
+        let live = self.take_live(id);
+        self.stop_engine(id, live).await;
+        Ok(parked)
+    }
+
+    /// Resume a parked session and start a fresh engine session for it from the store.
+    pub async fn resume(&self, id: &SessionId) -> PortResult<Session> {
+        let active = self.set_state(id, SessionState::Active)?;
+        self.ensure_live(id).await?;
+        Ok(active)
+    }
+
+    /// Close an active or parked session. It stops being the foreground session and releases its task.
+    pub async fn close(&self, id: &SessionId) -> PortResult<Session> {
+        let closed = self.set_state(id, SessionState::Closed)?;
+        let live = self.take_live(id);
+        self.stop_engine(id, live).await;
+        Ok(closed)
+    }
+
+    /// Archive a closed session.
+    pub fn archive(&self, id: &SessionId) -> PortResult<Session> {
+        self.set_state(id, SessionState::Archived)
+    }
+
+    /// Stop every engine session this process runs, leaving the records as they are (shutdown).
+    pub async fn shutdown(&self) {
+        let all: Vec<(SessionId, Live)> = self.live.lock().expect("live sessions").drain().collect();
+        for (id, live) in all {
+            self.stop_engine(&id, Some(live)).await;
+        }
+    }
+}

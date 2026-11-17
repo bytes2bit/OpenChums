@@ -1,0 +1,222 @@
+//! Object-safe ports: repositories are synchronous and async boundaries use boxed standard futures.
+use crate::{AcquireResult, MemoryWrite};
+use openchums_protocol::*;
+use std::{collections::BTreeMap, future::Future, pin::Pin};
+pub type PortResult<T> = Result<T, ErrorEnvelope>;
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub trait Transactor: Send + Sync {
+    fn transaction(&self, operation: &mut dyn FnMut() -> PortResult<()>) -> PortResult<()>;
+}
+pub trait ChumRepository: Send + Sync {
+    fn insert(&self, v: &Chum) -> PortResult<()>;
+    fn update(&self, v: &Chum) -> PortResult<()>;
+    fn get(&self, id: &ChumId) -> PortResult<Option<Chum>>;
+    fn list(&self) -> PortResult<Vec<Chum>>;
+}
+pub trait ResponsibilityRepository: Send + Sync {
+    fn insert(&self, v: &Responsibility) -> PortResult<()>;
+    fn list_by_chum(&self, id: &ChumId) -> PortResult<Vec<Responsibility>>;
+}
+pub trait TriggerRepository: Send + Sync {
+    fn insert(&self, v: &Trigger) -> PortResult<()>;
+    fn update(&self, v: &Trigger) -> PortResult<()>;
+    fn get(&self, id: &TriggerId) -> PortResult<Option<Trigger>>;
+    fn list_by_chum(&self, id: &ChumId) -> PortResult<Vec<Trigger>>;
+    fn list_enabled(&self) -> PortResult<Vec<Trigger>>;
+    fn get_evaluated_until(&self, id: &TriggerId) -> PortResult<Option<EpochMs>>;
+    fn set_evaluated_until(&self, id: &TriggerId, at: EpochMs) -> PortResult<()>;
+}
+pub trait EventRepository: Send + Sync {
+    fn insert_if_new(&self, v: &Event) -> PortResult<bool>;
+    fn get_by_source_external_id(&self, source: &str, external_id: &str) -> PortResult<Option<Event>>;
+}
+#[derive(Clone, Debug)]
+pub struct TaskInsertResult {
+    pub task: Task,
+    pub created: bool,
+}
+pub trait TaskRepository: Send + Sync {
+    fn insert_if_new(&self, v: &Task) -> PortResult<TaskInsertResult>;
+    fn update(&self, v: &Task) -> PortResult<()>;
+    fn get(&self, id: &TaskId) -> PortResult<Option<Task>>;
+    fn get_by_idempotency_key(&self, key: &str) -> PortResult<Option<Task>>;
+    fn list_by_state(&self, states: &[TaskState], chum_id: Option<&ChumId>) -> PortResult<Vec<Task>>;
+}
+pub trait LeaseRepository: Send + Sync {
+    fn acquire(
+        &self,
+        names: &[LeaseName],
+        holder: &TaskId,
+        now: EpochMs,
+        ttl_ms: i64,
+    ) -> PortResult<AcquireResult>;
+    fn heartbeat(&self, holder: &TaskId, now: EpochMs, ttl_ms: i64) -> PortResult<bool>;
+    fn release(&self, holder: &TaskId) -> PortResult<()>;
+    fn expire(&self, now: EpochMs) -> PortResult<Vec<Lease>>;
+    fn list(&self) -> PortResult<Vec<Lease>>;
+}
+pub trait SessionRepository: Send + Sync {
+    fn insert(&self, v: &Session) -> PortResult<()>;
+    fn update(&self, v: &Session) -> PortResult<()>;
+    fn get(&self, id: &SessionId) -> PortResult<Option<Session>>;
+    fn list_by_chum(&self, id: &ChumId) -> PortResult<Vec<Session>>;
+    fn list_by_task(&self, id: &TaskId) -> PortResult<Vec<Session>>;
+    fn get_foreground(&self, id: &ChumId) -> PortResult<Option<SessionId>>;
+    fn set_foreground(&self, id: &ChumId, session: Option<&SessionId>) -> PortResult<()>;
+}
+/// `seq` is overwritten by the repository's atomic per-Chum sequence allocator.
+pub trait MessageRepository: Send + Sync {
+    fn append(&self, v: &Message) -> PortResult<Message>;
+    fn list_by_chum(
+        &self,
+        id: &ChumId,
+        after_seq: Option<u64>,
+        limit: Option<usize>,
+    ) -> PortResult<Vec<Message>>;
+    fn list_by_session(&self, id: &SessionId) -> PortResult<Vec<Message>>;
+}
+#[derive(Clone, Debug)]
+pub struct StreamEvent {
+    pub chum_id: ChumId,
+    pub seq: u64,
+    pub at: EpochMs,
+    pub kind: String,
+    pub data: JsonObject,
+}
+pub trait EventStream: Send + Sync {
+    fn publish(&self, id: &ChumId, kind: &str, data: &JsonObject, at: EpochMs) -> PortResult<StreamEvent>;
+    fn since(&self, id: &ChumId, after_seq: u64, limit: Option<usize>) -> PortResult<Vec<StreamEvent>>;
+}
+pub trait MemoryRepository: Send + Sync {
+    fn active_for(&self, id: &ChumId, key: &str) -> PortResult<Option<MemoryRecord>>;
+    fn apply(&self, write: &MemoryWrite) -> PortResult<()>;
+    fn search(&self, id: &ChumId, query: &str, limit: usize) -> PortResult<Vec<MemoryRecord>>;
+    fn mark_used(&self, ids: &[MemoryId], at: EpochMs) -> PortResult<()>;
+    fn history(&self, id: &ChumId, key: &str) -> PortResult<Vec<MemoryRecord>>;
+    fn get(&self, id: &MemoryId) -> PortResult<Option<MemoryRecord>>;
+    fn delete(&self, id: &MemoryId) -> PortResult<()>;
+}
+pub trait SkillStore: Send + Sync {
+    fn put(&self, skill: &SkillVersion, files: &BTreeMap<String, Vec<u8>>) -> PortResult<()>;
+    fn get(&self, id: &ChumId, name: &str, version: u64) -> PortResult<Option<SkillVersion>>;
+    fn list(&self, id: &ChumId, name: Option<&str>) -> PortResult<Vec<SkillVersion>>;
+    fn update_status(&self, skill: &SkillVersion) -> PortResult<()>;
+    fn read_file(&self, id: &ChumId, name: &str, version: u64, path: &str) -> PortResult<Vec<u8>>;
+}
+#[derive(Clone, Debug)]
+pub struct ArtifactMetadata {
+    pub media_type: MediaType,
+    pub provenance: ArtifactProvenance,
+    pub created_at: EpochMs,
+}
+#[derive(Clone, Debug)]
+pub struct ArtifactValue {
+    pub artifact: Artifact,
+    pub bytes: Vec<u8>,
+}
+pub trait ArtifactStore: Send + Sync {
+    fn put(&self, id: &ChumId, bytes: &[u8], meta: &ArtifactMetadata) -> PortResult<Artifact>;
+    fn get(&self, id: &ChumId, hash: &Sha256) -> PortResult<Option<ArtifactValue>>;
+}
+pub trait ActionRepository: Send + Sync {
+    fn insert(&self, v: &Action) -> PortResult<()>;
+    fn update(&self, v: &Action) -> PortResult<()>;
+    fn get(&self, id: &ActionId) -> PortResult<Option<Action>>;
+    fn list_by_state(&self, states: &[ActionState], chum_id: Option<&ChumId>) -> PortResult<Vec<Action>>;
+    fn count_executed_under_grant(&self, id: &GrantId, since: i64) -> PortResult<u64>;
+}
+pub trait GrantRepository: Send + Sync {
+    fn insert(&self, v: &Grant) -> PortResult<()>;
+    fn update(&self, v: &Grant) -> PortResult<()>;
+    fn get(&self, id: &GrantId) -> PortResult<Option<Grant>>;
+    fn list_active(&self, id: &ChumId, now: EpochMs) -> PortResult<Vec<Grant>>;
+}
+pub trait AlertRepository: Send + Sync {
+    fn insert(&self, v: &Alert) -> PortResult<()>;
+    fn update(&self, v: &Alert) -> PortResult<()>;
+    fn get(&self, id: &AlertId) -> PortResult<Option<Alert>>;
+    fn list_by_chum(&self, id: &ChumId, states: Option<&[AlertState]>) -> PortResult<Vec<Alert>>;
+}
+pub trait ConnectorRepository: Send + Sync {
+    fn insert(&self, v: &ConnectorInstall) -> PortResult<()>;
+    fn update(&self, v: &ConnectorInstall) -> PortResult<()>;
+    fn get(&self, id: &ConnectorInstallId) -> PortResult<Option<ConnectorInstall>>;
+    fn list(&self) -> PortResult<Vec<ConnectorInstall>>;
+}
+#[derive(Clone, Debug, Default)]
+pub struct AuditFilter {
+    pub what: Option<String>,
+    pub since: Option<EpochMs>,
+}
+pub trait AuditLog: Send + Sync {
+    fn append(&self, v: &AuditEntry) -> PortResult<()>;
+    fn list(&self, filter: Option<&AuditFilter>) -> PortResult<Vec<AuditEntry>>;
+}
+#[derive(Clone, Debug, Default)]
+pub struct UsageRepositoryFilter {
+    pub chum_id: Option<ChumId>,
+    pub task_id: Option<TaskId>,
+    pub since: Option<EpochMs>,
+}
+pub trait UsageRepository: Send + Sync {
+    fn insert(&self, v: &UsageRecord) -> PortResult<()>;
+    fn list(&self, filter: &UsageRepositoryFilter) -> PortResult<Vec<UsageRecord>>;
+}
+pub trait RoutingRepository: Send + Sync {
+    fn insert_route(&self, v: &ModelRoute) -> PortResult<()>;
+    fn routes_by_session(&self, id: &SessionId) -> PortResult<Vec<ModelRoute>>;
+    fn routes_by_task(&self, id: &TaskId) -> PortResult<Vec<ModelRoute>>;
+    fn intern_prefix_version(&self, v: &PromptPrefixVersion) -> PortResult<PromptPrefixVersion>;
+    fn get_prefix_version(&self, id: &PrefixVersionId) -> PortResult<Option<PromptPrefixVersion>>;
+    fn save_continuation(&self, v: &ContinuationState) -> PortResult<()>;
+    fn continuations(&self, id: &SessionId) -> PortResult<Vec<ContinuationState>>;
+}
+pub trait SecretStore: Send + Sync {
+    fn set(&self, key: &str, value: &[u8]) -> PortResult<()>;
+    fn get(&self, key: &str) -> PortResult<Option<Vec<u8>>>;
+    fn delete(&self, key: &str) -> PortResult<()>;
+    fn has(&self, key: &str) -> PortResult<bool>;
+}
+/// Raw JSON is retained here so the runtime can reject malformed events from an engine adapter.
+pub trait EngineEventStream: Send {
+    fn next(&mut self) -> BoxFuture<'_, PortResult<Option<serde_json::Value>>>;
+}
+pub trait EngineSession: Send + Sync {
+    fn send(&self, input: TurnInput) -> Box<dyn EngineEventStream>;
+    fn answer_approval(&self, request_id: &str, decision: ApprovalDecision) -> BoxFuture<'_, PortResult<()>>;
+    fn interrupt(&self) -> BoxFuture<'_, PortResult<()>>;
+    fn close(&self) -> BoxFuture<'_, PortResult<()>>;
+}
+pub trait AgentEngine: Send + Sync {
+    fn capabilities(&self) -> BoxFuture<'_, PortResult<EngineCapabilities>>;
+    fn start_session(&self, spec: SessionSpec) -> BoxFuture<'_, PortResult<Box<dyn EngineSession>>>;
+}
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolCallResult {
+    pub content: Vec<serde_json::Value>,
+    pub is_error: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structured_content: Option<serde_json::Value>,
+}
+#[derive(Clone, Debug)]
+pub struct ConnectorToolCall {
+    pub connector: String,
+    pub tool: String,
+    pub arguments: JsonObject,
+    pub idempotency_key: String,
+    pub effect: EffectClass,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReconcileOutcome {
+    Succeeded,
+    NotFound,
+    Unknown,
+}
+pub trait ConnectorClient: Send + Sync {
+    fn call_tool(&self, call: ConnectorToolCall) -> BoxFuture<'_, PortResult<ToolCallResult>>;
+    fn reconcile(&self, call: ConnectorToolCall) -> BoxFuture<'_, PortResult<ReconcileOutcome>>;
+}
+pub trait Notifier: Send + Sync {
+    fn notify(&self, alert: Alert) -> BoxFuture<'_, PortResult<()>>;
+}

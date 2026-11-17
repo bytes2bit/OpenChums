@@ -1,0 +1,151 @@
+mod support;
+use openchums_core::*;
+use openchums_protocol::*;
+use openchums_store::*;
+use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt};
+use support::*;
+fn files() -> BTreeMap<String, Vec<u8>> {
+    BTreeMap::from([
+        (
+            "SKILL.md".into(),
+            b"---\nname: quantity-report\ndescription: Daily quantity report\n---\nRun scripts/report.py.\n"
+                .to_vec(),
+        ),
+        ("scripts/report.py".into(), b"print('ok')\n".to_vec()),
+    ])
+}
+fn skill() -> SkillVersion {
+    let meta: SkillMeta = parse(
+        serde_json::json!({"description":"Daily quantity report","inputs":[{"name":"stock","description":"stock.xlsx"}],"outputs":[{"name":"report","description":"report.xlsx"}],"checks":[{"name":"totals","description":"Totals reconcile"}],"neededTools":["files.read"],"statusHistory":[{"status":"draft","at":T0}],"provenance":[]}),
+    );
+    parse(
+        serde_json::json!({"chumId":A,"name":"quantity-report","version":1,"contentHash":skill_content_hash(&meta,&files()).unwrap(),"status":"draft","meta":meta,"createdAt":T0}),
+    )
+}
+#[test]
+fn writes_skill_once_readonly_and_verifies_files() {
+    let f = Fixture::new();
+    let s = skill_store(&f.db, &f.home);
+    let v = skill();
+    s.put(&v, &files()).unwrap();
+    assert_eq!(
+        list_skill_files(&f.home, &id(A), "quantity-report", 1).unwrap(),
+        vec!["SKILL.md", "scripts/report.py", "skill.meta.json"]
+    );
+    assert_eq!(
+        s.read_file(&id(A), "quantity-report", 1, "scripts/report.py")
+            .unwrap(),
+        b"print('ok')\n"
+    );
+    assert_eq!(
+        s.get(&id(A), "quantity-report", 1).unwrap().unwrap().content_hash,
+        v.content_hash
+    );
+    let d = chum_layout(&f.home, &id(A)).skills.join("quantity-report/1");
+    assert_eq!(fs::metadata(&d).unwrap().permissions().mode() & 0o777, 0o500);
+    assert_eq!(
+        fs::metadata(d.join("SKILL.md")).unwrap().permissions().mode() & 0o777,
+        0o400
+    );
+}
+#[test]
+fn rewriting_existing_skill_version_fails() {
+    let f = Fixture::new();
+    let s = skill_store(&f.db, &f.home);
+    s.put(&skill(), &files()).unwrap();
+    assert!(
+        s.put(&skill(), &files())
+            .unwrap_err()
+            .message()
+            .contains("immutable")
+    );
+}
+#[test]
+fn refuses_wrong_skill_hash_unsafe_path_and_missing_skill_md() {
+    let f = Fixture::new();
+    let s = skill_store(&f.db, &f.home);
+    let mut v = skill();
+    v.content_hash = Sha256::new("f".repeat(64)).unwrap();
+    assert!(
+        s.put(&v, &files())
+            .unwrap_err()
+            .message()
+            .contains("content hash mismatch")
+    );
+    let mut evil = files();
+    evil.insert("../escape.sh".into(), b"x".to_vec());
+    assert!(s.put(&v, &evil).unwrap_err().message().contains("unsafe path"));
+    assert!(
+        s.put(&v, &BTreeMap::from([("scripts/report.py".into(), b"x".to_vec())]))
+            .unwrap_err()
+            .message()
+            .contains("SKILL.md")
+    );
+}
+#[test]
+fn skill_file_tampering_detected() {
+    let f = Fixture::new();
+    let s = skill_store(&f.db, &f.home);
+    s.put(&skill(), &files()).unwrap();
+    let p = chum_layout(&f.home, &id(A))
+        .skills
+        .join("quantity-report/1/scripts/report.py");
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(p, "evil").unwrap();
+    assert!(
+        s.read_file(&id(A), "quantity-report", 1, "scripts/report.py")
+            .unwrap_err()
+            .message()
+            .contains("hash mismatch")
+    );
+}
+#[test]
+fn only_skill_status_may_change() {
+    let f = Fixture::new();
+    let s = skill_store(&f.db, &f.home);
+    let mut v = skill();
+    s.put(&v, &files()).unwrap();
+    v.status = SkillStatus::Provisional;
+    s.update_status(&v).unwrap();
+    assert_eq!(
+        s.get(&id(A), "quantity-report", 1).unwrap().unwrap().status,
+        SkillStatus::Provisional
+    );
+    v.content_hash = Sha256::new("e".repeat(64)).unwrap();
+    assert!(s.update_status(&v).unwrap_err().message().contains("only status"));
+}
+#[test]
+fn artifacts_deduplicate_preserve_provenance_and_verify_bytes() {
+    let f = Fixture::new();
+    let s = artifact_store(&f.db, &f.home);
+    let mut meta = ArtifactMetadata {
+        media_type: MediaType::new("text/csv").unwrap(),
+        provenance: parse(serde_json::json!({"inputs":[],"skill":{"name":"quantity-report","version":1}})),
+        created_at: at(T0),
+    };
+    let bytes = b"sku,qty\nA,12\n";
+    let a = s.put(&id(A), bytes, &meta).unwrap();
+    meta.provenance = parse(serde_json::json!({"inputs":[]}));
+    meta.created_at = at(T0 + 1);
+    assert_eq!(s.put(&id(A), bytes, &meta).unwrap(), a);
+    assert_eq!(a.size.get(), bytes.len() as u64);
+    assert_eq!(s.get(&id(A), &a.sha256).unwrap().unwrap().bytes, bytes);
+    let p = chum_layout(&f.home, &id(A)).artifacts.join(a.sha256.as_str());
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(p, "sku,qty\nA,13\n").unwrap();
+    assert!(
+        s.get(&id(A), &a.sha256)
+            .unwrap_err()
+            .message()
+            .contains("hash mismatch")
+    );
+}
+#[test]
+fn safe_paths_match_archive_normalization_and_rejection() {
+    for (p, n) in [("a//b", "a/b"), ("a/../b", "b"), ("./a", "a"), (".", ".")] {
+        assert_eq!(safe_relative_path(p).unwrap(), n)
+    }
+    for p in ["", "../x", "/x", "a/", "C:/x", "./C:/x", "a\\..\\x"] {
+        assert!(safe_relative_path(p).is_err(), "{p}")
+    }
+}

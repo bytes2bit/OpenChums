@@ -1,0 +1,21 @@
+[package]
+name = "openchums-testkit"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+[dependencies]
+openchums-protocol = { path = "../protocol" }
+openchums-util = { path = "../util" }
+tokio.workspace = true
+tempfile.workspace = true
+jiff.workspace = true
+serde_json.workspace = true
+openchums-core = { path = "../core" }
+openchums-store = { path = "../store" }
+openchums-engine = { path = "../engine" }
+[dev-dependencies]
+serde.workspace = true
+openchums-gateway = { path = "../gateway" }
+[lints]
+workspace = true

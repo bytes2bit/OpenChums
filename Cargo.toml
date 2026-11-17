@@ -16,6 +16,22 @@ regex = "=1.12.3"
 sha2 = "=0.10.9"
 hex = "=0.4.3"
 
+rusqlite = { version = "=0.41.1", features = ["bundled"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util", "process"] }
+rmcp = { version = "=3.5.1", default-features = false, features = ["server", "client", "transport-streamable-http-server", "transport-streamable-http-client-reqwest"] }
+axum = "=0.8.9"
+base64 = "=0.22.1"
+rand = "=0.9.5"
+subtle = "=2.6.1"
+aes-gcm = "=0.11.1"
+scrypt = "=0.12.0"
+tempfile = "=3.23.0"
+
+tower = { version = "=0.5.3", features = ["util"] }
+reqwest = { version = "=0.13.2", default-features = false, features = ["json", "stream"] }
+
+url = { version = "=2.5.8", default-features = false }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

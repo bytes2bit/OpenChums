@@ -1,0 +1,27 @@
+# testkit
+
+Purpose: deterministic, offline runtime scenarios and cross-crate integration coverage (SPEC §16).
+
+Public API: `FakeClock` implements `Clock` and util's `Timers`. `advance` and `advance_to` run due callbacks in
+(timestamp, insertion-order) order with queued continuations between callbacks, including callbacks scheduled
+by other timers. Cancellation removes pending work without advancing time. `settle` yields ten times to the
+async scheduler. `SequentialIds` counts independently by ID kind and uses the protocol's typed ID validation.
+`TempHome` creates a private temporary directory and restores write permissions before cleaning immutable
+skill trees.
+
+`start_scenario(ScenarioOptions)` creates a fresh private home, opens SQLite, applies all migrations and
+provides repositories, fake clock, sequential IDs and a scripted `FakeEngine`. `Scenario::add_chum` and
+`add_chum_with` create validated Chums and private directories. Dropping/closing a scenario releases all owned
+resources. No network or credentials are needed; scenario boot is checked to take under one second.
+
+Dependencies: protocol/core for types and ports; util for timers; store and engine for scenario composition;
+tokio for deterministic scheduler yields; jiff for fixture timestamps; tempfile for private homes; serde_json
+for validated fixture construction. Gateway is a dev-dependency for cross-crate tests. Other crates may use
+testkit only as a dev-dependency; production subsystems remain independent.
+
+Validation: `cargo test -p openchums-testkit --offline` (42 tests): a dedicated S-050 E1 MCP endpoint case, four testkit cases, all 25 archived action
+pipeline cases, and all 12 archived runtime-tool cases. The pipeline suite includes a real local MCP round
+trip from FakeEngine through rmcp client and gateway into the durable policy pipeline. INV-01/02/03/04/05/08/
+09/11/16 assertions cover effect mediation, alerts, hash-bound approval, idempotency, authority/secret isolation,
+ownership, taint and per-Chum artifacts. Tests use a connector at the external boundary and real SQLite,
+artifacts, gateway, policy and runtime tools.

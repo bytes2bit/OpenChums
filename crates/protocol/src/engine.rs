@@ -1,0 +1,315 @@
+//! Validated, language-neutral engine bridge boundary (SPEC §4.3).
+use crate::*;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+pub const ENGINE_PROTOCOL_VERSION: u64 = 1;
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+macro_rules! object { ($name:ident {$($field:ident:$ty:ty),* $(,)?}) => { #[derive(Clone,Debug,PartialEq,Serialize,Deserialize,JsonSchema)] #[serde(rename_all="camelCase",deny_unknown_fields)] pub struct $name { $(pub $field:$ty),* } }; }
+object!(ModelSelection {
+    family: ModelFamily,
+    model_id: NonEmpty,
+    effort: Effort
+});
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Support {
+    Supported,
+    Unsupported,
+    Unverified,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthMethod {
+    Chatgpt,
+    None,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthState {
+    SignedIn,
+    SignedOut,
+    Expired,
+    NotApplicable,
+}
+object!(EngineAuth {
+    method: AuthMethod,
+    state: AuthState
+});
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AvailableModel {
+    pub family: ModelFamily,
+    pub model_id: NonEmpty,
+    #[serde(deserialize_with = "nonempty_efforts")]
+    #[schemars(length(min = 1))]
+    pub efforts: Vec<Effort>,
+    pub default_effort: Effort,
+}
+fn nonempty_efforts<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Effort>, D::Error> {
+    let x = Vec::<Effort>::deserialize(d)?;
+    if x.is_empty() {
+        Err(serde::de::Error::custom("at least one effort required"))
+    } else {
+        Ok(x)
+    }
+}
+object!(EngineCacheCapabilities {
+    prompt_cache_key: Support,
+    explicit_breakpoints: Support,
+    retention: Support,
+    appended_effort_update: Support
+});
+object!(UsageMetrics {
+    input_tokens: bool,
+    cached_input_tokens: bool,
+    cache_write_tokens: bool,
+    output_tokens: bool,
+    reasoning_tokens: bool,
+    quota: bool
+});
+object!(SandboxCapabilities {
+    workers_enforced: bool,
+    detail: String
+});
+object!(EngineCapabilities {engine:NonEmpty,protocol_version:PositiveInt,auth:EngineAuth,models:Vec<AvailableModel>,cache:EngineCacheCapabilities,usage_metrics:UsageMetrics,sandbox:SandboxCapabilities});
+object!(EnginePrefix {
+    text: String,
+    hash: Sha256
+});
+/// URL validation is performed before the transport can consume the endpoint.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(try_from = "GatewayEndpointWire", into = "GatewayEndpointWire")]
+pub struct GatewayEndpoint {
+    pub url: String,
+    pub token: Text<16, { usize::MAX }>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GatewayEndpointWire {
+    #[schemars(schema_with = "gateway_url_schema")]
+    url: String,
+    token: Text<16, { usize::MAX }>,
+}
+fn gateway_url_schema(_: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
+    crate::validation::string_schema(None, Some("uri"))
+}
+impl TryFrom<GatewayEndpointWire> for GatewayEndpoint {
+    type Error = PrimitiveError;
+    fn try_from(x: GatewayEndpointWire) -> Result<Self, Self::Error> {
+        url::Url::parse(&x.url).map_err(|_| PrimitiveError("invalid gateway URL"))?;
+        Ok(Self {
+            url: x.url,
+            token: x.token,
+        })
+    }
+}
+impl From<GatewayEndpoint> for GatewayEndpointWire {
+    fn from(x: GatewayEndpoint) -> Self {
+        Self {
+            url: x.url,
+            token: x.token,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionSpec {
+    pub session_id: SessionId,
+    pub chum_id: ChumId,
+    pub kind: SessionKind,
+    pub model: ModelSelection,
+    pub prefix: EnginePrefix,
+    pub gateway: GatewayEndpoint,
+    pub workspace_dir: NonEmpty,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "Text<0, 512>")]
+    pub resume_ref: Option<Text<0, 512>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "Text<0, 256>")]
+    pub cache_key: Option<Text<0, 256>>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TurnInput {
+    pub turn_id: TurnId,
+    pub text: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "ModelSelection")]
+    pub model: Option<ModelSelection>,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RawUsage {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "NonNegInt")]
+    pub input_tokens: Option<NonNegInt>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "NonNegInt")]
+    pub cached_input_tokens: Option<NonNegInt>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "NonNegInt")]
+    pub cache_write_tokens: Option<NonNegInt>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "NonNegInt")]
+    pub output_tokens: Option<NonNegInt>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "NonNegInt")]
+    pub reasoning_tokens: Option<NonNegInt>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum InferenceFailureMessage {
+    AuthRequired {
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present"
+        )]
+        #[schemars(with = "String")]
+        detail: Option<String>,
+    },
+    ModelNotEntitled {
+        model: String,
+    },
+    EffortUnsupported {
+        model: String,
+        effort: String,
+    },
+    UsageLimit {
+        #[serde(
+            rename = "resetsAt",
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present"
+        )]
+        #[schemars(with = "NonNegInt")]
+        resets_at: Option<NonNegInt>,
+    },
+    RateLimited {
+        #[serde(
+            rename = "retryAfterMs",
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present"
+        )]
+        #[schemars(with = "NonNegInt")]
+        retry_after_ms: Option<NonNegInt>,
+    },
+    EngineError {
+        message: String,
+    },
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolActivityPhase {
+    Started,
+    Finished,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EngineApprovalKind {
+    Exec,
+    Patch,
+    Network,
+    Other,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnStatus {
+    Completed,
+    Interrupted,
+    Failed,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalDecision {
+    Approve,
+    Deny,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EngineEvent {
+    TextDelta {
+        text: String,
+    },
+    Message {
+        text: String,
+    },
+    ToolActivity {
+        #[serde(rename = "callId")]
+        call_id: NonEmpty,
+        tool: NonEmpty,
+        phase: ToolActivityPhase,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present"
+        )]
+        #[schemars(with = "bool")]
+        ok: Option<bool>,
+    },
+    ApprovalRequest {
+        #[serde(rename = "requestId")]
+        request_id: NonEmpty,
+        kind: EngineApprovalKind,
+        summary: String,
+    },
+    Usage {
+        model: ModelSelection,
+        usage: RawUsage,
+    },
+    TurnEnd {
+        status: TurnStatus,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present"
+        )]
+        #[schemars(with = "InferenceFailureMessage")]
+        failure: Option<InferenceFailureMessage>,
+        #[serde(
+            rename = "continuationRef",
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present"
+        )]
+        #[schemars(with = "Text<0, 512>")]
+        continuation_ref: Option<Text<0, 512>>,
+    },
+}
+#[cfg(test)]
+mod tests;

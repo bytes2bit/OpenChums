@@ -15,7 +15,7 @@ pub struct Package {
 
 pub fn check_packages(packages: &[Package]) -> Vec<String> {
     let mut errors = Vec::new();
-    let protocol = ["serde", "serde_json", "schemars", "thiserror", "jiff"];
+    let protocol = ["serde", "serde_json", "schemars", "thiserror", "jiff", "url"];
     let core = ["serde", "serde_json", "sha2", "hex", "jiff", "thiserror"];
     let util = ["serde", "serde_json", "thiserror", "regex", "jiff"];
     for package in packages {
@@ -307,6 +307,12 @@ mod tests {
             assert!(illegal("xtask", dep, true));
         }
     }
+    #[test]
+    fn protocol_allows_standard_pure_url_validation() {
+        assert!(!illegal("openchums-protocol", "url", false));
+        assert!(illegal("openchums-core", "url", false));
+    }
+
     #[test]
     fn protocol_has_no_workspace_dependencies() {
         assert!(illegal("openchums-protocol", "openchums-core", false));

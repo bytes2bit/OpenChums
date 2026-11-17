@@ -99,7 +99,7 @@ Extend this table in the same commit that introduces a path.
 ### Dependency rules (enforced by `cargo xtask deps`)
 
 1. `openchums-protocol` depends on no workspace crate. Third-party: `serde`, `serde_json`, `schemars`, `thiserror`,
-   `jiff` only.
+   `jiff`, `url` only (`url` is the pure WHATWG parser for existing engine endpoint validation; ADR-0015).
 2. `openchums-core` depends only on `openchums-protocol` plus pure crates (`serde`, `serde_json`, `sha2`, `hex`,
    `jiff`, `thiserror`). No async runtime, SQLite, MCP, HTTP or process crates. Its source may not use `std::fs`,
    `std::net`, `std::process`, `std::env`, `std::thread`, `SystemTime::now`, `Instant::now`,

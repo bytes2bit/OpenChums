@@ -52,15 +52,26 @@ length validators count Unicode code points rather than the annotated UTF-16 cod
 requested `IdKind`; `IdGenExt::next::<TaskId>()` validates and brands them even through `dyn IdGen`.
 
 Dependencies: no workspace crates; `serde`/`serde_json` for wire types, `schemars` for boundary schemas,
-`thiserror` for validation errors, and `jiff` for bundled IANA validation. Locked `jiff-core` 0.1.4 and
+`thiserror` for validation errors, `jiff` for bundled IANA validation and the pure `url` WHATWG parser
+for engine endpoint validation (ADR-0015). Locked `jiff-core` 0.1.4 and
 `jiff-tzdb` 0.1.9 preserve the seven-day minimum release age; the newer compatible transitive releases at the
 time of S-010 were too recent.
 
 Invariants: INV-05, INV-18 through validated boundary types.
 
-Validation: `cargo test -p openchums-protocol` (87 tests plus a compile-fail doctest proving ID kinds cannot be
+Validation: `cargo test -p openchums-protocol` (96 tests plus a compile-fail doctest proving ID kinds cannot be
 interchanged). The 61 entity tests retain all 39 expanded archived cases (five grouped declarations,
 including 36 separately named fixture cases) and add strictness, null/default, pattern, integer, UTF-16,
 schema metadata, supporting-record regressions, and the exact lowercase-ASCII usage-counter exemption in
 the INV-05 field assertion. Six actual JSON boundary cases characterize the owner-approved Unicode policy. `cargo xtask check` is offline once dependencies are
 fetched.
+
+Engine boundary (S-023): `engine.rs` exports protocol version 1, `EngineCapabilities`, `SessionSpec`,
+`TurnInput`, `EngineEvent`, `ModelSelection`, `RawUsage`, `InferenceFailureMessage` and supporting enums.
+Every declared object is strict, optional fields reject explicit null, counters and protocol versions retain
+safe-integer bounds, models admit only Luna/Terra/Sol families, and bounded strings use UTF-16 limits. The
+boundary types derive `JsonSchema` for the later harness bridge; the entity-only generated schema envelope is
+unchanged. An engine may report an unentitled arbitrary model ID in an explicit failure; conformance checks
+separately reject Astra identifiers in advertised capabilities. Nine boundary tests preserve all four
+archived cases and exercise every event/failure discriminant, nested strictness, nulls, non-null optional schema metadata and malformed counters. `url` validates gateway
+URLs with the WHATWG parser while preserving the original stored spelling (ADR-0015).

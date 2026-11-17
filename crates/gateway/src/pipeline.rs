@@ -1,0 +1,690 @@
+//! Durable action outbox and policy pipeline (ADR-0011, INV-01/02/03/08).
+use crate::{GatewayCall, GatewaySession};
+use openchums_core::*;
+use openchums_protocol::*;
+use openchums_util::Timers;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
+
+pub trait PipelineControl: Send + Sync {
+    fn runtime_paused(&self) -> bool;
+    fn chum(&self, id: &ChumId) -> PortResult<Option<Chum>>;
+    fn session_tainted(&self, id: &SessionId) -> bool;
+    fn skill_status(&self, id: Option<&TaskId>) -> Option<SkillStatus>;
+    fn deny_rules(&self, id: &ChumId) -> Vec<DenyRule>;
+    fn scope(&self, id: &ChumId, namespace: &str) -> AuthorizedScope;
+}
+pub type Executor = Arc<dyn Fn(&str, &GatewaySession) -> Option<Arc<dyn ConnectorClient>> + Send + Sync>;
+pub type EffectObserver = Arc<
+    dyn Fn(
+            ToolDescriptor,
+            ActionContent,
+            GatewaySession,
+        ) -> BoxFuture<'static, PortResult<Option<EffectClass>>>
+        + Send
+        + Sync,
+>;
+#[derive(Clone)]
+pub struct ActionPipelineDeps {
+    pub clock: Arc<dyn Clock>,
+    pub ids: Arc<dyn IdGen>,
+    pub tx: Arc<dyn Transactor>,
+    pub actions: Arc<dyn ActionRepository>,
+    pub grants: Arc<dyn GrantRepository>,
+    pub alerts: Arc<dyn AlertRepository>,
+    pub audit: Arc<dyn AuditLog>,
+    pub artifacts: Arc<dyn ArtifactStore>,
+    pub control: Arc<dyn PipelineControl>,
+    pub executor: Executor,
+    pub observe_effect: Option<EffectObserver>,
+    pub notifier: Option<Arc<dyn Notifier>>,
+    pub approval_ttl_ms: Option<i64>,
+    pub approval_wait_ms: Option<i64>,
+    pub timers: Option<Arc<dyn Timers>>,
+}
+#[derive(Clone, Debug)]
+pub struct ApproveInput {
+    pub client_id: ClientId,
+    pub payload_hash: Sha256,
+    pub ttl_ms: Option<i64>,
+}
+pub struct ActionPipeline {
+    d: ActionPipelineDeps,
+    waiters: Mutex<BTreeMap<ActionId, tokio::sync::oneshot::Sender<ToolCallResult>>>,
+}
+pub(crate) fn fault(s: impl Into<String>) -> ErrorEnvelope {
+    ErrorEnvelope::new(ErrorCode::Internal, openchums_util::redact(&s.into())).expect("static error")
+}
+pub(crate) fn decode<T: serde::de::DeserializeOwned>(v: Value) -> PortResult<T> {
+    serde_json::from_value(v).map_err(|_| fault("invalid runtime record"))
+}
+pub(crate) fn text(
+    s: impl Into<String>,
+    is_error: bool,
+    structured_content: Option<Value>,
+) -> ToolCallResult {
+    ToolCallResult {
+        content: vec![json!({"type":"text","text":s.into()})],
+        is_error,
+        structured_content,
+    }
+}
+pub(crate) fn short(s: &str, max: usize) -> String {
+    let mut n = 0;
+    s.chars()
+        .take_while(|c| {
+            n += c.len_utf16();
+            n <= max
+        })
+        .collect()
+}
+impl ActionPipeline {
+    pub fn new(d: ActionPipelineDeps) -> Self {
+        Self {
+            d,
+            waiters: Mutex::new(BTreeMap::new()),
+        }
+    }
+    pub async fn handle(&self, call: GatewayCall) -> PortResult<ToolCallResult> {
+        let ns = tool_namespace(&call.tool.name);
+        let Some(client) = (self.d.executor)(ns, &call.session) else {
+            return Ok(text(
+                format!("{ns} is unavailable right now; nothing was done."),
+                true,
+                Some(json!({"status":"blocked","blockedReason":"connector_unavailable"})),
+            ));
+        };
+        let content = action_content_of(&call.tool, &call.arguments);
+        let observed = if let Some(o) = &self.d.observe_effect {
+            o(call.tool.clone(), content.clone(), call.session.clone()).await?
+        } else {
+            None
+        };
+        let effect = classify_effect(&ClassifyInput {
+            declared: call.tool.effect,
+            observed,
+        });
+        if is_external_effect(effect) && call.session.task_id.is_none() {
+            return Ok(text(
+                "External actions run inside a task. Nothing was done; ask the user to make this a task.",
+                true,
+                Some(json!({"status":"refused"})),
+            ));
+        }
+        let decision = self.decide(&call.session, &call.tool, &content, effect)?;
+        if !is_external_effect(effect) {
+            return self
+                .run_internal(&call.session, &call.tool, &content, effect, &decision, client)
+                .await;
+        }
+        let action = self.record(&call.session, &call.tool, &content, effect)?;
+        self.advance(action, &call.tool, &content, decision, client, true)
+            .await
+    }
+    pub async fn approve(&self, id: &ActionId, input: ApproveInput) -> PortResult<Action> {
+        let now = self.d.clock.now();
+        let action = self.get(id)?;
+        let expiry = EpochMs::new(now.get() + input.ttl_ms.or(self.d.approval_ttl_ms).unwrap_or(86_400_000))
+            .map_err(|_| fault("invalid approval expiry"))?;
+        let approved = approve_action(
+            &action,
+            &Approval {
+                payload_hash: input.payload_hash,
+                client_id: input.client_id.clone(),
+                approved_at: now,
+                expires_at: expiry,
+            },
+        )?;
+        self.d.tx.transaction(&mut || {
+            self.d.actions.update(&approved)?;
+            self.resolve_approval_alert(&approved)?;
+            self.audit_action(
+                &approved,
+                "action.approve",
+                json!({"kind":"client","id":input.client_id}),
+            )
+        })?;
+        let (content, tool) = self.load(&approved)?;
+        let client = (self.d.executor)(tool_namespace(&approved.tool), &Self::session_of(&approved));
+        let result = if let Some(c) = client {
+            self.execute(approved.clone(), &tool, &content, c, false).await?
+        } else {
+            self.unavailable(&approved)
+        };
+        self.wake(id, result);
+        self.get(id)
+    }
+    pub fn deny(&self, id: &ActionId, client_id: &ClientId) -> PortResult<Action> {
+        let a = self.get(id)?;
+        let denied = transition_action(
+            &a,
+            ActionState::Denied,
+            self.d.clock.now(),
+            Some("denied by the user".into()),
+        )?;
+        self.d.tx.transaction(&mut || {
+            self.d.actions.update(&denied)?;
+            self.resolve_approval_alert(&denied)?;
+            self.audit_action(&denied, "action.deny", json!({"kind":"client","id":client_id}))
+        })?;
+        self.wake(
+            id,
+            text(
+                "The user declined this action. Nothing was done.",
+                true,
+                Some(json!({"status":"denied"})),
+            ),
+        );
+        Ok(denied)
+    }
+    pub async fn reconsider(&self, id: &ActionId) -> PortResult<Action> {
+        let a = self.get(id)?;
+        if !matches!(a.state, ActionState::Proposed | ActionState::Approved) {
+            return Ok(a);
+        }
+        let (content, tool) = self.load(&a)?;
+        let session = Self::session_of(&a);
+        let Some(client) = (self.d.executor)(tool_namespace(&a.tool), &session) else {
+            return Ok(a);
+        };
+        if a.state == ActionState::Approved && a.approval.is_some() {
+            let r = self.execute(a, &tool, &content, client, false).await?;
+            self.wake(id, r);
+            return self.get(id);
+        }
+        let decision = self.decide(&session, &tool, &content, a.effect_class)?;
+        if a.state == ActionState::Approved {
+            if decision.mode != PolicyMode::Notify || decision.grant_id != a.grant_id {
+                let voided = transition_action(
+                    &a,
+                    ActionState::Denied,
+                    self.d.clock.now(),
+                    Some(format!("grant no longer applies: {}", decision.reason)),
+                )?;
+                self.d.tx.transaction(&mut || {
+                    self.d.actions.update(&voided)?;
+                    self.audit_action(&voided, "action.void", json!({"kind":"runtime"}))
+                })?;
+                return Ok(voided);
+            }
+            self.execute(a, &tool, &content, client, true).await?;
+        } else {
+            self.advance(a, &tool, &content, decision, client, false).await?;
+        }
+        self.get(id)
+    }
+    fn decide(
+        &self,
+        s: &GatewaySession,
+        t: &ToolDescriptor,
+        c: &ActionContent,
+        effect: EffectClass,
+    ) -> PortResult<PolicyDecision> {
+        let now = self.d.clock.now();
+        let chum = self.d.control.chum(&s.chum_id)?;
+        let tainted = self.d.control.session_tainted(&s.session_id);
+        let scope = check_scope(
+            &ScopeRequest {
+                account: c.account.clone(),
+                destination: c.destination.clone(),
+            },
+            &self.d.control.scope(&s.chum_id, tool_namespace(&t.name)),
+        );
+        let mut grant = None;
+        if let Some(chum) = &chum
+            && is_external_effect(effect)
+        {
+            let day = local_day_start(now, chum.timezone.as_str())?;
+            let grants = self.d.grants.list_active(&s.chum_id, now)?;
+            let mut counts = BTreeMap::new();
+            for g in &grants {
+                counts.insert(
+                    g.id.clone(),
+                    self.d.actions.count_executed_under_grant(&g.id, day)?,
+                );
+            }
+            grant = find_matching_grant(
+                &grants,
+                &GrantRequest {
+                    chum_id: s.chum_id.clone(),
+                    tool: t.name.clone(),
+                    effect,
+                    account: c.account.clone(),
+                    destination: c.destination.clone(),
+                    filename: c
+                        .destination
+                        .as_ref()
+                        .map(|d| d.rsplit('/').next().unwrap_or("").to_owned()),
+                    params: c.payload.as_object().cloned(),
+                    tainted,
+                    now,
+                    used_today: 0,
+                },
+                |g| counts[&g.id],
+            )
+            .grant;
+        }
+        Ok(evaluate_policy(&PolicyInput {
+            runtime_paused: self.d.control.runtime_paused(),
+            chum_paused: chum.as_ref().is_none_or(|c| c.paused),
+            tool: t.name.clone(),
+            effect,
+            deny_rules: self.d.control.deny_rules(&s.chum_id),
+            scope,
+            skill_status: self.d.control.skill_status(s.task_id.as_ref()),
+            tainted,
+            grant,
+        }))
+    }
+    async fn run_internal(
+        &self,
+        s: &GatewaySession,
+        t: &ToolDescriptor,
+        c: &ActionContent,
+        effect: EffectClass,
+        d: &PolicyDecision,
+        client: Arc<dyn ConnectorClient>,
+    ) -> PortResult<ToolCallResult> {
+        if d.mode == PolicyMode::Hold {
+            return Ok(text(
+                format!("Paused ({}); nothing was done.", d.reason),
+                true,
+                Some(json!({"status":"held"})),
+            ));
+        }
+        if d.mode == PolicyMode::Deny {
+            self.d.audit.append(&decode(json!({"id":self.d.ids.next::<AuditId>().map_err(|_|fault("invalid id"))?,"at":self.d.clock.now(),"actor":{"kind":"runtime"},"what":"tool.deny","refs":{"sessionId":s.session_id,"tool":t.name,"rule":d.rule.to_string()},"hashes":[]}))?)?;
+            return Ok(text(
+                format!("Not allowed: {}. Nothing was done.", d.reason),
+                true,
+                Some(json!({"status":"denied"})),
+            ));
+        }
+        let call = ConnectorToolCall {
+            connector: tool_namespace(&t.name).into(),
+            tool: t.name.as_str().split_once('.').unwrap().1.into(),
+            arguments: c.payload.as_object().cloned().unwrap_or_default(),
+            idempotency_key: action_idempotency_key(
+                &self.d.ids.next::<ActionId>().map_err(|_| fault("invalid id"))?,
+            ),
+            effect,
+        };
+        match client.call_tool(call).await {
+            Ok(r) => Ok(r),
+            Err(e) => Ok(text(
+                format!(
+                    "The {} call failed: {}",
+                    t.name,
+                    openchums_util::redact(e.message())
+                ),
+                true,
+                Some(json!({"status":"failed"})),
+            )),
+        }
+    }
+    fn record(
+        &self,
+        s: &GatewaySession,
+        t: &ToolDescriptor,
+        c: &ActionContent,
+        effect: EffectClass,
+    ) -> PortResult<Action> {
+        let now = self.d.clock.now();
+        let id = self.d.ids.next::<ActionId>().map_err(|_| fault("invalid id"))?;
+        let hash = payload_hash(c);
+        let mut value = json!({"id":id,"chumId":s.chum_id,"taskId":s.task_id,"sessionId":s.session_id,"tool":t.name,"effectClass":effect,"payloadHash":hash,"idempotencyKey":action_idempotency_key(&id),"state":"proposed","tainted":self.d.control.session_tainted(&s.session_id),"createdAt":now,"updatedAt":now});
+        if let Some(a) = &c.account {
+            value["account"] = json!(a);
+        }
+        if let Some(d) = &c.destination {
+            value["destination"] = json!(if d.encode_utf16().count() > 4000 {
+                format!("{}…", short(d, 3999))
+            } else {
+                d.clone()
+            });
+        }
+        let a: Action = decode(value)?;
+        self.d.tx.transaction(&mut || {
+            let bytes = canonical_json(
+                &serde_json::to_value(payload_document(c)).map_err(|_| fault("invalid payload"))?,
+            )
+            .into_bytes();
+            let stored = self.d.artifacts.put(
+                &s.chum_id,
+                &bytes,
+                &ArtifactMetadata {
+                    media_type: MediaType::new("application/json").unwrap(),
+                    provenance: decode(json!({"inputs":[],"taskId":s.task_id}))?,
+                    created_at: now,
+                },
+            )?;
+            if stored.sha256 != hash {
+                return Err(fault("outbox payload hash mismatch"));
+            }
+            self.d.actions.insert(&a)?;
+            self.audit_action(&a, "action.propose", json!({"kind":"chum","id":s.session_id}))
+        })?;
+        Ok(a)
+    }
+    async fn advance(
+        &self,
+        a: Action,
+        t: &ToolDescriptor,
+        c: &ActionContent,
+        d: PolicyDecision,
+        client: Arc<dyn ConnectorClient>,
+        may_wait: bool,
+    ) -> PortResult<ToolCallResult> {
+        let now = self.d.clock.now();
+        match d.mode {
+            PolicyMode::Hold => {
+                return Ok(text(
+                    format!(
+                        "Paused ({}); action {} is held and nothing was done.",
+                        d.reason, a.id
+                    ),
+                    true,
+                    Some(json!({"status":"held","actionId":a.id})),
+                ));
+            }
+            PolicyMode::Deny => {
+                let denied = transition_action(
+                    &a,
+                    ActionState::Denied,
+                    now,
+                    Some(format!("policy: {}", d.reason)),
+                )?;
+                self.d.tx.transaction(&mut || {
+                    self.d.actions.update(&denied)?;
+                    self.audit_action(&denied, "action.deny", json!({"kind":"runtime"}))
+                })?;
+                return Ok(text(
+                    format!("Not allowed: {}. Nothing was done.", d.reason),
+                    true,
+                    Some(json!({"status":"denied","actionId":a.id})),
+                ));
+            }
+            PolicyMode::Notify => {
+                let mut approved = transition_action(&a, ActionState::Approved, now, None)?;
+                approved.grant_id = d.grant_id;
+                self.d.actions.update(&approved)?;
+                return self.execute(approved, t, c, client, true).await;
+            }
+            PolicyMode::Allow => return Err(fault("external action cannot be allowed silently")),
+            PolicyMode::Ask => {}
+        }
+        let waiting = transition_action(&a, ActionState::AwaitingApproval, now, None)?;
+        let title = format!(
+            "Approve {}{}?",
+            a.tool,
+            a.destination
+                .as_ref()
+                .map(|d| format!(" → {d}"))
+                .unwrap_or_default()
+        );
+        let mut body = format!(
+            "Task {} wants to run {} ({}). ",
+            a.task_id,
+            a.tool,
+            serde_json::to_value(a.effect_class).unwrap().as_str().unwrap()
+        );
+        if let Some(acc) = &a.account {
+            body += &format!("Account: {acc}. ");
+        }
+        body += &format!("Payload hash: {}. ", a.payload_hash);
+        if d.taint_flag {
+            body += "Tainted: this session read untrusted content. ";
+        }
+        body += &format!("Why approval is needed: {}.", d.reason);
+        let alert = self.make_alert(&a, "approval_request", &title, &body)?;
+        self.d.tx.transaction(&mut || {
+            self.d.actions.update(&waiting)?;
+            self.d.alerts.insert(&alert)?;
+            self.audit_action(&waiting, "action.request_approval", json!({"kind":"runtime"}))
+        })?;
+        self.notify(alert).await;
+        let pending = text(
+            format!(
+                "Waiting for the user's approval of {}. Nothing has been done yet. Do not retry: the runtime runs it once approved and records the outcome.",
+                a.id
+            ),
+            false,
+            Some(json!({"status":"awaiting_approval","actionId":a.id,"payloadHash":a.payload_hash})),
+        );
+        if may_wait
+            && self.d.approval_wait_ms.unwrap_or(0) > 0
+            && let Some(timers) = &self.d.timers
+        {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            self.waiters.lock().unwrap().insert(a.id.clone(), tx);
+            let at = EpochMs::new(now.get() + self.d.approval_wait_ms.unwrap())
+                .map_err(|_| fault("invalid wait time"))?;
+            let (done, timeout) = tokio::sync::oneshot::channel();
+            let timer = timers.at(
+                at,
+                Box::new(move || {
+                    let _ = done.send(());
+                }),
+            );
+            let result = tokio::select! {r=rx=>r.unwrap_or_else(|_|pending.clone()),_=timeout=>pending};
+            timer.cancel();
+            self.waiters.lock().unwrap().remove(&a.id);
+            return Ok(result);
+        }
+        Ok(pending)
+    }
+    async fn execute(
+        &self,
+        a: Action,
+        t: &ToolDescriptor,
+        c: &ActionContent,
+        client: Arc<dyn ConnectorClient>,
+        alert_at_execution: bool,
+    ) -> PortResult<ToolCallResult> {
+        let now = self.d.clock.now();
+        if a.approval.is_some() {
+            let check = check_approval(&a, c, now);
+            if check != ApprovalCheck::Valid {
+                let (state, why) = if check == ApprovalCheck::Expired {
+                    (ActionState::Expired, "expired")
+                } else {
+                    (ActionState::Denied, "content_changed")
+                };
+                let voided = transition_action(&a, state, now, Some(format!("approval void: {why}")))?;
+                self.d.tx.transaction(&mut || {
+                    self.d.actions.update(&voided)?;
+                    self.audit_action(&voided, "action.void", json!({"kind":"runtime"}))
+                })?;
+                return Ok(text(
+                    format!("The approval is void ({why}); nothing was done."),
+                    true,
+                    Some(json!({"status":state,"actionId":a.id})),
+                ));
+            }
+        } else if a.grant_id.is_none() {
+            return Err(fault("action has neither an approval nor a grant"));
+        }
+        let executing = transition_action(&a, ActionState::Executing, now, None)?;
+        let alert = if alert_at_execution {
+            Some(self.make_alert(
+                &a,
+                "action_executed",
+                &format!(
+                        "Ran {}{}",
+                        a.tool,
+                        a.destination
+                            .as_ref()
+                            .map(|d| format!(" → {d}"))
+                            .unwrap_or_default()
+                    ),
+                &format!(
+                    "Executed under grant {}. Payload hash: {}.",
+                    a.grant_id.as_ref().unwrap(),
+                    a.payload_hash
+                ),
+            )?)
+        } else {
+            None
+        };
+        self.d.tx.transaction(&mut || {
+            self.d.actions.update(&executing)?;
+            if let Some(alert) = &alert {
+                self.d.alerts.insert(alert)?;
+            }
+            self.audit_action(&executing, "action.execute", json!({"kind":"runtime"}))
+        })?;
+        if let Some(alert) = alert {
+            self.notify(alert).await;
+        }
+        let result = client
+            .call_tool(ConnectorToolCall {
+                connector: tool_namespace(&t.name).into(),
+                tool: t.name.as_str().split_once('.').unwrap().1.into(),
+                arguments: c.payload.as_object().cloned().unwrap_or_default(),
+                idempotency_key: a.idempotency_key.as_str().into(),
+                effect: a.effect_class,
+            })
+            .await;
+        let r = match result {
+            Ok(r) => r,
+            Err(_) => {
+                let doubt = transition_action(
+                    &executing,
+                    ActionState::InDoubt,
+                    self.d.clock.now(),
+                    Some("outcome unknown: the call did not complete".into()),
+                )?;
+                let alert = self.make_alert(
+                    &a,
+                    "action_in_doubt",
+                    &format!("Unsure whether {} happened", a.tool),
+                    "The call did not complete. It will be checked before anything is retried.",
+                )?;
+                self.d.tx.transaction(&mut || {
+                    self.d.actions.update(&doubt)?;
+                    self.d.alerts.insert(&alert)?;
+                    self.audit_action(&doubt, "action.in_doubt", json!({"kind":"runtime"}))
+                })?;
+                self.notify(alert).await;
+                return Ok(text(
+                    format!(
+                        "The outcome of {} is unknown. Do not retry: the runtime will check whether it happened.",
+                        a.id
+                    ),
+                    true,
+                    Some(json!({"status":"in_doubt","actionId":a.id})),
+                ));
+            }
+        };
+        let final_action = transition_action(
+            &executing,
+            if r.is_error {
+                ActionState::Failed
+            } else {
+                ActionState::Succeeded
+            },
+            self.d.clock.now(),
+            Some(
+                if r.is_error {
+                    "the connector reported an error"
+                } else {
+                    "completed"
+                }
+                .into(),
+            ),
+        )?;
+        self.d.tx.transaction(&mut || {
+            self.d.actions.update(&final_action)?;
+            self.audit_action(
+                &final_action,
+                if r.is_error {
+                    "action.fail"
+                } else {
+                    "action.succeed"
+                },
+                json!({"kind":"runtime"}),
+            )
+        })?;
+        Ok(r)
+    }
+    fn make_alert(&self, a: &Action, kind: &str, title: &str, body: &str) -> PortResult<Alert> {
+        decode(
+            json!({"id":self.d.ids.next::<AlertId>().map_err(|_|fault("invalid id"))?,"chumId":a.chum_id,"kind":kind,"actionId":a.id,"taskId":a.task_id,"state":"unread","title":short(title,200),"body":short(body,4000),"createdAt":self.d.clock.now()}),
+        )
+    }
+    fn get(&self, id: &ActionId) -> PortResult<Action> {
+        self.d
+            .actions
+            .get(id)?
+            .ok_or_else(|| fault(format!("no action {id}")))
+    }
+    fn load(&self, a: &Action) -> PortResult<(ActionContent, ToolDescriptor)> {
+        let stored = self
+            .d
+            .artifacts
+            .get(&a.chum_id, &a.payload_hash)?
+            .ok_or_else(|| fault("outbox payload missing"))?;
+        let doc: PayloadDocument =
+            serde_json::from_slice(&stored.bytes).map_err(|_| fault("invalid outbox payload"))?;
+        let c = content_of_document(&doc);
+        if payload_hash(&c) != a.payload_hash {
+            return Err(fault("outbox payload differs"));
+        }
+        let t = ToolDescriptor {
+            name: a.tool.clone(),
+            description: String::new(),
+            input_schema: json!({"type":"object"}),
+            effect: Some(a.effect_class),
+            account: a.account.clone(),
+            destination_params: None,
+        };
+        Ok((c, t))
+    }
+    fn resolve_approval_alert(&self, a: &Action) -> PortResult<()> {
+        for mut alert in self
+            .d
+            .alerts
+            .list_by_chum(&a.chum_id, Some(&[AlertState::Unread, AlertState::Seen]))?
+        {
+            if alert.action_id.as_ref() == Some(&a.id) && alert.kind == AlertKind::ApprovalRequest {
+                alert.state = AlertState::Resolved;
+                self.d.alerts.update(&alert)?;
+            }
+        }
+        Ok(())
+    }
+    fn audit_action(&self, a: &Action, what: &str, actor: Value) -> PortResult<()> {
+        self.d.audit.append(&decode(json!({"id":self.d.ids.next::<AuditId>().map_err(|_|fault("invalid id"))?,"at":self.d.clock.now(),"actor":actor,"what":what,"refs":{"actionId":a.id,"taskId":a.task_id,"sessionId":a.session_id,"tool":a.tool,"state":a.state},"hashes":[a.payload_hash]}))?)
+    }
+    async fn notify(&self, a: Alert) {
+        if let Some(n) = &self.d.notifier {
+            let _ = n.notify(a).await;
+        }
+    }
+    fn wake(&self, id: &ActionId, r: ToolCallResult) {
+        if let Some(tx) = self.waiters.lock().unwrap().remove(id) {
+            let _ = tx.send(r);
+        }
+    }
+    fn session_of(a: &Action) -> GatewaySession {
+        GatewaySession {
+            session_id: a.session_id.clone(),
+            chum_id: a.chum_id.clone(),
+            task_id: Some(a.task_id.clone()),
+        }
+    }
+    fn unavailable(&self, a: &Action) -> ToolCallResult {
+        text(
+            format!(
+                "{} is unavailable; {} stays approved.",
+                tool_namespace(&a.tool),
+                a.id
+            ),
+            true,
+            Some(json!({"status":"blocked","blockedReason":"connector_unavailable","actionId":a.id})),
+        )
+    }
+}

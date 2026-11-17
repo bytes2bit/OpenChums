@@ -1,6 +1,6 @@
 # Progress
 
-Next step: **S-015 Rust port** lease rules (ADR-0012; see “Rust port” below), then remaining S-016…S-052 ports and S-053
+Next step: finish the Rust port verification and documentation handoff; S-015…S-052 implementation is ported.
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -70,34 +70,34 @@ step's tests with the same INV/SC IDs, and fills its row here. Rows read `pendin
 | S-011 | 1e22cbd | `crates/protocol` | 39 expanded (5 grouped) → 61 | Complete: port 26e9231, exact INV-05 fix 1463e22, and D-37/ADR-0014 owner-approved malformed-Unicode rejection; concrete types for 18 entities and supporting records, strict JSON/defaults/refinements, UTF-16 limits, safe integers and boundary regressions. |
 | S-012 | b11742c | `xtask` schema_docs, `docs/generated` | 2 → 4 (+1 dependency boundary) | Schemars-derived independent schemas for 18 entities + Lease/ContinuationState, deterministic JSON/Markdown, exact safe-integer bounds, actual CLI missing/fresh/stale tests, `gen --check` before fmt/Clippy/tests; no new registry dependency. |
 | S-013 | 9c0543a | `crates/core` task | 87 expanded (7 grouped) → 103 | All 81 state pairs separately named + six archived cases and 16 cleanup/timestamp/error/ownership regressions; pure transition effects and INV-09 ownership/handoff, archived errors and ordering; no new dependency. |
-| S-014 | (this) | `crates/core` cron + trigger | 19 → 38 | Bundled DST-compatible cron, full Temporal future range via 400-year cycles, stable schedule/deadline/manual/event keys, dedupe/filter/batch/glob; all archived assertions plus JS UTF-16/number, calendar and branch regressions. `serde_json` float roundtrip preserves numeric dedupe keys. Port `ceae2e1` plus review fix: direct zero-window batch evaluation returns numeric NaN. |
-| S-015 | pending | `crates/core` | 5 → | |
-| S-016 | pending | `crates/core` | 7 → | |
-| S-017 | pending | `crates/core` | 9 → | |
-| S-018 | pending | `crates/core` | 6 → | |
-| S-019 | pending | `crates/core` | 8 → | |
-| S-020 | pending | `crates/core` | 10 → | |
-| S-021 | pending | `crates/core` | 8 → | |
-| S-022 | pending | `crates/core` | 7 → | |
-| S-023 | pending | `crates/core`, `crates/protocol` | 4 → | port traits + engine boundary types |
-| S-024 | pending | `crates/core` | 11 → | |
-| S-025 | pending | `crates/core` | 6 → | |
-| S-030 | pending | `crates/store`, `crates/util` | 5 → | ADR-0013 |
-| S-031 | pending | `crates/store` | 4 → | |
-| S-032 | pending | `crates/store` | 5 → | |
-| S-033 | pending | `crates/store` | 4 → | |
-| S-034 | pending | `crates/store` | 5 → | |
-| S-035 | pending | `crates/store` | 6 → | |
-| S-036 | pending | `crates/store` | 5 → | |
-| S-037 | pending | `crates/store`, `crates/util` | 3 → | |
-| S-038 | pending | `crates/store` | 2 → | |
-| S-039 | pending | `crates/store` | 1 → | |
-| S-040 | pending | `crates/engine` | 3 → | |
-| S-041 | pending | `crates/engine` | 4 → | |
-| S-042 | pending | `crates/testkit` | 4 → | |
-| S-050 | pending | `crates/gateway`, `crates/core` | 11 + 9 → | tool surfaces in core |
-| S-051 | pending | `crates/gateway` | 25 → | |
-| S-052 | pending | `crates/gateway` | 12 → | |
+| S-014 | 536f78a | `crates/core` cron + trigger | 19 → 38 | Bundled DST-compatible cron, full Temporal future range via 400-year cycles, stable schedule/deadline/manual/event keys, dedupe/filter/batch/glob; all archived assertions plus JS UTF-16/number, calendar and branch regressions. `serde_json` float roundtrip preserves numeric dedupe keys. Port `ceae2e1` plus review fix: direct zero-window batch evaluation returns numeric NaN. |
+| S-015 | (this) | `crates/core lease` | 5 → 7 | Atomic acquisition, heartbeat, expiry and insertion-ordered results; interleaved contenders. |
+| S-016 | (this) | `crates/core canonical + action` | 92 expanded (7 grouped) → 104 | All 81 transition pairs and six approval-binding mutations; exact Node canonical/hash vectors. |
+| S-017 | (this) | `crates/core policy` | 9 → 9 | Six ordered rules; all 2,400 actual archived policy combinations retained. |
+| S-018 | (this) | `crates/core grant` | 19 expanded (6 grouped) → 21 | Exact multi-recipient grants and refusal reasons; bundled DST/far-future/signed local-day SQL bounds. |
+| S-019 | (this) | `crates/core memory` | 8 → 8 | Provenance/taint label ceilings, supersession planning and labelled phrasing. |
+| S-020 | (this) | `crates/core skill` | 10 → 10 | D-14 fixture gate, run restrictions and INV-10 explicit handoff. |
+| S-021 | (this) | `crates/core context` | 8 → 10 | Stable prefixes, budgets and hashes; UTF-16 estimator and scalar-safe truncation. |
+| S-022 | (this) | `crates/core status + budget` | 7 → 8 | Status priority, unavailable/provider/estimated counters, budgets and explicit inference blockers. |
+| S-023 | (this) | `crates/core ports; crates/protocol engine` | 4 → 9 (+1 dependency test) | Synchronous repositories and boxed async ports; strict engine types; standard URL parser (ADR-0015). |
+| S-024 | (this) | `crates/core routing` | 11 → 12 | Luna base, Terra/Sol escalation, no Astra, no unavailable-model substitution. |
+| S-025 | (this) | `crates/core cache_plan` | 6 → 6 | Opaque per-family continuations, measured capabilities and bounded rotation. |
+| S-030 | (this) | `crates/store; crates/util` | 5 → 8 | Bundled rusqlite, private home, verbatim SQL, nested transactions and panic-safe restoration. |
+| S-031 | (this) | `crates/store repos_chum` | 4 → 4 | Validated Chum/responsibility/trigger JSON and cursor persistence. |
+| S-032 | (this) | `crates/store repos_work` | 5 → 5 | Event/task dedupe; all-or-nothing leases across independent connections. |
+| S-033 | (this) | `crates/store repos_conversation` | 4 → 4 | Foreground pointers and gap-free message/event streams under concurrent SQLite writers. |
+| S-034 | (this) | `crates/store repos_memory` | 5 → 5 | One active memory, immutable history, FTS5 ordering/sanitizer/use/deletion. |
+| S-035 | (this) | `crates/store files + repos_content` | 6 → 7 | Immutable read-only skill files, verified content hashes and scoped artifact dedupe. |
+| S-036 | (this) | `crates/store repos_control` | 5 → 6 | Actions/grants/alerts/connectors, immutable outbox identity and append-only audit; signed SQL cutoff. |
+| S-037 | (this) | `crates/store secrets; crates/util redaction` | 3 → 3 + 2 util | AES-256-GCM/scrypt vault, stdin-only keychain values, home byte scan and redaction. |
+| S-038 | (this) | `crates/store recovery` | 2 → 2 (+1 child helper) | Real SIGKILL during a transaction, executing→in_doubt, lease expiry and idempotent recovery. |
+| S-039 | (this) | `crates/store repos_routing` | 1 → 1 | Persistent routes/prefix versions/continuations/usage; clean restart and token exclusion. |
+| S-040 | (this) | `crates/engine turn + contract` | 6 expanded (3 grouped) → 7 | Validated runner, reusable E1–E6 checks and four defective-engine cases. |
+| S-041 | (this) | `crates/engine fake` | 4 → 5 | Scripted tools/approval/usage/failure/waits and buffered early approval answers. |
+| S-042 | (this) | `crates/testkit; crates/util Timers` | 4 → 4 | Deterministic ordered timers/IDs and private migrated scenario boot under one second. |
+| S-050 | (this) | `crates/gateway server; crates/core tools; crates/engine MCP client` | 11 + 9 → 12 + 13 | Official rmcp 3.5.1; real dotted-name MCP, token/Host/session controls and capability pinning. |
+| S-051 | (this) | `crates/gateway pipeline; crates/testkit tests` | 25 → 25 | ADR-0011 durable payload outbox, policy, grant/approval alerts, one-shot execution and reconsideration. |
+| S-052 | (this) | `crates/gateway runtime_tools; crates/testkit tests` | 12 → 12 + 3 codec/schema | Six strict chum.* tools with owner/isolation/authority/secret tests and integral-number JSON parsing. |
 
 Commit-check correction (S-007): the archived checker counted distinct IDs, allowing the same step twice. A separate fix counts occurrences and preserves ASCII digit matching.
 
@@ -116,16 +116,6 @@ Commit-check correction (S-007): the archived checker counted distinct IDs, allo
 | 0014 | S-011 | D-37 (owner): reject malformed Unicode at JSON boundaries without replacement/repair; closes the lone-surrogate compatibility question as an approved exception. |
 
 ## Notes for the next session
-- **Resume with the Rust port** (table above), then S-053 (taint tracking) → S-059 and Phase 5 (S-060 → S-065) to reach **M1**.
-- Next Rust port step: **S-015** lease rules in `crates/core`; read PLAN S-015, SPEC §6.3/INV-09, and the archived source/tests first. S-014 is complete: 38 cron/trigger tests preserve all 19 archived cases/assertions plus bundled DST, exact eight-year lookahead, full Temporal future range, JS scalar/glob/hash and scheduling boundary regressions. S-015 and every later Rust step remain unported. S-013's 103 task tests, S-012 schema freshness checks and D-37/ADR-0014 Unicode constraints remain intact.
-- Current Rust APIs: protocol primitives/entities/schema exports, repository checks, core task graph/transition/ownership and cron/trigger functions (see `crates/core/README.md`). Core now has 141 tests; the full workspace has 246 tests plus one doctest. Default checks remain offline. `TimeZone::to_jiff()` uses bundled data and accepts fixed offsets. Cron folds far-future Gregorian/POSIX time-zone cycles into 8000–8399 to preserve Temporal's range and retains actual Temporal-limit errors. Schedule/deadline evaluation returns `Result`; cron parsing is stateless. `batch_window_start` returns `f64`, retaining a numeric NaN for zero windows; positive windows and event keys remain exact through the safe-integer boundary. `serde_json` enables `float_roundtrip` to prevent numeric payload dedupe drift. New `jiff`/`serde_json` core dependencies reuse workspace pins; `sha2` 0.10.9 and `hex` 0.4.3 plus all 9 new transitive lock entries satisfy the seven-day release-age rule. Existing `jiff-core` 0.1.4 and `jiff-tzdb` 0.1.9 pins remain unchanged.
-- The finite-JSON-number helper `pub(crate) fn js_number_string(f64) -> String` in `crates/core/src/trigger.rs` is reusable by later pure core formatting (S-016 remains unimplemented). It uses the pinned JSON shortest-decimal formatter plus JS exponent cutoffs/signs, with six exact midpoint regressions and a separate 19,990-value Node oracle comparison.
-- TypeScript reference: `git show ts-daemon-archive:<path>`, or a read-only worktree of that branch outside this repo.
-- Archived TypeScript MCP reference only (S-050, `packages/runtime` on `ts-daemon-archive`; Rust gateway/SDK integration is not ported yet): `@modelcontextprotocol/sdk` resolves to 1.32.2 under the 7-day release-age rule (upstream Codex pins 1.32.0). Its `LATEST_PROTOCOL_VERSION` is `2025-11-25`; `SUPPORTED_PROTOCOL_VERSIONS` adds 2025-06-18, 2025-03-26, 2024-11-05, 2024-10-07. Server side: `dist/esm/server/{index,mcp,streamableHttp}.js`. Plan: gateway = one loopback `node:http` server routing `/mcp/<sessionId>` with a constant-time bearer check, low-level `Server` + stateless `StreamableHTTPServerTransport` per request; tools sorted by name and pinned to a capability version (revocations apply immediately; additions need a version bump). Record the pinned revision/SDK in the S-055 ADR.
-- Archived TypeScript design hooks (reference only; the APIs listed in this bullet are not implemented in Rust yet): `FakeEngine` takes a `ToolInvoker` (wire it to an MCP client of the session gateway at S-050); policy (`evaluatePolicy`), grant matching, action lifecycle and `payloadHash` are in `core`; repositories for actions/grants/alerts/audit exist; `recoverOnOpen` exists for S-064; `Timers` port + `FakeClock` exist for the scheduler (S-061).
-- Archived scenario tests (SC-01…SC-03) live in `packages/testkit/test/` on `ts-daemon-archive`; the Rust port will use `crates/testkit/tests/` when its step lands. The Rust testkit and daemon are not implemented yet.
-- No current blocker. Later owner-gated items (D-22, D-27, D-28, S-085, S-097, S-105, …) are beyond M1.
-- Upstream inspection (S-001, shallow clone of `openai/codex` HEAD `d32c2ba608b18f82c92cb266ab51060d4059212c`, 2026-11-17): `codex-rs/` is a 174-crate Cargo workspace pinned to Rust 1.99.1; licence Apache-2.0 with a `NOTICE` file. The normal-dependency closure of `codex-core` + `codex-login` is 97 crates. It excludes `cli`, `tui`, `exec`, `app-server` and `app-server-client`, but **includes `codex-app-server-protocol`** (types only; `core` uses `TurnStatus`, `ThreadHistoryBuilder`, `ServerNotification`, `build_turns_from_rollout_items`, `ThreadArchivedNotification` in 5 files). S-080 must decide whether to retain that types crate or patch the 5 call sites; it is not the App Server implementation.
-- Data-model details decided in S-011 (spec silent): model roles are `base`/`specialist_code`/`specialist_analysis` mapped by config to families `luna`/`terra`/`sol` (no Astra family; Astra-looking model IDs rejected); effort is an open slug validated against account capabilities (upstream has none…ultra/persistent/custom); `Metric` is provider/estimated/unavailable; message content is inline text or an artifact ref; skills are per Chum (`SkillVersion.chumId`).
-- Current layout: Cargo workspace with protocol entities, core task rules, and xtask; further crates appear only in their port steps. The pnpm `packages/` layout is archived TypeScript history only. The reduced Rust harness workspace arrives under `harness/` at S-081; rationale is in `AGENTS.md`.
-- Current repository toolchain: pinned Rust 1.99.1 via rustup, with rustfmt/Clippy. The Node/pnpm toolchain described in archived TypeScript work is not part of this Rust workspace.
+- The implementation through S-052 is ported in an owner-requested integrated batch. Final gate, commit checks and documentation closure are being recorded before handoff; S-053 is not started.
+- The owner requested one continuous run with parallel implementation and external Opus 5.5 review afterward. Remaining rows share the integrated implementation commit instead of one commit/review round per step.
+- See the component READMEs and the final review handoff for APIs, dependency pins, test inventory and compatibility notes.

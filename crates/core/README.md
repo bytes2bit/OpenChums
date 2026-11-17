@@ -1,8 +1,9 @@
 # core
 
 Purpose: pure domain rules and port traits (SPEC §4.2); I/O belongs to outer implementations.
-The task module implements SPEC §6.1 and INV-09; cron and trigger evaluation implement SPEC §6.2,
-INV-08 and INV-15. All operations run without runtime effects or ambient time.
+The modules cover task/lease ownership, scheduling, action approval, policy and grants, memory and skill
+constraints, bounded context, usage/status derivation, model routing and cache planning. All operations run
+without runtime effects or ambient time.
 
 Public API: exported from `src/lib.rs`:
 
@@ -48,7 +49,7 @@ option errors; terminal assignment is rejected before ownership conflicts. Task 
 preserved except for the specified update and caller-supplied `at`. Wire and stored task shapes remain owned
 by `openchums-protocol`; these functions do not introduce a separate wire format.
 
-Dependencies: openchums-protocol; bundled `jiff` for civil calendar and time zones; `serde_json` for JSON
+Dependencies: openchums-protocol; `serde` for language-neutral payload documents and tool schemas; bundled `jiff` for civil calendar and time zones; `serde_json` for JSON
 primitive matching/conversion; `sha2` and `hex` for bounded, separator-safe idempotency key hashing. All follow
 the AGENTS.md pure dependency allowlist. No global cron cache or ambient state is required.
 
@@ -56,9 +57,61 @@ Invariants: INV-09 (one owner per task), INV-07 (recovery requeues disposable en
 bookkeeping), INV-08 (stable dedupe/batch/request/schedule keys). Task cancellation implements SPEC §6.1/§10.7.
 SC-01 scheduler groundwork uses a fake minute clock through a DST change; runtime scenarios arrive later.
 
-Validation: `cargo test -p openchums-core`, `cargo xtask check` (offline). The task suite carries all 87 expanded
-archived cases (81 separately named state pairs and six other cases), plus 16 cleanup, timestamp, error, and
-ownership regression tests: 103 task tests. The 38 cron/trigger tests retain all 19 archived cases and every
-assertion, plus parser, calendar-range, scalar, hash, interval and trigger-branch regressions: 141 core tests
-total. Committed Node26 reference fixtures pin JS/Temporal behavior; Node is used only to compute reference
-values, never as repository tooling.
+Additional public domain APIs (S-015–S-025):
+
+- `acquire_leases(&table, &AcquireRequest)` returns `AcquireResult::Acquired { table, leases }` or
+  `Conflicts(Vec<LeaseConflict>)`. `LeaseTable` retains insertion order like the archived JavaScript Map;
+  replacement does not reorder entries. `heartbeat_leases`, `release_leases`, `expire_leases`,
+  `describe_lease` and `lease_held_block` preserve the injected-clock, immutable lease rules.
+- `canonical_json(&Value)`, `sha256_hex(bytes)` and `hash_canonical(&Value)` provide exact stable JSON and
+  hashes. Keys sort by UTF-16 units; numbers use JavaScript's shortest representation and exponent cutoffs.
+  JSON values exclude undefined, exotic objects and non-finite numbers by construction. `ActionContent`
+  becomes `PayloadDocument` with explicit null account/destination fields; `content_of_document` reverses
+  that mapping. `payload_hash` binds those bytes to approvals. `transition_action`, `approve_action`,
+  `check_approval`, `mark_in_doubt` and `action_idempotency_key` enforce the action lifecycle.
+- `classify_effect`, `effect_rank`, `max_effect`, `is_external_effect`, `deny_rule_matches`, `check_scope`
+  and `evaluate_policy` implement the ordered six-rule policy. `PolicyDecision` exposes mode, deciding rule,
+  alert timing, reason, optional grant ID and taint flag. `match_grant` returns an exact `GrantRefusal`;
+  `find_matching_grant` orders candidates by creation time then ID and retains preceding refusals.
+  `local_day_start` returns a signed `i64` SQL lower bound, including midnight before epoch zero; it uses
+  bundled zones, fixed offsets and Gregorian cycle folding for Temporal's far future.
+- `apply_label_ceiling`, `plan_memory_write` and `phrase_with_label` retain provenance/taint ceilings,
+  immutable supersession and explicitly labelled speech. `readiness`, `transition_skill`, `may_run`,
+  `select_version` and `repin_task` enforce fixture evidence, attended/learning restrictions and handoffs.
+- `assemble_context(&ContextInputs, ContextBudgets, &dyn TokenEstimator)` returns a `ContextPacket` with
+  bounded sections, stable prefix fingerprints, changing suffix and fixed/assembled token counts. The
+  `APPROX_TOKEN_ESTIMATOR` counts UTF-16 units / 3 rounded up. Truncation preserves valid Unicode scalars
+  under D-37. As in the archive, total-budget shrinkage targets dialogue, memory and task sections only;
+  callers should not configure a total below their stable-section budgets.
+- `derive_status` (or `derive_status_with_title`) lists activities and derives the headline while retaining
+  parked learning sessions. `normalize_provider_usage`, `sum_usage`, `filter_usage`, `check_task_budget`
+  and `block_for_inference_failure` distinguish unavailable/estimated metrics and explicit blockers.
+- `RoutingConfig::default`, `validate_routing_config` and `choose_route` implement Luna/base, Terra/code and
+  Sol/analysis routing, effort fallback and escalation limits with no provider switch or Astra selection.
+- `new_cache_plan`, `cache_key_for`, `plan_turn`, `record_turn` and `rotation_due` keep each family separate,
+  use opaque keys, record explicit boundaries and bound continuations. `CachePlanState::continuation(family)`
+  looks up the family's retained state.
+
+All error-returning operations use native `Result<_, ErrorEnvelope>`. The core owns no clocks, IDs or I/O.
+Repository/engine/connector port traits and tool-surface APIs are also re-exported from `lib.rs`.
+
+Validation: `cargo test -p openchums-core --offline`, `cargo clippy -p openchums-core --all-targets --offline --
+-D warnings`, and `cargo xtask deps`. The S-015–S-022/S-024/S-025 modules carry 195 tests preserving all 175
+expanded archived cases: 7 lease, 104 canonical/action (81 independently named state pairs), 9 policy (including
+2,400 combinations), 21 grant, 8 memory, 10 skill, 10 context, 8 status/budget, 12 routing and 6 cache-plan.
+The existing task integration suite carries 103 tests and cron/trigger carry 38. Node is used only to compute
+pinned reference values, never as repository tooling. The final workspace check is owned by integration.
+
+Subsystem ports (S-023): `ports.rs` exposes synchronous, object-safe repository traits and `Transactor` through
+`PortResult<T> = Result<T, ErrorEnvelope>`. A transactor callback joins an existing outer transaction. Engine,
+connector and notifier ports use standard-library `BoxFuture` without introducing an async runtime into core.
+`EngineEventStream` transports raw JSON so the runtime validates events emitted by every adapter; engine
+sessions support buffered approval answers, interruption and close. All ports are `Send + Sync` (streams are
+`Send`). Native helper structs cover repository filters, task insertion, stream events and artifact metadata
+without changing stored entities. `UsageRepositoryFilter` is distinct from the domain budget's `UsageFilter`.
+
+Tool capabilities (S-050): `permitted_tools`, `pin_surface`, `visible_tools`, `diff_surface` and `next_surface`
+keep schemas sorted and additions pinned while applying revocations immediately. `listed_schema` matches
+the context fingerprint projection. `action_content_of` binds the configured account, declared destination
+arguments and full payload. Descriptor equality uses canonical JSON (including integral number spellings).
+Thirteen tool-surface tests include the nine archived cases plus destination and canonical-equality checks.

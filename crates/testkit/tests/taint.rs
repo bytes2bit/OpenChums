@@ -48,7 +48,7 @@ async fn sc_07_injected_tool_output_taints_session_and_grant_falls_to_ask() {
             .grants
             .list_active(&f.chum.id, f.sc.clock.now())
             .unwrap();
-    *f.conn.reply.lock().unwrap() = Some(INJECTION.into());
+    f.conn.set_reply(Some(INJECTION.into()));
     let r = f
         .pipeline
         .handle(f.call(mail_read(), json!({"id":"m1"})))
@@ -61,7 +61,7 @@ async fn sc_07_injected_tool_output_taints_session_and_grant_falls_to_ask() {
     assert_eq!(audits.len(), 1);
     assert_eq!(audits[0].refs["sessionId"].as_str(), ses().as_str());
     assert_eq!(audits[0].refs["tool"].as_str(), "mail.read");
-    *f.conn.reply.lock().unwrap() = None;
+    f.conn.set_reply(None);
 
     // The granted send and the injected one both wait for the user, flagged tainted.
     for to in ["boss@example.test", "x@evil.test"] {
@@ -181,10 +181,13 @@ async fn only_untrusted_content_that_reaches_the_session_taints_it() {
 
 #[tokio::test]
 async fn connector_error_text_is_untrusted_content() {
-    for mode in ["error", "throw"] {
+    for (mode, outcome) in [
+        ("error", FakeOutcome::Refuse),
+        ("throw", FakeOutcome::LostAfterEffect),
+    ] {
         let f = Fixture::new();
-        *f.conn.mode.lock().unwrap() = mode.into();
-        *f.conn.reply.lock().unwrap() = Some(INJECTION.into());
+        f.conn.set_outcome(outcome);
+        f.conn.set_reply(Some(INJECTION.into()));
         let r = f
             .pipeline
             .handle(f.call(read(), json!({"path":"in/q.csv"})))
@@ -272,7 +275,7 @@ async fn result_delivered_after_approval_taints_only_a_waiting_session() {
 async fn untrusted_output_is_withheld_when_taint_cannot_be_recorded() {
     let f = Fixture::new();
     f.grant(json!({}));
-    *f.conn.reply.lock().unwrap() = Some(INJECTION.into());
+    f.conn.set_reply(Some(INJECTION.into()));
     // The store does not know this session, so its taint cannot be recorded.
     let r = f
         .pipeline

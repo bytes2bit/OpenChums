@@ -11,7 +11,7 @@ and calling session.
 
 Dependencies: protocol/core/util ports only; `rmcp` 3.5.1 (official SDK), `axum`, `tower`, `tokio`,
 `serde`/`serde_json`/`schemars`; `rand`, `base64`, `sha2`, `subtle` for random capabilities, encoding,
-SHA-256 digests and constant-time checks. `reqwest` is a test dependency. No subsystem dependency.
+SHA-256 digests and constant-time checks. `reqwest` and `openchums-testkit` are test dependencies. No subsystem dependency.
 
 Invariants: INV-01 every external effect is dispatched here; INV-02 writes alert before or at execution;
 INV-03 approvals bind to verified content-addressed payload documents; INV-04 runtime tools cannot grant
@@ -33,6 +33,9 @@ tokens share the same 401 challenge; other paths return 404, other methods 405, 
 403. Only token digests remain in the session table. Additions require a pinned capability version;
 revocations take effect on the next list or call.
 
-Validation: `cargo test -p openchums-gateway`; cross-crate pipeline, runtime-tool and fake-engine/MCP
-checks live in `crates/testkit/tests`; `cargo xtask check` runs the complete offline gate. No model,
+Validation: `cargo test -p openchums-gateway`; `tests/fake_connector.rs` drives the action pipeline
+against testkit's `FakeConnector` (one call per action with its idempotency key, refusal, calls lost before
+or after their effect stay `in_doubt`, a held call stays `executing`, scripted outcomes). Testkit is a
+dev-dependency only. Cross-crate pipeline, runtime-tool and fake-engine/MCP checks live in
+`crates/testkit/tests`; `cargo xtask check` runs the complete offline gate. No model,
 external connector, account credentials or network outside loopback is needed.

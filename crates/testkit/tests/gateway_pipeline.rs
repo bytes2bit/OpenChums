@@ -374,7 +374,7 @@ async fn observed_effect_can_raise_class() {
 async fn inv_08_incomplete_call_is_in_doubt_alerted_never_retried() {
     let f = Fixture::new();
     f.grant(json!({}));
-    *f.conn.mode.lock().unwrap() = "throw".into();
+    f.conn.set_outcome(FakeOutcome::LostAfterEffect);
     assert_eq!(
         status(
             &f.pipeline
@@ -403,7 +403,7 @@ async fn inv_08_incomplete_call_is_in_doubt_alerted_never_retried() {
 async fn connector_reported_error_fails_action() {
     let f = Fixture::new();
     f.grant(json!({}));
-    *f.conn.mode.lock().unwrap() = "error".into();
+    f.conn.set_outcome(FakeOutcome::Refuse);
     assert!(
         f.pipeline
             .handle(f.call(write(), json!({"path":"reports/daily.xlsx"})))

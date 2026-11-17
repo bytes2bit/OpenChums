@@ -1015,6 +1015,7 @@ dependencies = [
  "base64 0.22.1",
  "openchums-core",
  "openchums-protocol",
+ "openchums-testkit",
  "openchums-util",
  "rand 0.9.5",
  "reqwest",

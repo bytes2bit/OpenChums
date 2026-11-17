@@ -14,6 +14,13 @@ provides repositories, fake clock, sequential IDs and a scripted `FakeEngine`. `
 `add_chum_with` create validated Chums and private directories. Dropping/closing a scenario releases all owned
 resources. No network or credentials are needed; scenario boot is checked to take under one second.
 
+`FakeConnector` (S-058) is a `ConnectorClient` for the external boundary. It records every call on arrival
+and answers by `FakeOutcome`: `Succeed`, `Refuse` (error result, no effect), `Lost` (`unavailable` before
+the effect) or `LostAfterEffect` (`unavailable` after it, an unknown outcome for INV-08). `set_outcome` sets
+the default, `script` queues outcomes for the next calls, `set_reply` replaces the text, `set_delay` slows
+answers and `pause`/`resume` hold calls in flight. `reconcile` answers from the recorded `effects()`
+(`FakeReconcile::Truthful`) or always `unknown`. The shared pipeline fixture in `tests/common` uses it.
+
 Binary `plain-mcp-server` is an ordinary MCP server written only against the official SDK (`rmcp`), with no
 OpenChums code, for the §11.4 compatibility tests. It serves stdio by default and Streamable HTTP with
 `--http`, which prints its URL and checks `PLAIN_HTTP_TOKEN` as a bearer token. `--legacy` answers

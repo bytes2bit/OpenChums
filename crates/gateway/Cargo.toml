@@ -21,5 +21,6 @@ axum.workspace = true
 tower.workspace = true
 [dev-dependencies]
 reqwest.workspace = true
+openchums-testkit = { path = "../testkit" }
 [lints]
 workspace = true

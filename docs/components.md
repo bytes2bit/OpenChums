@@ -15,7 +15,7 @@ in [AGENTS.md](../AGENTS.md); keep both in sync.
 | connector-host | `crates/connector-host` | Manifest validation, packages and install lifecycle (ADR-0017); standard MCP client, launch environment and supervision, runtime-side configuration (ADR-0018); event emit endpoint and polling (ADR-0019); trust tiers, hash pinning and update decisions (ADR-0020) | No | §11, INV-04, INV-05, INV-08, INV-13 |
 | services: event router, scheduler, coordinator, session manager | `crates/services` | Connector events → tasks (ADR-0019); later schedules → tasks (S-061), session lifecycle (S-062), task execution loop with leases and budgets (S-063) | No (INV-15) | §6, §7, INV-08 |
 | runtime (daemon) | `crates/daemon` (S-060) | `openchumsd` (thin binary over a library): config, logging, supervisor, composition root, restart recovery | No | §4.2, §15 |
-| testkit | `crates/testkit` | Fake clock and IDs, temp homes, scenario harness; test-only recording connector, `plain-mcp-server` (official SDK only) and `event-mcp-server` (event source); cross-crate and scenario tests | No | §16 |
+| testkit | `crates/testkit` | Fake clock and IDs, temp homes, scenario harness; `FakeConnector` (records calls; refusal, lost calls, slowness), `plain-mcp-server` (official SDK only) and `event-mcp-server` (event source); cross-crate and scenario tests | No | §16 |
 | repository tooling | `xtask/` | `check`, `deps`, `gen`, `check-commits` | No | PLAN §1 |
 | connectors | `connectors/<name>` (S-059) | Builtin connectors, each an ordinary standard MCP server crate | No | §11, D-05 |
 | engine-codex (harness) | `harness/` (S-081) | Separate Cargo workspace: reduced Codex Rust fork and the headless OpenChums bridge | Yes (OpenAI) | D-04, E1–E6 |

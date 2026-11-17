@@ -8,40 +8,6 @@ pub use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
-#[derive(Default)]
-pub struct RecordingConnector {
-    pub calls: Mutex<Vec<ConnectorToolCall>>,
-    pub mode: Mutex<String>,
-    /// Text returned instead of `did <tool>`, e.g. third-party content with an injected instruction.
-    pub reply: Mutex<Option<String>>,
-}
-impl ConnectorClient for RecordingConnector {
-    fn call_tool(&self, call: ConnectorToolCall) -> BoxFuture<'_, PortResult<ToolCallResult>> {
-        Box::pin(async move {
-            let tool = call.tool.clone();
-            self.calls.lock().unwrap().push(call);
-            let mode = self.mode.lock().unwrap().clone();
-            let reply = self.reply.lock().unwrap().clone();
-            if mode == "throw" {
-                let msg = reply.unwrap_or_else(|| "connection reset".into());
-                return Err(ErrorEnvelope::new(ErrorCode::Unavailable, msg).unwrap());
-            }
-            let text = match (mode.as_str(), reply) {
-                (_, Some(r)) => r,
-                ("error", None) => "provider refused".into(),
-                _ => format!("did {tool}"),
-            };
-            Ok(ToolCallResult {
-                content: vec![json!({"type":"text","text":text})],
-                is_error: mode == "error",
-                structured_content: None,
-            })
-        })
-    }
-    fn reconcile(&self, _: ConnectorToolCall) -> BoxFuture<'_, PortResult<ReconcileOutcome>> {
-        Box::pin(async { Ok(ReconcileOutcome::Unknown) })
-    }
-}
 pub struct ControlState {
     pub runtime_paused: bool,
     pub skill: Option<SkillStatus>,
@@ -76,7 +42,7 @@ pub struct Fixture {
     pub sc: Scenario,
     pub chum: Chum,
     pub task: Task,
-    pub conn: Arc<RecordingConnector>,
+    pub conn: Arc<FakeConnector>,
     pub control: Arc<Control>,
     pub up: Arc<AtomicBool>,
     pub deps: ActionPipelineDeps,
@@ -144,7 +110,7 @@ impl Fixture {
         for id in [ses(), SessionId::new("ses_000002").unwrap()] {
             sc.repos.sessions.insert(&parse(json!({"id":id,"chumId":chum.id,"kind":"task","taskId":task.id,"state":"active","tainted":false,"continuations":[],"turns":0,"createdAt":sc.clock.now()}))).unwrap();
         }
-        let conn = Arc::new(RecordingConnector::default());
+        let conn = Arc::new(FakeConnector::new());
         let control = Arc::new(Control {
             chums: sc.repos.chums.clone(),
             state: Mutex::new(ControlState {
@@ -238,7 +204,7 @@ impl Fixture {
         self.sc.repos.alerts.list_by_chum(&self.chum.id, None).unwrap()
     }
     pub fn calls(&self) -> Vec<ConnectorToolCall> {
-        self.conn.calls.lock().unwrap().clone()
+        self.conn.calls()
     }
     pub fn grant(&self, over: Value) -> Grant {
         let mut g = json!({"id":self.sc.ids.next::<GrantId>().unwrap(),"chumId":self.chum.id,"tool":"files.write","constraints":{"destinations":["reports/daily.xlsx"]},"effectCeiling":"external.reversible","expiresAt":self.sc.clock.now().get()+86_400_000,"dailyLimit":5,"allowTainted":false,"createdByClientId":client_id(),"createdAt":self.sc.clock.now()});

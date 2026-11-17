@@ -65,7 +65,7 @@ step's tests with the same INV/SC IDs, and fills its row here. Rows read `pendin
 | S-004 | folded into crate commits | crate READMEs | — | Protocol/core introduced at S-005; each later crate follows the component outline. |
 | S-005 | 1f311da | `crates/protocol`, `crates/core` | — | Dependency-isolated skeletons, crate READMEs; workspace glob activated. |
 | S-006 | 5d2f986 | `xtask` deps | 7 → 10 | Cargo metadata checks normal/dev/build and target dependencies; source scanner strips comments/literals and rejects I/O, ambient time, randomness. Pure crates remain pure in dev dependencies. |
-| S-007 | (this) | CI, `xtask` check-commits, hook | 2 → 2 | Archived commit checker ported; hook and CI use Rust, with explicit locked crate fetch before offline checks. |
+| S-007 | 7121b15 | CI, `xtask` check-commits, hook | 2 → 3 | Archived commit checker ported; hook and CI use Rust, with explicit locked crate fetch before offline checks. |
 | S-010 | pending | `crates/protocol` | 9 → | |
 | S-011 | pending | `crates/protocol` | 5 → | |
 | S-012 | pending | `xtask` gen, `docs/generated` | 2 → | |
@@ -98,6 +98,8 @@ step's tests with the same INV/SC IDs, and fills its row here. Rows read `pendin
 | S-050 | pending | `crates/gateway`, `crates/core` | 11 + 9 → | tool surfaces in core |
 | S-051 | pending | `crates/gateway` | 25 → | |
 | S-052 | pending | `crates/gateway` | 12 → | |
+
+Commit-check correction (S-007): the archived checker counted distinct IDs, allowing the same step twice. A separate fix counts occurrences and preserves ASCII digit matching.
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

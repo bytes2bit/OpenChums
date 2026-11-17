@@ -6,20 +6,14 @@ pub fn check_message(message: &str) -> Result<String, String> {
         return Ok("(merge)".into());
     }
     let re = regex::Regex::new(
-        r"^(feat|fix|test|docs|chore|refactor)\(([a-z0-9][a-z0-9,/-]*)\): (\S.*) \[(S-\d{3}[a-z]?)\]$",
+        r"^(feat|fix|test|docs|chore|refactor)\(([a-z0-9][a-z0-9,/-]*)\): (\S.*) \[(S-[0-9]{3}[a-z]?)\]$",
     )
     .unwrap();
     let captures = re
         .captures(subject)
         .ok_or("subject must match <type>(<scope>): <summary> [S-nnn]")?;
-    let ids = regex::Regex::new(r"\bS-\d{3}[a-z]?\b").unwrap();
-    if ids
-        .find_iter(subject)
-        .map(|m| m.as_str())
-        .collect::<std::collections::BTreeSet<_>>()
-        .len()
-        != 1
-    {
+    let ids = regex::Regex::new(r"\bS-[0-9]{3}[a-z]?\b").unwrap();
+    if ids.find_iter(subject).count() != 1 {
         return Err("subject must cite exactly one step ID".into());
     }
     Ok(captures[4].into())
@@ -65,6 +59,11 @@ pub fn check_args(root: &std::path::Path, args: &[String]) -> Result<(), String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rejects_repeated_same_step_id() {
+        assert!(check_message("feat(core): repeat S-013 [S-013]").is_err());
+        assert!(check_message("feat(core): unicode digits [S-٠١٣]").is_err());
+    }
     #[test]
     fn accepts_step_sub_id_and_multi_scope() {
         assert_eq!(

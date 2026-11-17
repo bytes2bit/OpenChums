@@ -5,5 +5,6 @@ export * from "./grant.ts";
 export * from "./lease.ts";
 export * from "./memory.ts";
 export * from "./policy.ts";
+export * from "./skill.ts";
 export * from "./task.ts";
 export * from "./trigger.ts";

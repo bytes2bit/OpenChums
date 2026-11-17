@@ -21,6 +21,8 @@ implement. Deterministic and I/O-free: time and identifiers arrive through `Cloc
 - `grant.ts` — `matchGrant` (named refusal reasons), `findMatchingGrant` (deterministic order), `localDayStart`
   for daily limits in the Chum's zone.
 - `memory.ts` — `applyLabelCeiling`, `planMemoryWrite` (supersession by subject key), `phraseWithLabel` (INV-11).
+- `skill.ts` — `SKILL_TRANSITIONS`, `readiness` (D-14), `transitionSkill`, `mayRun` (§9.2), `selectVersion`,
+  `repinTask` (INV-10).
 
 **Dependencies.** `@openchums/protocol` only. No Node I/O built-ins; `node:crypto` for hashing only (rule 2 in
 `AGENTS.md`).

@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-020
+Next step: S-021
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -25,7 +25,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-016 | 296be2f | 2026-11-17 | Action lifecycle + canonical-JSON payload hash; INV-03 tests for tool/account/destination/payload changes; in_doubt never re-executes. |
 | S-017 | 9735125 | 2026-11-17 | Effect classification + §10.2 policy order; one test per row; INV-02 exhaustive enumeration (1,600 combinations). Policy takes the matched grant as input; matching is S-018. |
 | S-018 | f65fa5f | 2026-11-17 | Grant matching with 12 refusal reasons; egress grants also require exact destinations (decision); multi-recipient destinations must all be granted. |
-| S-019 | (this) | 2026-11-17 | Memory ceilings (taint → external_claim; user_stated/observed need matching provenance) and supersession planning; labelled phrasing. |
+| S-019 | 0a17c4a | 2026-11-17 | Memory ceilings (taint → external_claim; user_stated/observed need matching provenance) and supersession planning; labelled phrasing. |
+| S-020 | (this) | 2026-11-17 | Skill lifecycle, D-14 gate (3 passing fixtures from distinct runs + confirmation + no failed run), §9.2 run rules, INV-10 repinning only with handoff. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

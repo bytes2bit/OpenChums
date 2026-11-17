@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-012
+Next step: S-013
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -17,7 +17,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-007 | 3d8ca74 | 2026-11-17 | GitHub Actions CI (not run: nothing is pushed) + `pnpm check:commits` + local `commit-msg` hook. |
 | S-008 | 28ce443 | 2026-11-17 | ADR template + ADR-0001…0009 for D-04–D-07, D-09–D-10, D-33–D-36. |
 | S-010 | 8d16c45 | 2026-11-17 | Protocol primitives: branded IDs, `EpochMs`, `TimeZone`, error envelope with `BlockedReason`, `Result`, `Clock`/`IdGen`. |
-| S-011 | (this) | 2026-11-17 | 18 entity schemas (§5) with valid/invalid fixtures; INV-05 field-name test. |
+| S-011 | 8623892 | 2026-11-17 | 18 entity schemas (§5) with valid/invalid fixtures; INV-05 field-name test. |
+| S-012 | (this) | 2026-11-17 | `pnpm gen` writes entity JSON Schema + Markdown to `docs/generated/`; `gen:check` in `pnpm check` fails on stale output. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

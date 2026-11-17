@@ -37,7 +37,7 @@ Settled owner decisions (do not reopen; see SPEC §18):
 | Progress log (next step, blockers) | [docs/progress.md](docs/progress.md) |
 | ADRs | [docs/adr/](docs/adr/README.md) (template `0000-template.md`, index in `README.md`) |
 | Component index and README outline | [docs/components.md](docs/components.md) |
-| Generated schema docs | `docs/generated/` (from S-012) |
+| Generated schema docs | `docs/generated/` (`pnpm gen`; never edit by hand) |
 | Upstream provenance / patch inventory | `docs/upstream/` (from S-080); imported licence/notices beside the code in `harness/` (S-081) |
 | Licence | Upstream Apache-2.0 for imported Codex code; OpenChums-authored code unlicensed pending D-28 |
 
@@ -102,8 +102,10 @@ pnpm lives at `~/.local/bin/pnpm` — put `~/.local/bin` on `PATH`). Rust/Cargo 
 | Command | Does |
 | --- | --- |
 | `pnpm install` | Install workspace dependencies (releases younger than 7 days are refused; see `pnpm-workspace.yaml`). |
-| `pnpm check` | The gate for every commit: `deps` → `typecheck` → `lint` → `test`. Offline. |
+| `pnpm check` | The gate for every commit: `deps` → `gen:check` → `typecheck` → `lint` → `test`. Offline. |
 | `pnpm deps` | `node scripts/check-deps.ts`: enforces the dependency rules above (rules live in `scripts/lib/deps.ts`, tests in `scripts/test/`). |
+| `pnpm gen` | Regenerate `docs/generated/` (entity JSON Schema + Markdown) from `packages/protocol`. Commit the output. |
+| `pnpm gen:check` | Fails if generated files are stale (part of `pnpm check`). |
 | `pnpm typecheck` | `tsc -p tsconfig.json` (TypeScript 7, no emit) over every package, connector and script. |
 | `pnpm lint` | `biome check .` — lint + formatting check for TS/JSON (Markdown is not formatted by tooling). |
 | `pnpm format` | `biome check --write .` — apply formatting and safe fixes. |

@@ -9,18 +9,22 @@
     "pnpm": ">=12.19.0"
   },
   "scripts": {
-    "check": "pnpm run deps && pnpm run typecheck && pnpm run lint && pnpm run test",
+    "check": "pnpm run deps && pnpm run gen:check && pnpm run typecheck && pnpm run lint && pnpm run test",
     "deps": "node scripts/check-deps.ts",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",
-    "check:commits": "node scripts/check-commits.ts"
+    "check:commits": "node scripts/check-commits.ts",
+    "gen": "node scripts/gen.ts",
+    "gen:check": "node scripts/gen.ts --check"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.6",
+    "@openchums/protocol": "workspace:*",
     "@types/node": "^26.6.6",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.0",
+    "zod": "^4.6.7"
   }
 }

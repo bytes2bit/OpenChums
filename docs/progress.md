@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-036
+Next step: S-037
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -37,7 +37,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-032 | fc82a2e | 2026-11-17 | Migration 0002 (events, tasks, leases); uniqueness enforced by SQLite; leases verified across two connections. |
 | S-033 | bc49b9c | 2026-11-17 | Migration 0003: sessions, foreground pointer, messages and client event stream with gap-free per-Chum sequences (two-connection interleaving test). |
 | S-034 | 89341db | 2026-11-17 | Migration 0004: memories + FTS5; one active record enforced by a partial unique index; port gained `markUsed`/`history`. |
-| S-035 | (this) | 2026-11-17 | Migration 0005: skill versions (immutable read-only dirs; status/statusHistory live in the DB, not in the content hash) and content-addressed artifacts; tamper tests. |
+| S-035 | 9e3b4ca | 2026-11-17 | Migration 0005: skill versions (immutable read-only dirs; status/statusHistory live in the DB, not in the content hash) and content-addressed artifacts; tamper tests. |
+| S-036 | (this) | 2026-11-17 | Migration 0006: actions, grants, alerts, connector installs, audit log (triggers forbid UPDATE/DELETE). |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

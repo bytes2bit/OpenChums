@@ -24,6 +24,9 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
 - `store/repos-content.ts` — `skillStore` (write-once read-only version directories, `skillContentHash` over files +
   immutable meta, status mutable in the DB only, verified reads) and `artifactStore` (content-addressed, verified).
 - `store/files.ts` — `safeRelativePath`, atomic writes, verified reads.
+- `store/repos-control.ts` — `actionRepository` (immutable tool/payload hash/idempotency key, unique key,
+  grant execution counts), `grantRepository`, `alertRepository`, `connectorRepository`, `auditLog` (append-only:
+  no update/delete in the API and SQLite triggers refuse both).
 
 **Dependencies.** `@openchums/protocol`, `@openchums/core`, `zod` (schema types in generic helpers), Node built-ins
 (`node:sqlite`, `node:fs`, …).

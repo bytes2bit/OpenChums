@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-024
+Next step: S-025
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -29,7 +29,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-020 | 9f1cb60 | 2026-11-17 | Skill lifecycle, D-14 gate (3 passing fixtures from distinct runs + confirmation + no failed run), §9.2 run rules, INV-10 repinning only with handoff. |
 | S-021 | e352144 | 2026-11-17 | Context assembler: stable-first prefix, budgets enforced per section and in total, fingerprint hashes; default estimator is chars/3 until a tokenizer is wired (M3). |
 | S-022 | 7d3b615 | 2026-11-17 | Status derivation (parked learning listed, not headline) and usage/budget accounting with a non-overlapping normalisation convention documented on `UsageRecord`. |
-| S-023 | (this) | 2026-11-17 | Port interfaces in `core/src/ports.ts`; engine boundary schemas in `protocol/src/engine.ts` (schema-first; `EngineSession.answerApproval` added for E3). |
+| S-023 | c8a8e79 | 2026-11-17 | Port interfaces in `core/src/ports.ts`; engine boundary schemas in `protocol/src/engine.ts` (schema-first; `EngineSession.answerApproval` added for E3). |
+| S-024 | (this) | 2026-11-17 | Rules-based routing. Specialist model ids `gpt-6.1-terra`/`gpt-6.1-sol` are placeholders until S-084/S-085 resolve transport ids; an unavailable configured model blocks (no substitution). |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

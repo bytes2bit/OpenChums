@@ -4,7 +4,8 @@ Purpose: install and run connectors (SPEC §11). It validates connector packages
 manifests, copies packages into the runtime home, applies the install lifecycle (§11.6,
 [ADR-0017](../../docs/adr/0017-connector-manifest-and-lifecycle.md)), and runs each connector as a standard
 MCP server under supervision (§11.4, [ADR-0018](../../docs/adr/0018-standard-mcp-client-and-supervision.md)).
-Event ingestion (S-056) and trust checks (S-057) arrive later.
+Event sources emit to a loopback endpoint or are polled, and their events feed the trigger pipeline (§11.2,
+[ADR-0019](../../docs/adr/0019-connector-event-ingestion.md)). Trust checks (S-057) arrive later.
 
 Public API:
 
@@ -40,6 +41,17 @@ Public API:
   reports the negotiated revision, failures, unsupported tool names and standard error. `tools()` lists the
   enabled, served tools as gateway descriptors. `client(namespace)` returns a `ConnectorClient` only while
   connected, which the gateway's executor uses.
+- `EventIntake::start(EventIntakeDeps { sink, ids, clock })` binds the loopback emit endpoint
+  (`POST /events`). `register(manifest)` issues an `EmitCredential` (URL and a fresh bearer token,
+  registered for redaction) and `revoke` withdraws it. `ingest(manifest, events)` normalizes every event
+  first (any invalid event rejects the batch) and then hands each to the `EventSink`, returning an
+  `IntakeSummary { accepted, duplicates }`. The endpoint answers `200 {accepted, duplicates}`, `400` with the
+  reason, `401`, `403` (Host), `404`, `405` and `413` (over 1 MiB). With `ConnectorRuntimeDeps.events` set,
+  each connection of a stdio event source gets its own credential, passed as `OPENCHUMS_EVENTS_URL` and
+  `OPENCHUMS_EVENTS_TOKEN` and revoked when the connection stops, fails or is replaced. A connector naming a
+  `pollTool` is polled on connect and then every `poll_interval_ms` (default `DEFAULT_POLL_INTERVAL_MS`,
+  5 min, never under `MIN_POLL_INTERVAL_MS`, 1 min, on the injected `Timers`); the cursor of one result is
+  passed to the next poll. `ConnectorStatus.polls` and `last_poll_error` report polling.
 
 Behaviour:
 
@@ -64,15 +76,18 @@ external actions become `in_doubt`. `reconcile` answers `unknown`, so the user d
 Dependencies: protocol/core/util only. `serde`/`serde_json` for manifests, and `serde_path_to_error`
 (already locked through `axum`) to locate the first shape error. `sha2`/`hex` hash package files; `url`
 checks Streamable HTTP endpoints. `tokio`, `rmcp` 3.5.1 (official SDK, client) and `reqwest` (its HTTP
-client) run connections. `tempfile` is a test dependency.
+client) run connections. `axum` serves the emit endpoint; `base64`, `rand` and `subtle` make and compare its
+tokens, as in the gateway. `tempfile` is a test dependency.
 
 Invariants: INV-04 installing creates no grant and enables no tool, removal revokes grants, and only the
 user classifies undeclared tools; INV-05 manifests carry no credentials, secret configuration stays out of
 records and errors, the stored values are registered for redaction, and a connector process sees only its
-own configuration; INV-08 a call whose outcome is unknown is never retried; INV-13 connectors are data to
+own configuration, and emit tokens live only in memory for one connection; INV-08 a call whose outcome is
+unknown is never retried, and a redelivered event yields one task; INV-13 connectors are data to
 this crate, never code it links.
 
 Validation: `cargo test -p openchums-connector-host` covers the validator, package scanning and launch
 plans. `crates/testkit/tests/connector_host.rs` runs the lifecycle against the real store, an encrypted secret
 vault and the filesystem; `crates/testkit/tests/connector_mcp.rs` runs testkit's `plain-mcp-server` through
-the runtime and the gateway. `cargo xtask check` runs the full offline gate.
+the runtime and the gateway; `crates/testkit/tests/connector_events.rs` runs `event-mcp-server` through the
+emit endpoint, polling and the event router. `cargo xtask check` runs the full offline gate.

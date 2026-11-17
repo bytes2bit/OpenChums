@@ -4,8 +4,9 @@
 //! and retries with backoff; a successful start recovers it. Only connected connectors have a client,
 //! so calls to any other connector are reported as `connector_unavailable` by the gateway.
 use crate::errors::envelope;
+use crate::events::EventIntake;
 use crate::host::ConnectorHost;
-use crate::launch::{LaunchInputs, LaunchPlan, launch_plan};
+use crate::launch::{EmitCredential, LaunchInputs, LaunchPlan, launch_plan};
 use crate::mcp::{CallFailure, Connection, connect};
 use ConnectorState::*;
 use openchums_core::*;
@@ -32,7 +33,16 @@ pub struct ConnectorRuntimeDeps {
     /// Restart backoff: the first delay, doubled after each failure up to the maximum (milliseconds).
     pub backoff_initial_ms: i64,
     pub backoff_max_ms: i64,
+    /// The event endpoint. Without it, connectors neither emit nor are polled.
+    pub events: Option<Arc<EventIntake>>,
+    /// How often a connected event source's poll tool is called; at least [`MIN_POLL_INTERVAL_MS`].
+    pub poll_interval_ms: i64,
 }
+
+/// The shortest poll interval (ADR-0019, §15.2).
+pub const MIN_POLL_INTERVAL_MS: i64 = 60_000;
+/// The default poll interval (ADR-0019).
+pub const DEFAULT_POLL_INTERVAL_MS: i64 = 300_000;
 
 impl ConnectorRuntimeDeps {
     /// ADR-0018 defaults: 30 s to connect, 60 s per call, backoff from 1 s to 5 min.
@@ -46,6 +56,8 @@ impl ConnectorRuntimeDeps {
             call_timeout: Duration::from_secs(60),
             backoff_initial_ms: 1_000,
             backoff_max_ms: 300_000,
+            events: None,
+            poll_interval_ms: DEFAULT_POLL_INTERVAL_MS,
         }
     }
 }
@@ -64,12 +76,18 @@ pub struct ConnectorStatus {
     pub unsupported_tools: Vec<String>,
     /// The last lines a stdio server wrote to standard error, redacted.
     pub stderr: Vec<String>,
+    /// Successful polls of the current connection.
+    pub polls: u64,
+    /// Why the last poll failed, redacted; cleared by a successful poll.
+    pub last_poll_error: Option<String>,
 }
 
 struct Live {
     conn: Arc<Connection>,
     install: ConnectorInstall,
     manifest: Arc<ConnectorManifest>,
+    /// The emit credential of this connection, revoked when it stops.
+    emit: Option<EmitCredential>,
 }
 
 #[derive(Default)]
@@ -77,7 +95,29 @@ struct Slot {
     generation: u64,
     live: Option<Live>,
     retry: Option<TimerHandle>,
+    poll: Option<TimerHandle>,
+    /// The cursor the last poll returned, passed to the next one (in memory only, ADR-0019).
+    cursor: Option<String>,
     status: ConnectorStatus,
+}
+
+impl Slot {
+    /// Stop the current connection: cancel timers, close it and revoke its emit credential.
+    fn retire(&mut self, events: Option<&Arc<EventIntake>>) -> Option<Live> {
+        if let Some(r) = self.retry.take() {
+            r.cancel();
+        }
+        if let Some(p) = self.poll.take() {
+            p.cancel();
+        }
+        self.cursor = None;
+        let live = self.live.take()?;
+        live.conn.shutdown();
+        if let (Some(events), Some(emit)) = (events, &live.emit) {
+            events.revoke(emit);
+        }
+        Some(live)
+    }
 }
 
 pub struct ConnectorRuntime {
@@ -178,12 +218,7 @@ impl ConnectorRuntime {
         let mut slots = self.slots();
         let slot = slots.entry(connector.to_owned()).or_default();
         slot.generation += 1;
-        if let Some(r) = slot.retry.take() {
-            r.cancel();
-        }
-        if let Some(live) = slot.live.take() {
-            live.conn.shutdown();
-        }
+        slot.retire(self.d.events.as_ref());
         slot.status = ConnectorStatus::default();
     }
 
@@ -195,25 +230,24 @@ impl ConnectorRuntime {
             let mut slots = self.slots();
             let slot = slots.entry(name.clone()).or_default();
             slot.generation += 1;
-            if let Some(r) = slot.retry.take() {
-                r.cancel();
-            }
-            if let Some(live) = slot.live.take() {
-                live.conn.shutdown();
-            }
+            slot.retire(self.d.events.as_ref());
             slot.generation
         };
         if !matches!(install.state, Enabled | Degraded) {
             return Ok(install);
         }
         match self.connect(id).await {
-            Ok((conn, source_install, manifest)) => {
+            Ok((conn, source_install, manifest, emit)) => {
                 let conn = Arc::new(conn);
+                let polled = manifest.poll_tool.is_some() && self.d.events.is_some();
                 {
                     let mut slots = self.slots();
                     let slot = slots.entry(name.clone()).or_default();
                     if slot.generation != generation {
                         conn.shutdown();
+                        if let (Some(events), Some(emit)) = (&self.d.events, &emit) {
+                            events.revoke(emit);
+                        }
                         return self.d.host.get(id);
                     }
                     slot.status = ConnectorStatus {
@@ -229,11 +263,23 @@ impl ConnectorRuntime {
                             .map(|t| t.name.to_string())
                             .collect(),
                         stderr: vec![],
+                        polls: 0,
+                        last_poll_error: None,
                     };
                     slot.live = Some(Live {
                         conn: conn.clone(),
                         install: source_install,
                         manifest: Arc::new(manifest),
+                        emit,
+                    });
+                }
+                if polled {
+                    let me = self.me.clone();
+                    let name = name.clone();
+                    self.handle.spawn(async move {
+                        if let Some(rt) = me.upgrade() {
+                            rt.poll(&name, generation).await;
+                        }
                     });
                 }
                 if let Some(exited) = conn.exited() {
@@ -265,7 +311,12 @@ impl ConnectorRuntime {
     async fn connect(
         &self,
         id: &ConnectorInstallId,
-    ) -> PortResult<(Connection, ConnectorInstall, ConnectorManifest)> {
+    ) -> PortResult<(
+        Connection,
+        ConnectorInstall,
+        ConnectorManifest,
+        Option<EmitCredential>,
+    )> {
         let id = id.clone();
         let source = self.blocking(move |h| h.launch_inputs(&id)).await?;
         for dir in [source.state_dir.clone(), source.state_dir.join("tmp")] {
@@ -273,7 +324,24 @@ impl ConnectorRuntime {
                 .and_then(|_| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)))
                 .map_err(|_| internal("The connector's state directory could not be prepared."))?;
         }
-        let plan: LaunchPlan = launch_plan(LaunchInputs {
+        // A stdio event source posts events with a credential that lives as long as this connection.
+        let emits = source.manifest.has_role(ConnectorRole::EventSource)
+            && !source.manifest.events.is_empty()
+            && source
+                .manifest
+                .launch
+                .as_ref()
+                .is_some_and(|l| l.transport == McpTransport::Stdio);
+        let emit = match &self.d.events {
+            Some(events) if emits => Some(events.register(Arc::new(source.manifest.clone()))),
+            _ => None,
+        };
+        let revoke = |emit: &Option<EmitCredential>| {
+            if let (Some(events), Some(emit)) = (&self.d.events, emit) {
+                events.revoke(emit);
+            }
+        };
+        let plan = launch_plan(LaunchInputs {
             manifest: &source.manifest,
             config: &source.install.config,
             secrets: &source.secrets,
@@ -281,9 +349,98 @@ impl ConnectorRuntime {
             package_dir: &source.package_dir,
             state_dir: &source.state_dir,
             path: self.d.path.clone(),
-        })?;
-        let conn = connect(&plan, self.d.connect_timeout, self.d.call_timeout).await?;
-        Ok((conn, source.install, source.manifest))
+            emit: emit.as_ref(),
+        });
+        let plan: LaunchPlan = match plan {
+            Ok(p) => p,
+            Err(e) => {
+                revoke(&emit);
+                return Err(e);
+            }
+        };
+        match connect(&plan, self.d.connect_timeout, self.d.call_timeout).await {
+            Ok(conn) => Ok((conn, source.install, source.manifest, emit)),
+            Err(e) => {
+                revoke(&emit);
+                Err(e)
+            }
+        }
+    }
+
+    /// Boxed: a poll schedules the next poll.
+    fn poll<'a>(&'a self, name: &'a str, generation: u64) -> BoxFuture<'a, ()> {
+        Box::pin(self.poll_inner(name, generation))
+    }
+
+    /// Call the connection's poll tool once, ingest what it returns, and schedule the next poll. Polls of
+    /// one connector never overlap: the next is scheduled only when this one ends (ADR-0019).
+    async fn poll_inner(&self, name: &str, generation: u64) {
+        let Some(events) = self.d.events.clone() else {
+            return;
+        };
+        let (conn, manifest, cursor) = {
+            let slots = self.slots();
+            let Some(slot) = slots.get(name).filter(|s| s.generation == generation) else {
+                return;
+            };
+            let Some(live) = &slot.live else {
+                return;
+            };
+            (live.conn.clone(), live.manifest.clone(), slot.cursor.clone())
+        };
+        let Some(tool) = manifest.poll_tool.clone() else {
+            return;
+        };
+        let mut arguments = JsonObject::new();
+        if let Some(c) = cursor {
+            arguments.insert("cursor".into(), Value::String(c));
+        }
+        let outcome = match conn.call(tool.as_str(), arguments, None).await {
+            Ok(result) => match poll_result(&result) {
+                Ok(r) => match events.ingest(&manifest, &r.events).await {
+                    Ok(_) => Ok(r.cursor.map(|c| c.as_str().to_owned())),
+                    Err(e) => Err(e.message().to_owned()),
+                },
+                Err(message) => Err(message.to_owned()),
+            },
+            Err(CallFailure::Rejected(message)) => Err(format!("The poll tool rejected the call: {message}")),
+            Err(CallFailure::Unavailable) => {
+                if conn.is_closed() {
+                    self.failed(name, generation, "The connection to the connector closed.")
+                        .await;
+                    return;
+                }
+                Err("The poll call did not complete.".to_owned())
+            }
+        };
+        let mut slots = self.slots();
+        let Some(slot) = slots.get_mut(name).filter(|s| s.generation == generation) else {
+            return;
+        };
+        match outcome {
+            Ok(cursor) => {
+                slot.status.polls += 1;
+                slot.status.last_poll_error = None;
+                slot.cursor = cursor;
+            }
+            Err(message) => slot.status.last_poll_error = Some(openchums_util::redact(&message)),
+        }
+        let interval = self.d.poll_interval_ms.max(MIN_POLL_INTERVAL_MS);
+        let at = EpochMs::new(self.d.clock.now().get().saturating_add(interval))
+            .unwrap_or_else(|_| self.d.clock.now());
+        let me = self.me.clone();
+        let handle = self.handle.clone();
+        let name = name.to_owned();
+        slot.poll = Some(self.d.timers.at(
+            at,
+            Box::new(move || {
+                handle.spawn(async move {
+                    if let Some(rt) = me.upgrade() {
+                        rt.poll(&name, generation).await;
+                    }
+                });
+            }),
+        ));
     }
 
     /// Handle a failure of the given connection generation once: drop the connection, mark the
@@ -305,9 +462,8 @@ impl ConnectorRuntime {
             }
             slot.generation += 1;
             retry_generation = slot.generation;
-            if let Some(live) = slot.live.take() {
+            if let Some(live) = slot.retire(self.d.events.as_ref()) {
                 slot.status.stderr = live.conn.stderr_tail();
-                live.conn.shutdown();
             }
             slot.status.connected = false;
             slot.status.failures += 1;
@@ -510,5 +666,25 @@ impl ConnectorClient for LiveClient {
     /// MCP has no reconcile operation; the user resolves `in_doubt` actions (ADR-0018, INV-08).
     fn reconcile(&self, _: ConnectorToolCall) -> BoxFuture<'_, PortResult<ReconcileOutcome>> {
         Box::pin(async { Ok(ReconcileOutcome::Unknown) })
+    }
+}
+
+/// A poll tool's result: `structuredContent`, or else the first text content as JSON (ADR-0019).
+fn poll_result(result: &rmcp::model::CallToolResult) -> Result<PollResult, &'static str> {
+    let v = serde_json::to_value(result).map_err(|_| "The poll result could not be read.")?;
+    if v["isError"].as_bool() == Some(true) {
+        return Err("The poll tool reported an error.");
+    }
+    let invalid = "The poll tool returned no valid poll result.";
+    match v.get("structuredContent").filter(|s| !s.is_null()) {
+        Some(structured) => serde_json::from_value(structured.clone()).map_err(|_| invalid),
+        None => {
+            let text = v["content"]
+                .as_array()
+                .and_then(|c| c.iter().find(|b| b["type"] == "text"))
+                .and_then(|b| b["text"].as_str())
+                .ok_or(invalid)?;
+            serde_json::from_str(text).map_err(|_| invalid)
+        }
     }
 }

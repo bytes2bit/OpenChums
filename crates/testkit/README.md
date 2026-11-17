@@ -21,10 +21,16 @@ OpenChums code, for the §11.4 compatibility tests. It serves stdio by default a
 notes and the request's idempotency `_meta`, check `PLAIN_API_TOKEN`, list environment variable names,
 report the handshake version requested, and crash.
 
+Binary `event-mcp-server` is a stdio event-source connector on the official SDK that uses the ADR-0019 event
+interface: on start it posts `EMIT_BODY` to `OPENCHUMS_EVENTS_URL` `EMIT_TIMES` times, logging each response
+to `$HOME/emit.log`, and its `poll` tool returns `POLL_EVENTS` with cursor `c<n>`, logging each received
+cursor to `$HOME/polls.log`. `EMIT_TOKEN_FILE` saves the token so a test can reuse it after revocation.
+
 Dependencies: protocol/core for types and ports; util for timers; store and engine for scenario composition;
 tokio for deterministic scheduler yields (plus `io-std` for the test server); jiff for fixture timestamps;
 tempfile for private homes; serde_json for validated fixture construction; `rmcp` and `axum` for the test
-server. Gateway and connector-host are dev-dependencies for cross-crate tests. Other crates may use
+server. Gateway, connector-host and services are dev-dependencies for cross-crate tests, and `reqwest` sends
+raw requests to the emit endpoint. Other crates may use
 testkit only as a dev-dependency; production subsystems remain independent.
 
 Validation: `cargo test -p openchums-testkit --offline` (42 tests): a dedicated S-050 E1 MCP endpoint case, four testkit cases, all 25 archived action
@@ -35,6 +41,9 @@ ownership, taint and per-Chum artifacts. Tests use a connector at the external b
 artifacts, gateway, policy and runtime tools. `tests/connector_host.rs` runs the connector install lifecycle
 against the real store and filesystem; `tests/connector_mcp.rs` runs the test server through the connector
 runtime and the gateway (stdio and Streamable HTTP, handshake fallback, crash recovery).
-`tests/event_router.rs` runs the services event router over the real store: redelivery and trigger dedupe
+`tests/connector_events.rs` runs `event-mcp-server` through the connector runtime: an emitted or polled
+event delivered twice yields one task, polls follow the injected clock with a one-minute floor and return
+the cursor, invalid results record nothing, emit tokens die with their connection, and the endpoint checks
+token, method, Host, path, shape and size. `tests/event_router.rs` runs the services event router over the real store: redelivery and trigger dedupe
 keys yield one task, filters and file globs, batch windows, tainted payload artifacts and transaction
 rollback.

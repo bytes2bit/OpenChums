@@ -65,7 +65,7 @@ Extend this table in the same commit that introduces a path.
 | `crates/engine` (`openchums-engine`) | present | `engine`, `engine-fake`: turn runner, E1–E6 contract suite, fake engine, gateway MCP client |
 | `crates/gateway` (`openchums-gateway`) | present | `gateway`: session MCP endpoint, tool surfaces, action pipeline, `chum.*` tools, taint tracking |
 | `crates/testkit` (`openchums-testkit`) | present | `testkit`: fake clock/IDs, temp home, scenario harness; cross-crate and scenario tests in `tests/` |
-| `crates/connector-host` (`openchums-connector-host`) | present | `connector-host`: manifest validation, packages, install lifecycle, standard MCP client, supervision; later events, trust |
+| `crates/connector-host` (`openchums-connector-host`) | present | `connector-host`: manifest validation, packages, install lifecycle, standard MCP client, supervision, event intake and polling; later trust |
 | `crates/services` (`openchums-services`) | present | event router (S-056a); later scheduler (S-061), session manager (S-062), coordinator (S-063) |
 | `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | planned (S-060) | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
 | `connectors/<name>` | planned (S-059) | builtin connectors, each a standalone standard MCP server crate (`rmcp`) |

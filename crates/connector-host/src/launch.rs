@@ -11,6 +11,24 @@ use std::{
 
 /// Configuration keys the launch environment uses itself; manifests may not declare them.
 pub const RESERVED_CONFIG_KEYS: [&str; 4] = ["path", "home", "tmpdir", "lang"];
+/// Configuration keys with this prefix are reserved for runtime variables such as the event endpoint.
+pub const RESERVED_CONFIG_PREFIX: &str = "openchums_";
+
+/// Where and how a stdio event source posts its events (ADR-0019). Debug output hides the token.
+#[derive(Clone)]
+pub struct EmitCredential {
+    pub url: String,
+    pub token: String,
+}
+
+impl std::fmt::Debug for EmitCredential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EmitCredential")
+            .field("url", &self.url)
+            .field("token", &"[REDACTED]")
+            .finish()
+    }
+}
 
 /// Where a connector's MCP server is. Debug output never shows environment values or credentials.
 #[derive(Clone)]
@@ -63,6 +81,8 @@ pub struct LaunchInputs<'a> {
     pub state_dir: &'a Path,
     /// The daemon's `PATH`, passed on so bare program names resolve.
     pub path: Option<OsString>,
+    /// For a stdio event source: the endpoint and token its process posts events with.
+    pub emit: Option<&'a EmitCredential>,
 }
 
 fn env_value(v: &Value) -> String {
@@ -95,9 +115,13 @@ pub fn launch_plan(i: LaunchInputs<'_>) -> PortResult<LaunchPlan> {
             env.push(("TMPDIR".into(), i.state_dir.join("tmp").display().to_string()));
             env.push(("LANG".into(), "C.UTF-8".into()));
             for (key, value) in i.config.iter().chain(i.secrets.iter()) {
-                if !RESERVED_CONFIG_KEYS.contains(&key.as_str()) {
+                if !RESERVED_CONFIG_KEYS.contains(&key.as_str()) && !key.starts_with(RESERVED_CONFIG_PREFIX) {
                     env.push((key.to_ascii_uppercase(), env_value(value)));
                 }
+            }
+            if let Some(emit) = i.emit {
+                env.push((EVENTS_URL_ENV.into(), emit.url.clone()));
+                env.push((EVENTS_TOKEN_ENV.into(), emit.token.clone()));
             }
             Ok(LaunchPlan::Stdio {
                 program,

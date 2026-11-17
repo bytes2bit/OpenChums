@@ -964,16 +964,20 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 name = "openchums-connector-host"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "base64 0.22.1",
  "hex",
  "openchums-core",
  "openchums-protocol",
  "openchums-util",
+ "rand 0.9.5",
  "reqwest",
  "rmcp",
  "serde",
  "serde_json",
  "serde_path_to_error",
  "sha2 0.10.9",
+ "subtle",
  "tempfile",
  "tokio",
  "url",
@@ -1079,6 +1083,7 @@ dependencies = [
  "openchums-services",
  "openchums-store",
  "openchums-util",
+ "reqwest",
  "rmcp",
  "serde",
  "serde_json",

@@ -21,9 +21,14 @@ serde.workspace = true
 openchums-gateway = { path = "../gateway" }
 openchums-connector-host = { path = "../connector-host" }
 openchums-services = { path = "../services" }
+reqwest.workspace = true
 [[bin]]
 name = "plain-mcp-server"
 path = "src/bin/plain-mcp-server.rs"
+
+[[bin]]
+name = "event-mcp-server"
+path = "src/bin/event-mcp-server.rs"
 
 [lints]
 workspace = true

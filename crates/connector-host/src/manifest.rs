@@ -207,6 +207,17 @@ fn check_rules(m: &ConnectorManifest, r: &mut Report) {
             );
         }
     }
+    let http = m
+        .launch
+        .as_ref()
+        .is_some_and(|l| l.transport == McpTransport::StreamableHttp);
+    if source && http && m.poll_tool.is_none() {
+        // The emit token reaches a connector only through its launch environment (ADR-0019).
+        r.err(
+            "/pollTool",
+            "an event source on Streamable HTTP cannot emit, so it must name a poll tool",
+        );
+    }
     if let Some(poll) = &m.poll_tool {
         if !source {
             r.err("/pollTool", "only an event source can be polled");
@@ -242,7 +253,9 @@ fn check_rules(m: &ConnectorManifest, r: &mut Report) {
         "configuration key",
     );
     for (i, c) in m.config.iter().enumerate() {
-        if crate::launch::RESERVED_CONFIG_KEYS.contains(&c.key.as_str()) {
+        if crate::launch::RESERVED_CONFIG_KEYS.contains(&c.key.as_str())
+            || c.key.as_str().starts_with(crate::launch::RESERVED_CONFIG_PREFIX)
+        {
             r.err(
                 format!("/config/{i}/key"),
                 format!("`{}` is reserved for the launch environment", c.key),

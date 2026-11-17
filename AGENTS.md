@@ -92,9 +92,17 @@ Only rows marked *present* exist. Extend this table in the same commit that intr
 
 Only commands listed here work. Add one in the same commit that makes it work.
 
+Toolchain: Node 26 LTS (`.node-version`), pnpm 12.19 (`packageManager` in `package.json`; on this machine
+pnpm lives at `~/.local/bin/pnpm` — put `~/.local/bin` on `PATH`). Rust/Cargo arrives with the harness (S-081).
+
 | Command | Does |
 | --- | --- |
-| *(none yet; `pnpm check` arrives at S-003)* | |
+| `pnpm install` | Install workspace dependencies (releases younger than 7 days are refused; see `pnpm-workspace.yaml`). |
+| `pnpm check` | The gate for every commit: `typecheck` → `lint` → `test`. Offline. |
+| `pnpm typecheck` | `tsc -p tsconfig.json` (TypeScript 7, no emit) over every package, connector and script. |
+| `pnpm lint` | `biome check .` — lint + formatting check for TS/JSON (Markdown is not formatted by tooling). |
+| `pnpm format` | `biome check --write .` — apply formatting and safe fixes. |
+| `pnpm test` | `vitest run` over `packages/*/test`, `connectors/*/test`, `scripts/test`. |
 
 Default checks are offline: no network, no credentials, fake engine. Live verification is opt-in only
 (`OPENCHUMS_LIVE_ENGINE=1`, from M3) and never runs inside `pnpm check`.
@@ -127,4 +135,11 @@ record under **Blocked** in the progress log with evidence and move to independe
 
 ## Code conventions
 
-Filled in as code lands (S-003 onward).
+- TypeScript is run directly by Node's type stripping; there is no build step for development. Therefore only
+  erasable syntax is allowed (`erasableSyntaxOnly`: no `enum`, no parameter properties, no namespaces), and
+  relative imports use the `.ts` extension. Type-only imports use `import type` (`verbatimModuleSyntax`).
+- ESM everywhere (`"type": "module"`). Strict TypeScript with `noUncheckedIndexedAccess`.
+- Workspace packages export their `src/index.ts` through `package.json` `exports`; import other packages only
+  through that entry point, never by relative path into another package.
+- Tests live in `<package>/test/**/*.test.ts` and use Vitest. Invariant/scenario tests carry the ID in the name.
+- Biome owns formatting; run `pnpm format` before committing. Markdown is hand-formatted.

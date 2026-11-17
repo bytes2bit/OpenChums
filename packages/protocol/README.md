@@ -14,6 +14,8 @@ Rust bridge contract is generated from them (S-081). No business logic.
   `EffectClass`, `SkillPin`, `LeaseName`, `ModelRole`, `ModelFamily`, `Effort`, `Metric`, …). Fixtures in
   `test/fixtures/entities.ts` hold one valid and one invalid example per entity. `SUPPORTING_SCHEMAS` holds persisted
   records that are not §5 rows (`Lease`).
+- `engine.ts` — engine boundary messages (`EngineCapabilities`, `SessionSpec`, `TurnInput`, `EngineEvent`,
+  `RawUsage`, inference failures, `ApprovalDecision`); the Rust bridge contract is generated from them (S-081).
 
 **Schema library.** zod 4 (also used by the official MCP TypeScript SDK; has built-in JSON Schema export for docs and Rust bindings).
 

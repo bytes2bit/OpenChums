@@ -4,6 +4,7 @@
  */
 export const PROTOCOL_VERSION = 1;
 
+export * from "./engine.ts";
 export * from "./entities.ts";
 export * from "./errors.ts";
 export * from "./ids.ts";

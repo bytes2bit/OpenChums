@@ -29,6 +29,10 @@ implement. Deterministic and I/O-free: time and identifiers arrive through `Cloc
 - `status.ts` — `deriveStatus`: activities and headline priority (§12.3, INV-14).
 - `budget.ts` — `normalizeProviderUsage` (non-overlapping parts), `sumUsage` (unmeasured ≠ 0), `checkTaskBudget`
   (`budget_exhausted`), `blockForInferenceFailure` (auth/model/subscription blockers, SC-31).
+- `ports.ts` (types only) — interfaces outer layers implement: `Transactor`; repositories for every entity, the
+  per-Chum `EventStream`, `SkillStore`, `ArtifactStore`, `AuditLog` (append-only), `SecretStore`; `AgentEngine` /
+  `EngineSession` (§4.3, with `answerApproval` for E3); `ConnectorClient` (call + reconcile); `Notifier`.
+  Repository ports are synchronous (SQLite via `node:sqlite`); engine/connector/notifier ports are async.
 
 **Dependencies.** `@openchums/protocol` only. No Node I/O built-ins; `node:crypto` for hashing only (rule 2 in
 `AGENTS.md`).

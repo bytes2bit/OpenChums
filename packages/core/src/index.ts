@@ -7,6 +7,7 @@ export * from "./grant.ts";
 export * from "./lease.ts";
 export * from "./memory.ts";
 export * from "./policy.ts";
+export type * from "./ports.ts";
 export * from "./skill.ts";
 export * from "./status.ts";
 export * from "./task.ts";

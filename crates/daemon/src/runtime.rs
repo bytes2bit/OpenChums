@@ -182,6 +182,7 @@ pub struct Daemon {
     pub scheduler: Arc<Scheduler>,
     /// Present when an engine is configured.
     pub sessions: Option<Arc<SessionManager>>,
+    pub coordinator: Arc<Coordinator>,
     pub control: Arc<DaemonControl>,
     pub pipeline: Arc<ActionPipeline>,
     pub gateway: Arc<Gateway>,
@@ -415,8 +416,31 @@ impl Daemon {
             })
         });
 
+        // Tasks run in task sessions within the concurrency limits, once their leases are held (§6).
+        let runtime = tokio::runtime::Handle::current();
+        let coordinator_log = log.clone();
+        let coordinator = Coordinator::new(CoordinatorDeps {
+            tx: Arc::new(db.clone()),
+            tasks: repos.tasks.clone(),
+            chums: repos.chums.clone(),
+            sessions: repos.sessions.clone(),
+            leases: repos.leases.clone(),
+            usage: repos.usage.clone(),
+            manager: sessions.clone(),
+            clock: clock.clone(),
+            timers: timers.clone(),
+            spawn: Arc::new(move |f| {
+                runtime.spawn(f);
+            }),
+            limits: DEFAULT_COORDINATOR_LIMITS,
+            observer: Some(Arc::new(move |e: &CoordinatorEvent| {
+                log_coordinator(&coordinator_log, e)
+            })),
+        });
+
         // Schedule and deadline triggers become tasks in plain code (§6.2, INV-15).
         let scheduler_log = log.clone();
+        let kick = Arc::downgrade(&coordinator);
         let scheduler = Scheduler::new(SchedulerDeps {
             tx: Arc::new(db.clone()),
             triggers: repos.triggers.clone(),
@@ -425,9 +449,17 @@ impl Daemon {
             ids: ids.clone(),
             clock: clock.clone(),
             timers: timers.clone(),
-            observer: Some(Arc::new(move |r: &TickReport| log_tick(&scheduler_log, r))),
+            observer: Some(Arc::new(move |r: &TickReport| {
+                log_tick(&scheduler_log, r);
+                if !r.created.is_empty()
+                    && let Some(c) = kick.upgrade()
+                {
+                    let _ = c.tick();
+                }
+            })),
         });
         scheduler.start().map_err(store)?;
+        coordinator.start().map_err(store)?;
         let daemon = Daemon {
             home,
             config,
@@ -444,6 +476,7 @@ impl Daemon {
             router,
             scheduler,
             sessions,
+            coordinator,
             control,
             pipeline,
             gateway,
@@ -463,13 +496,15 @@ impl Daemon {
         Ok(daemon)
     }
 
-    /// Graceful shutdown: stop the scheduler so no new task is created, stop engine sessions (their records
-    /// stay as they are), stop the gateway so no session can start new calls, stop every connector without
-    /// changing its record, stop the event endpoint, then release the store and the home lock.
+    /// Graceful shutdown: stop the scheduler and the coordinator so no task is created or started, stop
+    /// engine sessions (their records stay as they are), stop the gateway so no session can start new
+    /// calls, stop every connector without changing its record, stop the event endpoint, then release the
+    /// store and the home lock.
     /// Durable state needs no flushing: every change was committed when it was made (INV-07).
     pub async fn shutdown(self) {
         self.log.info("daemon.stopping", json!({}));
         self.scheduler.stop();
+        self.coordinator.stop();
         if let Some(sessions) = &self.sessions {
             sessions.shutdown().await;
         }
@@ -529,6 +564,25 @@ impl SessionHost for GatewaySessionHost {
     }
     fn close(&self, id: &SessionId) {
         self.gateway.close_session(id);
+    }
+}
+
+fn log_coordinator(log: &Logger, e: &CoordinatorEvent) {
+    match e {
+        CoordinatorEvent::Started { task, session } => {
+            log.info("task.started", json!({ "task": task, "session": session }))
+        }
+        CoordinatorEvent::Waiting { task, blocked } => log.info(
+            "task.waiting",
+            json!({ "task": task, "reason": blocked.reason, "message": blocked.message }),
+        ),
+        CoordinatorEvent::Finished { task, state } => {
+            log.info("task.turn_finished", json!({ "task": task, "state": state }))
+        }
+        CoordinatorEvent::Error { task, error } => log.warn(
+            "task.run_failed",
+            json!({ "task": task, "code": error.code(), "message": error.message() }),
+        ),
     }
 }
 

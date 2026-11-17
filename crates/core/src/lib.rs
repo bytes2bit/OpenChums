@@ -23,6 +23,9 @@ pub use turn::*;
 mod session;
 pub use session::*;
 
+mod coordinator;
+pub use coordinator::*;
+
 mod canonical;
 pub use canonical::*;
 mod action;

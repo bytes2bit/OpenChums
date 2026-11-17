@@ -10,8 +10,9 @@ opens the secret store (`[secrets] store = auto | keychain | file`; the file pas
 packages as `builtin`), `EventRouter` + `EventIntake`, `ConnectorRuntime` (own directory first in `PATH`),
 `ActionPipeline` (`chum.*` to runtime tools, other namespaces to live connectors) and the `Gateway`, then
 boots enabled connectors, composes the `SessionManager` when `DaemonOptions.engine` is set (sessions get
-`chums/<chum>/workspace/<session>` and their own gateway endpoint), starts the `Scheduler` (logs `scheduler.tasks_created` and
-`scheduler.trigger_failed`) and logs `daemon.ready`. `Daemon::shutdown` stops the scheduler, engine sessions, gateway,
+`chums/<chum>/workspace/<session>` and their own gateway endpoint), starts the `Coordinator` (runs on the tokio runtime; logs `task.started`, `task.waiting`,
+`task.turn_finished`, `task.run_failed`) and the `Scheduler`, which kicks the coordinator (logs `scheduler.tasks_created` and
+`scheduler.trigger_failed`) and logs `daemon.ready`. `Daemon::shutdown` stops the scheduler, the coordinator, engine sessions, gateway,
 connectors and event endpoint and releases the lock. `Logger` writes one redacted JSON object per line. `RandomIds`
 makes time-ordered random IDs. `StartError::exit_code`: 2 config/usage/secrets, 3 locked, 1 other.
 

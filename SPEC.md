@@ -294,7 +294,7 @@ All stages are plain code (INV-15). The task idempotency key is derived from tri
 
 ### 6.3 Leases
 
-Contended resources are named (`file:<path>`, `report:<id>`, `device:<id>/desktop`, `sap:<session>`). A task acquires leases before acting, heartbeats while holding them, and loses them on expiry. A task waiting on a lease is `blocked` with reason `lease_held` and says so plainly: "Waiting for the SAP window; the monthly export is using it."
+Contended resources are named (`file:<path>`, `report:<id>`, `device:<id>/desktop`, `sap:<session>`). A task acquires leases before acting, heartbeats while holding them, and loses them on expiry. A task waiting on a lease is `blocked` with reason `lease_held` and says so plainly: "Waiting for the SAP window; the monthly export is using it." `[DEFAULT]` (ADR-0024): a task lists the leases it needs in its input under `leases`; the coordinator acquires all of them atomically when it starts the task and releases them whenever the task leaves `running`. At most 4 tasks run at once, 2 per Chum. A completed turn whose session did not report an outcome succeeds with the session's final message.
 
 ### 6.4 Proactivity
 
@@ -840,6 +840,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — coordinator, leases and turn outcomes (2026-11-17, S-063)
+
+§6.3 required leases before acting but not where a task's needed leases come from, and §15.2 gave no concurrency defaults. ADR-0024 decides: needed leases are listed in the task input under `leases`, acquired atomically on start and held only while running; 4 running tasks, 2 per Chum; one engine turn per run; a task still running after a completed turn succeeds with the final message; inference failures block, other engine failures fail; tasks without an engine wait with `model_unavailable`.
 
 ### v0.6 clarification — session lifecycle and rotation (2026-11-17, S-062)
 

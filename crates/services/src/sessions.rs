@@ -39,6 +39,7 @@ pub struct NewSession {
 /// What one turn did.
 #[derive(Clone, Debug)]
 pub struct SessionTurn {
+    pub turn_id: TurnId,
     pub result: TurnResult,
     /// The session that replaced this one after the turn reached its limit (§7.2).
     pub rotated_to: Option<SessionId>,
@@ -246,7 +247,7 @@ impl SessionManager {
             .next::<TurnId>()
             .map_err(|_| err(ErrorCode::Internal, "A turn id could not be generated."))?;
         let input = TurnInput {
-            turn_id,
+            turn_id: turn_id.clone(),
             text: match &pending {
                 Some(context) => format!("{context}\n\n{text}"),
                 None => text.to_owned(),
@@ -276,7 +277,11 @@ impl SessionManager {
         } else {
             None
         };
-        Ok(SessionTurn { result, rotated_to })
+        Ok(SessionTurn {
+            turn_id,
+            result,
+            rotated_to,
+        })
     }
 
     /// Replace an active session with a fresh one (§7.2): ask it for a handoff note (the runtime writes one

@@ -1,0 +1,408 @@
+//! The coordinator over the real store, the session manager and the fake engine (SPEC §6, §15.2,
+//! INV-09, ADR-0024).
+use openchums_core::*;
+use openchums_engine::*;
+use openchums_protocol::*;
+use openchums_services::*;
+use openchums_testkit::*;
+use serde_json::{Value, json};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+#[derive(Default)]
+struct Host;
+impl SessionHost for Host {
+    fn open(&self, session: &Session) -> PortResult<SessionEnvironment> {
+        Ok(SessionEnvironment {
+            gateway: serde_json::from_value(json!({"url": format!("http://127.0.0.1:9/mcp/{}", session.id),
+                "token": "test-token-not-real-0002"}))
+            .unwrap(),
+            workspace_dir: NonEmpty::new(format!("/tmp/ws/{}", session.id)).unwrap(),
+        })
+    }
+    fn close(&self, _: &SessionId) {}
+}
+
+/// Decides each turn's steps from the turn's session and the store.
+type Behaviour = Arc<dyn Fn(&FakeTurnContext) -> Vec<FakeStep> + Send + Sync>;
+
+struct Rig {
+    sc: Scenario,
+    chum: Chum,
+    engine: FakeEngine,
+    events: Arc<Mutex<Vec<CoordinatorEvent>>>,
+    behaviour: Arc<Mutex<Behaviour>>,
+}
+
+impl Rig {
+    fn new() -> Self {
+        let sc = start_scenario(ScenarioOptions::default()).unwrap();
+        let chum = sc.add_chum().unwrap();
+        let behaviour: Arc<Mutex<Behaviour>> = Arc::new(Mutex::new(Arc::new(|_| {
+            vec![
+                FakeStep::Wait(20),
+                FakeStep::Say("Done: 5 of 5 statements matched.".into()),
+            ]
+        })));
+        let b2 = behaviour.clone();
+        let engine = FakeEngine::new(FakeEngineOptions {
+            script: Arc::new(move |_, ctx| (b2.lock().unwrap().clone())(ctx)),
+            ..Default::default()
+        });
+        Self {
+            sc,
+            chum,
+            engine,
+            events: Arc::default(),
+            behaviour,
+        }
+    }
+    fn behave(&self, f: impl Fn(&FakeTurnContext) -> Vec<FakeStep> + Send + Sync + 'static) {
+        *self.behaviour.lock().unwrap() = Arc::new(f);
+    }
+    fn coordinator(&self, limits: CoordinatorLimits, with_engine: bool) -> Arc<Coordinator> {
+        let manager = SessionManager::new(SessionManagerDeps {
+            tx: Arc::new(self.sc.db.clone()),
+            sessions: self.sc.repos.sessions.clone(),
+            tasks: self.sc.repos.tasks.clone(),
+            chums: self.sc.repos.chums.clone(),
+            responsibilities: self.sc.repos.responsibilities.clone(),
+            engine: Arc::new(self.engine.clone()),
+            host: Arc::new(Host),
+            ids: self.sc.ids.clone(),
+            clock: self.sc.clock.clone(),
+            model: serde_json::from_value(json!({"family":"luna","modelId":"gpt-luna-6","effort":"medium"}))
+                .unwrap(),
+            limits: DEFAULT_CONTINUATION_LIMITS,
+            budgets: DEFAULT_CONTEXT_BUDGETS,
+        });
+        let events = self.events.clone();
+        Coordinator::new(CoordinatorDeps {
+            tx: Arc::new(self.sc.db.clone()),
+            tasks: self.sc.repos.tasks.clone(),
+            chums: self.sc.repos.chums.clone(),
+            sessions: self.sc.repos.sessions.clone(),
+            leases: self.sc.repos.leases.clone(),
+            usage: self.sc.repos.usage.clone(),
+            manager: with_engine.then_some(manager),
+            clock: self.sc.clock.clone(),
+            timers: self.sc.clock.clone(),
+            spawn: Arc::new(|f| {
+                tokio::spawn(f);
+            }),
+            limits,
+            observer: Some(Arc::new(move |e| events.lock().unwrap().push(e.clone()))),
+        })
+    }
+    fn task_for(&self, chum: &ChumId, title: &str, over: Value) -> Task {
+        let id = self.sc.ids.next::<TaskId>().unwrap();
+        let mut v = json!({"id": id, "chumId": chum, "idempotencyKey": format!("k-{id}"),
+            "title": title, "state": "queued", "leases": [], "budget": {}, "routePolicy": {},
+            "createdAt": self.sc.clock.now(), "updatedAt": self.sc.clock.now()});
+        v.as_object_mut()
+            .unwrap()
+            .extend(over.as_object().unwrap().clone());
+        let t: Task = serde_json::from_value(v).unwrap();
+        self.sc.repos.tasks.insert_if_new(&t).unwrap();
+        t
+    }
+    fn task(&self, title: &str, over: Value) -> Task {
+        self.task_for(&self.chum.id.clone(), title, over)
+    }
+    fn get(&self, t: &Task) -> Task {
+        self.sc.repos.tasks.get(&t.id).unwrap().unwrap()
+    }
+    async fn until(&self, what: &str, cond: impl Fn() -> bool) {
+        for _ in 0..1000 {
+            if cond() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!(
+            "timed out waiting for {what}; events: {:#?}",
+            self.events.lock().unwrap()
+        );
+    }
+    fn events(&self) -> Vec<CoordinatorEvent> {
+        self.events.lock().unwrap().clone()
+    }
+}
+
+fn limits(max_running: usize, per_chum: usize) -> CoordinatorLimits {
+    CoordinatorLimits {
+        max_running,
+        max_running_per_chum: per_chum,
+        lease_ttl_ms: 30_000,
+    }
+}
+
+#[tokio::test]
+async fn inv_09_two_tasks_contending_for_a_lease_run_in_sequence() {
+    let r = Rig::new();
+    let report = json!({"input": {"leases": ["report:march"]}});
+    let a = r.task("Monthly export", report.clone());
+    let b = r.task("Reconcile March", report);
+    let c = r.coordinator(limits(4, 4), true);
+    assert_eq!(c.start().unwrap(), std::slice::from_ref(&a.id));
+
+    // A holds the lease; B waits and says plainly why.
+    let held = r.sc.repos.leases.list().unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].holder_task_id, a.id);
+    assert_eq!(r.get(&a).leases, [LeaseName::new("report:march").unwrap()]);
+    let waiting = r.get(&b);
+    assert_eq!(waiting.state, TaskState::Blocked);
+    let blocked = waiting.blocked.unwrap();
+    assert_eq!(blocked.reason, BlockedReason::LeaseHeld);
+    assert!(
+        blocked.message.as_str().contains("Monthly export"),
+        "{}",
+        blocked.message
+    );
+
+    // When A finishes it releases the lease and B runs.
+    r.until("both tasks to finish", || {
+        r.get(&a).state == TaskState::Succeeded && r.get(&b).state == TaskState::Succeeded
+    })
+    .await;
+    let order: Vec<String> = r
+        .events()
+        .iter()
+        .map(|e| match e {
+            CoordinatorEvent::Started { task, .. } => format!("start {task}"),
+            CoordinatorEvent::Finished { task, .. } => format!("finish {task}"),
+            CoordinatorEvent::Waiting { task, .. } => format!("wait {task}"),
+            CoordinatorEvent::Error { task, error } => format!("error {task} {}", error.message()),
+        })
+        .collect();
+    assert_eq!(
+        order,
+        [
+            format!("wait {}", b.id),
+            format!("start {}", a.id),
+            format!("finish {}", a.id),
+            format!("start {}", b.id),
+            format!("finish {}", b.id),
+        ]
+    );
+    assert!(r.sc.repos.leases.list().unwrap().is_empty());
+    let done = r.get(&b);
+    assert_eq!(done.outcome.unwrap().summary, "Done: 5 of 5 statements matched.");
+    assert!(done.leases.is_empty() && done.owner_session_id.is_none());
+    // Each task ran in its own session, closed when the task ended.
+    for t in [&a, &b] {
+        let sessions = r.sc.repos.sessions.list_by_task(&t.id).unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].state, SessionState::Closed);
+    }
+    c.stop();
+}
+
+#[tokio::test]
+async fn the_concurrency_limits_hold() {
+    let r = Rig::new();
+    let other = r.sc.add_chum().unwrap();
+    let mine: Vec<Task> = (0..3).map(|i| r.task(&format!("Mine {i}"), json!({}))).collect();
+    let theirs = r.task_for(&other.id, "Theirs", json!({}));
+    // One per Chum: the first pass starts one task of each Chum.
+    let c = r.coordinator(limits(4, 1), true);
+    let started = c.start().unwrap();
+    assert_eq!(started, [mine[0].id.clone(), theirs.id.clone()]);
+    r.until("all tasks to finish", || {
+        mine.iter()
+            .chain([&theirs])
+            .all(|t| r.get(t).state == TaskState::Succeeded)
+    })
+    .await;
+    // Never more than one of this Chum's tasks at once.
+    let mut running = 0;
+    for e in r.events() {
+        match e {
+            CoordinatorEvent::Started { task, .. } if task != theirs.id => {
+                running += 1;
+                assert!(running <= 1, "two tasks of one Chum ran at once");
+            }
+            CoordinatorEvent::Finished { task, .. } if task != theirs.id => running -= 1,
+            _ => {}
+        }
+    }
+    c.stop();
+
+    // A global limit of one runs everything one at a time.
+    let r = Rig::new();
+    let tasks: Vec<Task> = (0..3).map(|i| r.task(&format!("Task {i}"), json!({}))).collect();
+    let c = r.coordinator(limits(1, 4), true);
+    assert_eq!(c.start().unwrap().len(), 1);
+    r.until("all tasks to finish", || {
+        tasks.iter().all(|t| r.get(t).state == TaskState::Succeeded)
+    })
+    .await;
+    c.stop();
+}
+
+#[tokio::test]
+async fn paused_chums_and_open_batch_windows_keep_tasks_queued() {
+    let r = Rig::new();
+    let paused =
+        r.sc.add_chum_with(json!({"paused": true}).as_object().unwrap().clone())
+            .unwrap();
+    let held = r.task_for(&paused.id, "Paused work", json!({}));
+    let later = r.sc.clock.now().get() + 60_000;
+    let batched = r.task(
+        "Inbox batch",
+        json!({"input": {"triggerId": "trg_000001", "untrusted": true, "events": [], "notBefore": later}}),
+    );
+    let c = r.coordinator(limits(4, 4), true);
+    assert!(c.start().unwrap().is_empty());
+    assert_eq!(r.get(&held).state, TaskState::Queued);
+    assert_eq!(r.get(&batched).state, TaskState::Queued);
+    // The window closes; the next rescan starts the batch. The paused Chum's task still waits.
+    r.sc.clock.advance(60_000).await;
+    r.until("the batch to run", || {
+        r.get(&batched).state == TaskState::Succeeded
+    })
+    .await;
+    assert_eq!(r.get(&held).state, TaskState::Queued);
+    // A task of untrusted input runs in a tainted session (ADR-0016).
+    assert!(r.sc.repos.sessions.list_by_task(&batched.id).unwrap()[0].tainted);
+    c.stop();
+}
+
+#[tokio::test]
+async fn without_an_engine_tasks_wait_with_a_plain_reason() {
+    let r = Rig::new();
+    let t = r.task("Monthly export", json!({}));
+    let c = r.coordinator(limits(4, 4), false);
+    c.start().unwrap();
+    let waiting = r.get(&t);
+    assert_eq!(waiting.state, TaskState::Blocked);
+    assert_eq!(waiting.blocked, Some(no_engine_block()));
+    // Later passes leave it as it is.
+    r.sc.clock.advance(60_000).await;
+    assert_eq!(r.get(&t).updated_at, waiting.updated_at);
+    assert_eq!(r.events().len(), 1);
+    c.stop();
+}
+
+#[tokio::test]
+async fn a_spent_budget_or_bad_lease_list_blocks_before_any_session() {
+    let r = Rig::new();
+    let spent = r.task("Long job", json!({"budget": {"wallClockMs": 1000}}));
+    let bad = r.task("Bad leases", json!({"input": {"leases": ["NOT A NAME!"]}}));
+    r.sc.clock.advance(5_000).await;
+    let c = r.coordinator(limits(4, 4), true);
+    assert!(c.start().unwrap().is_empty());
+    assert_eq!(
+        r.get(&spent).blocked.unwrap().reason,
+        BlockedReason::BudgetExhausted
+    );
+    assert_eq!(r.get(&bad).blocked.unwrap().reason, BlockedReason::MissingInput);
+    assert!(r.engine.calls().is_empty());
+    c.stop();
+}
+
+#[tokio::test]
+async fn turn_outcomes_map_to_task_states_and_usage_is_recorded() {
+    let r = Rig::new();
+    let limited = r.task("Limited", json!({"input": {"leases": ["report:limited"]}}));
+    let broken = r.task("Broken", json!({}));
+    let asks = r.task("Asks", json!({"input": {"leases": ["file:/tmp/report.xlsx"]}}));
+    let tasks = r.sc.repos.tasks.clone();
+    let (l, b, a) = (limited.id.clone(), broken.id.clone(), asks.id.clone());
+    r.behave(move |ctx| {
+        let mine = tasks.list_by_state(&[TaskState::Running], None).unwrap();
+        let task = mine
+            .iter()
+            .find(|t| t.owner_session_id.as_ref() == Some(&ctx.spec.session_id))
+            .unwrap();
+        let usage: RawUsage =
+            serde_json::from_value(json!({"inputTokens": 1200, "outputTokens": 30})).unwrap();
+        if task.id == l {
+            vec![FakeStep::Fail(
+                serde_json::from_value(json!({"kind": "usage_limit"})).unwrap(),
+            )]
+        } else if task.id == b {
+            vec![FakeStep::Fail(
+                serde_json::from_value(json!({"kind": "engine_error", "message": "stream reset"})).unwrap(),
+            )]
+        } else {
+            assert_eq!(task.id, a);
+            // The session asks the user a question through its runtime tool.
+            let mut next = task.clone();
+            next.state = TaskState::WaitingInput;
+            tasks.update(&next).unwrap();
+            vec![
+                FakeStep::Usage(usage),
+                FakeStep::Say("Which sheet should I use?".into()),
+            ]
+        }
+    });
+    let c = r.coordinator(limits(4, 4), true);
+    c.start().unwrap();
+    r.until("all turns to finish", || {
+        r.events()
+            .iter()
+            .filter(|e| matches!(e, CoordinatorEvent::Finished { .. }))
+            .count()
+            == 3
+    })
+    .await;
+    let limited = r.get(&limited);
+    assert_eq!(
+        limited.blocked.clone().unwrap().reason,
+        BlockedReason::SubscriptionLimited
+    );
+    assert!(limited.leases.is_empty(), "a blocked task holds no leases");
+    let broken = r.get(&broken);
+    assert_eq!(broken.state, TaskState::Failed);
+    assert!(broken.outcome.unwrap().summary.contains("stream reset"));
+    // The session moved its task itself: the coordinator keeps that state and the session, and frees the
+    // lease while the task waits.
+    let asks = r.get(&asks);
+    assert_eq!(asks.state, TaskState::WaitingInput);
+    assert!(asks.owner_session_id.is_some());
+    assert!(asks.leases.is_empty());
+    assert!(r.sc.repos.leases.list().unwrap().is_empty());
+    let usage =
+        r.sc.repos
+            .usage
+            .list(&UsageRepositoryFilter {
+                chum_id: None,
+                task_id: Some(asks.id.clone()),
+                since: None,
+            })
+            .unwrap();
+    assert_eq!(usage.len(), 1);
+    assert_eq!(usage[0].category, UsageCategory::Execution);
+    assert_eq!(
+        usage[0].output_tokens,
+        Metric::Provider {
+            value: NonNegInt::new(30).unwrap()
+        }
+    );
+    c.stop();
+}
+
+#[tokio::test]
+async fn a_running_task_keeps_its_leases_alive() {
+    let r = Rig::new();
+    r.behave(|_| vec![FakeStep::Wait(300), FakeStep::Say("Exported.".into())]);
+    let t = r.task("Monthly export", json!({"input": {"leases": ["sap:main"]}}));
+    let c = r.coordinator(limits(4, 4), true);
+    c.start().unwrap();
+    // Longer than the 30 s lease, in heartbeat-sized steps.
+    for _ in 0..5 {
+        r.sc.clock.advance(10_000).await;
+        c.tick().unwrap();
+    }
+    let held = r.sc.repos.leases.list().unwrap();
+    assert_eq!(held.len(), 1, "the lease expired while its task ran");
+    assert!(held[0].expires_at > r.sc.clock.now());
+    r.until("the export to finish", || r.get(&t).state == TaskState::Succeeded)
+        .await;
+    assert!(r.sc.repos.leases.list().unwrap().is_empty());
+    c.stop();
+}

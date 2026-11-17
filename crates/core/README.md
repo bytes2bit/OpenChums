@@ -65,6 +65,12 @@ Public API: exported from `src/lib.rs`:
   object, bounded fields) and `fallback_handoff_note(task)`; `session_context_packet(&SessionContext, budgets)`
   builds the start-up packet (instructions, identity, task brief with the handoff note) until S-090. The
   `SessionHost` port opens a session's workspace and gateway endpoint (`SessionEnvironment`).
+- Coordinator rules (`coordinator.rs`, ADR-0024): `task_lease_names` reads the needed leases from the task
+  input's `leases`; `may_promote` (queued, Chum not paused, batch window closed via `task_not_before`);
+  `is_startable` (ready, or blocked on a lease or `no_engine_block()`); `turn_verdict` maps a finished
+  turn to `TurnVerdict` (keep what the session set, succeed with the final message, block on inference
+  failures, fail on engine errors, requeue when interrupted) and `apply_verdict` stores it, clearing held
+  leases. `CoordinatorLimits` / `DEFAULT_COORDINATOR_LIMITS` (4 running, 2 per Chum), task prompts.
 - Connector updates (`connector.rs`, ADR-0020): `connector_update_changes(&old, &new, &tool_effects)` lists
   what an update changes, in a stable order: `ConnectorUpdateChange` scope added, effect raised or lowered,
   output newly trusted, auth method or launch changed (all `escalates()`), and tools added or removed

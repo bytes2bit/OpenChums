@@ -33,14 +33,22 @@ Public API:
   and `archive` follow the session state moves; `ensure_live` rebuilds an active session's engine session
   from the store (INV-07); `shutdown` stops every engine session and keeps the records.
 
-The coordinator (S-063) arrives later.
+- `Coordinator::new(CoordinatorDeps)` is the task execution loop (§6,
+  [ADR-0024](../../docs/adr/0024-coordinator-execution-loop.md)). `tick()` expires leases, promotes queued
+  tasks (not for paused Chums or open batch windows) and starts ready tasks oldest first within
+  `CoordinatorLimits` once every lease listed in the task input is acquired, otherwise blocking them
+  (`lease_held`, `budget_exhausted`, `missing_input`, or `model_unavailable` without an engine). Each run
+  is spawned on the injected `Spawner`: one turn in the task's session, leases heartbeated on the injected
+  `Timers`, usage recorded, the verdict applied and leases released, then another pass. `start()` passes now
+  and every 5 s; `stop()` stops starting tasks. `CoordinatorEvent`s go to an optional observer.
 
 Dependencies: `openchums-protocol`, `openchums-core`, `openchums-util` (`Timers`), `serde_json`. Never another subsystem crate (AGENTS.md
 rule 4); tests that need the real store live in `crates/testkit/tests/`.
 
 Invariants/scenarios: INV-08 (one task per event, key and occurrence), INV-15 (no model call), §10.5 /
 ADR-0016 (event payloads are tainted, event tasks untrusted, their sessions start tainted, taint survives
-rotation), INV-07 (sessions rebuilt from the store), INV-09 (one owner per task); SC-03 at M1.
+rotation), INV-07 (sessions rebuilt from the store), INV-09 (one owner per task, leases for shared resources), §15.2 (concurrency
+limits, budgets, usage per turn); SC-01 to SC-03 at M1.
 
-Validation: `cargo test -p openchums-testkit --test event_router --test scheduler --test sessions`;
-`cargo test -p openchums-core schedule session`.
+Validation: `cargo test -p openchums-testkit --test event_router --test scheduler --test sessions --test coordinator`;
+`cargo test -p openchums-core schedule session coordinator`.

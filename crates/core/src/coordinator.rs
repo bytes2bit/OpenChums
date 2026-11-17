@@ -1,0 +1,194 @@
+//! Coordinator rules (SPEC §6, §15.2, ADR-0024): which tasks may start, the leases a task needs, and what
+//! a finished turn means for its task. Plain code (INV-15); the coordinator never asks a model.
+use crate::{
+    EventTaskInput, InferenceFailure, TransitionOptions, block_for_inference_failure, transition_task,
+};
+use openchums_protocol::*;
+
+/// Task input key listing the lease names a task needs before it runs (`file:<path>`, `report:<id>`, …).
+pub const LEASES_INPUT_KEY: &str = "leases";
+/// How often the coordinator looks for work even when nothing told it to.
+pub const COORDINATOR_RESCAN_MS: i64 = 5_000;
+/// The first turn of a task session.
+pub const TASK_START_PROMPT: &str = "Carry out the task in your brief. When it is finished, or cannot be \
+finished, report the outcome with chum.task.update.";
+/// The first turn after a task resumes (after a lease wait, a restart or an answered question).
+pub const TASK_CONTINUE_PROMPT: &str = "Continue the task in your brief from where it stopped. Check its \
+artifacts and actions before repeating any step, and report the outcome with chum.task.update.";
+/// Longest outcome summary taken from a session's final message.
+pub const MAX_OUTCOME_SUMMARY_CHARS: usize = 4000;
+
+/// Concurrency limits (§15.2). Both count tasks in `running`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CoordinatorLimits {
+    pub max_running: usize,
+    pub max_running_per_chum: usize,
+    pub lease_ttl_ms: i64,
+}
+pub const DEFAULT_COORDINATOR_LIMITS: CoordinatorLimits = CoordinatorLimits {
+    max_running: 4,
+    max_running_per_chum: 2,
+    lease_ttl_ms: crate::DEFAULT_LEASE_TTL_MS,
+};
+
+fn invalid(message: String) -> ErrorEnvelope {
+    ErrorEnvelope::new(ErrorCode::InvalidArgument, message).expect("non-empty message")
+}
+
+/// The lease names a task needs, from its input's `leases` list, deduplicated in order.
+pub fn task_lease_names(task: &Task) -> Result<Vec<LeaseName>, ErrorEnvelope> {
+    let Some(value) = task.input.as_ref().and_then(|i| i.get(LEASES_INPUT_KEY)) else {
+        return Ok(vec![]);
+    };
+    let items = value.as_array().ok_or_else(|| {
+        invalid(format!(
+            "Task {}: leases must be a list of resource names.",
+            task.id
+        ))
+    })?;
+    let mut names: Vec<LeaseName> = vec![];
+    for item in items {
+        let name = item
+            .as_str()
+            .and_then(|s| LeaseName::new(s).ok())
+            .ok_or_else(|| invalid(format!("Task {}: {item} is not a valid resource name.", task.id)))?;
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}
+
+/// When a batched event task may start (ADR-0019): its window must have closed.
+pub fn task_not_before(task: &Task) -> Option<EpochMs> {
+    EventTaskInput::from_task(task).and_then(|i| i.not_before)
+}
+
+/// Whether a queued task may move to `ready` now: its Chum is not paused and any batch window has closed.
+pub fn may_promote(task: &Task, chum_paused: bool, now: EpochMs) -> bool {
+    task.state == TaskState::Queued && !chum_paused && task_not_before(task).is_none_or(|at| at <= now)
+}
+
+/// Whether a task is waiting for the coordinator to start it: `ready`, or `blocked` on a lease or on the
+/// missing engine, which the coordinator retries itself.
+pub fn is_startable(task: &Task) -> bool {
+    match task.state {
+        TaskState::Ready => true,
+        // Other blocks (auth, subscription limits, budgets, an unavailable model) wait for the user or a
+        // reset rather than being retried on every pass.
+        TaskState::Blocked => task
+            .blocked
+            .as_ref()
+            .is_some_and(|b| b.reason == BlockedReason::LeaseHeld || *b == no_engine_block()),
+        _ => false,
+    }
+}
+
+/// The reason a task waits when the runtime has no engine to run it on.
+pub fn no_engine_block() -> BlockedInfo {
+    BlockedInfo {
+        reason: BlockedReason::ModelUnavailable,
+        message: NonEmpty::new(
+            "No model engine is set up yet, so this task is waiting; it starts once one is.",
+        )
+        .expect("message"),
+    }
+}
+
+/// What a finished turn means for its task, decided from the task as the turn left it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TurnVerdict {
+    /// The session moved the task itself (`chum.task.update`, an approval wait…): leave it.
+    Keep,
+    Succeed(TaskOutcome),
+    Fail(String),
+    Block(BlockedInfo),
+    /// The turn was interrupted: put the task back to `ready`.
+    Requeue,
+}
+
+fn inference_failure(f: &InferenceFailureMessage) -> Option<InferenceFailure> {
+    Some(match f {
+        InferenceFailureMessage::AuthRequired { detail } => InferenceFailure::AuthRequired {
+            detail: detail.clone(),
+        },
+        InferenceFailureMessage::ModelNotEntitled { model } => {
+            InferenceFailure::ModelNotEntitled { model: model.clone() }
+        }
+        InferenceFailureMessage::EffortUnsupported { model, effort } => InferenceFailure::EffortUnsupported {
+            model: model.clone(),
+            effort: effort.clone(),
+        },
+        InferenceFailureMessage::UsageLimit { resets_at } => InferenceFailure::UsageLimit {
+            resets_at: resets_at.and_then(|n| EpochMs::new(n.get() as i64).ok()),
+        },
+        InferenceFailureMessage::RateLimited { retry_after_ms } => InferenceFailure::RateLimited {
+            retry_after_ms: retry_after_ms.map(|n| n.get()),
+        },
+        InferenceFailureMessage::EngineError { .. } => return None,
+    })
+}
+
+/// The verdict for a turn of a task that is still `running`. A completed turn whose session did not
+/// report an outcome succeeds with the session's final message as its summary (ADR-0024).
+pub fn turn_verdict(task: &Task, result: &crate::TurnResult) -> TurnVerdict {
+    if task.state != TaskState::Running {
+        return TurnVerdict::Keep;
+    }
+    match result.status {
+        TurnStatus::Completed => {
+            let text = result.text.trim();
+            let summary = match text.char_indices().nth(MAX_OUTCOME_SUMMARY_CHARS) {
+                Some((i, _)) => text[..i].to_owned(),
+                None => text.to_owned(),
+            };
+            TurnVerdict::Succeed(TaskOutcome {
+                summary: if summary.is_empty() {
+                    "The task finished without a summary.".into()
+                } else {
+                    summary
+                },
+                artifacts: vec![],
+            })
+        }
+        TurnStatus::Interrupted => TurnVerdict::Requeue,
+        TurnStatus::Failed => match result.failure.as_ref().and_then(inference_failure) {
+            Some(f) => TurnVerdict::Block(block_for_inference_failure(&f).blocked),
+            None => TurnVerdict::Fail(match &result.failure {
+                Some(InferenceFailureMessage::EngineError { message }) if !message.trim().is_empty() => {
+                    format!("The model engine failed: {message}")
+                }
+                _ => "The model engine failed while working on this task.".into(),
+            }),
+        },
+    }
+}
+
+/// Apply a verdict: the task as it should be stored, or `None` for [`TurnVerdict::Keep`].
+pub fn apply_verdict(task: &Task, verdict: &TurnVerdict, at: EpochMs) -> Result<Option<Task>, ErrorEnvelope> {
+    let (to, blocked) = match verdict {
+        TurnVerdict::Keep => return Ok(None),
+        TurnVerdict::Succeed(_) => (TaskState::Succeeded, None),
+        TurnVerdict::Fail(_) => (TaskState::Failed, None),
+        TurnVerdict::Block(b) => (TaskState::Blocked, Some(b.clone())),
+        TurnVerdict::Requeue => (TaskState::Ready, None),
+    };
+    let mut next = transition_task(task, to, TransitionOptions { at, blocked })?.task;
+    match verdict {
+        TurnVerdict::Succeed(o) => next.outcome = Some(o.clone()),
+        TurnVerdict::Fail(m) => {
+            next.outcome = Some(TaskOutcome {
+                summary: m.clone(),
+                artifacts: vec![],
+            })
+        }
+        _ => {}
+    }
+    // Leases are held only while a task runs (ADR-0024).
+    next.leases.clear();
+    Ok(Some(next))
+}
+
+#[cfg(test)]
+#[path = "coordinator_tests.rs"]
+mod tests;

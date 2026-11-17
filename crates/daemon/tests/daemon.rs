@@ -8,6 +8,17 @@ use std::{
 };
 
 const MINUTE: i64 = 60_000;
+const ALL_STATES: [TaskState; 9] = [
+    TaskState::Queued,
+    TaskState::Ready,
+    TaskState::Running,
+    TaskState::WaitingInput,
+    TaskState::WaitingApproval,
+    TaskState::Blocked,
+    TaskState::Succeeded,
+    TaskState::Failed,
+    TaskState::Cancelled,
+];
 
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
@@ -89,9 +100,11 @@ async fn the_daemon_scheduler_turns_a_due_schedule_into_one_task() {
     d.repos.triggers.insert(&trigger).unwrap();
     rig.clock.advance(2 * MINUTE).await; // a rescan sees the trigger
     rig.clock.advance(40 * MINUTE).await;
-    let tasks = d.repos.tasks.list_by_state(&[TaskState::Queued], None).unwrap();
+    let tasks = d.repos.tasks.list_by_state(&ALL_STATES, None).unwrap();
     assert_eq!(tasks.len(), 1);
     assert_eq!(tasks[0].trigger_id.as_ref(), Some(&trigger.id));
+    // Without an engine the coordinator holds it with a plain reason.
+    assert_eq!(tasks[0].blocked, Some(openchums_core::no_engine_block()));
     let created: Vec<_> = rig
         .log
         .events()
@@ -107,7 +120,7 @@ async fn the_daemon_scheduler_turns_a_due_schedule_into_one_task() {
     let _still_referenced = daemon.scheduler.clone();
     daemon.shutdown().await;
     clock.advance(24 * 60 * MINUTE).await;
-    assert_eq!(tasks.list_by_state(&[TaskState::Queued], None).unwrap().len(), 1);
+    assert_eq!(tasks.list_by_state(&ALL_STATES, None).unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -177,4 +190,44 @@ async fn with_an_engine_the_daemon_runs_sessions_in_their_own_workspace_and_gate
         SessionState::Active,
         "records outlive the process"
     );
+}
+
+#[tokio::test]
+async fn with_an_engine_the_daemon_runs_a_queued_task_to_its_outcome() {
+    use openchums_engine::*;
+    let engine = FakeEngine::new(FakeEngineOptions {
+        script: Arc::new(|_, _| vec![FakeStep::Say("The export is done.".into())]),
+        ..Default::default()
+    });
+    let rig = start_with("daemon-test-passphrase-not-real-0005", Some(Arc::new(engine))).await;
+    let d = &rig.daemon;
+    let now = rig.clock.now();
+    let chum: Chum = serde_json::from_value(serde_json::json!({"id": "chum_000001", "name": "Ledger",
+        "timezone": "Europe/Paris", "locale": "fr-FR", "paused": false, "createdAt": now}))
+    .unwrap();
+    d.repos.chums.insert(&chum).unwrap();
+    let task: Task = serde_json::from_value(serde_json::json!({"id": "task_000001", "chumId": "chum_000001",
+        "idempotencyKey": "manual:test:1", "title": "Monthly export", "state": "queued", "leases": [],
+        "budget": {}, "routePolicy": {}, "createdAt": now, "updatedAt": now}))
+    .unwrap();
+    d.repos.tasks.insert_if_new(&task).unwrap();
+    // The coordinator's next rescan picks it up.
+    rig.clock.advance(5_000).await;
+    for _ in 0..400 {
+        if d.repos.tasks.get(&task.id).unwrap().unwrap().state == TaskState::Succeeded {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    let done = d.repos.tasks.get(&task.id).unwrap().unwrap();
+    assert_eq!(done.state, TaskState::Succeeded);
+    assert_eq!(done.outcome.unwrap().summary, "The export is done.");
+    let events: Vec<String> = rig
+        .log
+        .events()
+        .iter()
+        .map(|e| e["event"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(events.contains(&"task.started".to_owned()), "{events:?}");
+    rig.daemon.shutdown().await;
 }

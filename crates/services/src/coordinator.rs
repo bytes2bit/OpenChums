@@ -1,0 +1,491 @@
+//! The coordinator: the task execution loop (SPEC §6, §15.2, ADR-0024). It moves queued tasks to `ready`,
+//! starts ready tasks within the concurrency limits once their leases are held, runs each in its own task
+//! session, records usage, and applies the outcome. Plain code (INV-15).
+use crate::{NewSession, SessionManager, SessionTurn};
+use openchums_core::*;
+use openchums_protocol::*;
+use openchums_util::{TimerHandle, Timers};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex, Weak},
+};
+
+/// Runs a future to completion in the background (the composition root passes its async runtime).
+pub type Spawner = Arc<dyn Fn(BoxFuture<'static, ()>) + Send + Sync>;
+
+/// What the coordinator did, for logs and activity.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CoordinatorEvent {
+    Started { task: TaskId, session: SessionId },
+    Waiting { task: TaskId, blocked: BlockedInfo },
+    Finished { task: TaskId, state: TaskState },
+    Error { task: TaskId, error: ErrorEnvelope },
+}
+pub type CoordinatorObserver = Arc<dyn Fn(&CoordinatorEvent) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct CoordinatorDeps {
+    pub tx: Arc<dyn Transactor>,
+    pub tasks: Arc<dyn TaskRepository>,
+    pub chums: Arc<dyn ChumRepository>,
+    pub sessions: Arc<dyn SessionRepository>,
+    pub leases: Arc<dyn LeaseRepository>,
+    pub usage: Arc<dyn UsageRepository>,
+    /// None when no engine is configured: tasks then wait with `model_unavailable`.
+    pub manager: Option<Arc<SessionManager>>,
+    pub clock: Arc<dyn Clock>,
+    pub timers: Arc<dyn Timers>,
+    pub spawn: Spawner,
+    pub limits: CoordinatorLimits,
+    pub observer: Option<CoordinatorObserver>,
+}
+
+#[derive(Default)]
+struct State {
+    in_flight: HashSet<TaskId>,
+    timer: Option<TimerHandle>,
+    generation: u64,
+    stopped: bool,
+}
+
+pub struct Coordinator {
+    d: CoordinatorDeps,
+    state: Mutex<State>,
+    /// Serializes passes so two wake-ups never start the same task twice.
+    pass: Mutex<()>,
+}
+
+fn internal(message: &str) -> ErrorEnvelope {
+    ErrorEnvelope::new(ErrorCode::Internal, message).expect("non-empty message")
+}
+
+impl Coordinator {
+    pub fn new(d: CoordinatorDeps) -> Arc<Self> {
+        Arc::new(Self {
+            d,
+            state: Mutex::new(State::default()),
+            pass: Mutex::new(()),
+        })
+    }
+
+    fn emit(&self, e: CoordinatorEvent) {
+        if let Some(o) = &self.d.observer {
+            o(&e);
+        }
+    }
+
+    /// Whether a task's run is in progress in this process.
+    pub fn is_running(&self, id: &TaskId) -> bool {
+        self.state
+            .lock()
+            .expect("coordinator state")
+            .in_flight
+            .contains(id)
+    }
+
+    /// One pass: expire leases, promote queued tasks, and start what the limits allow. Returns the tasks
+    /// started.
+    pub fn tick(self: &Arc<Self>) -> PortResult<Vec<TaskId>> {
+        let _pass = self.pass.lock().expect("coordinator pass");
+        if self.state.lock().expect("coordinator state").stopped {
+            return Ok(vec![]);
+        }
+        let now = self.d.clock.now();
+        self.d.leases.expire(now)?;
+        let paused: HashMap<ChumId, bool> = self
+            .d
+            .chums
+            .list()?
+            .into_iter()
+            .map(|c| (c.id, c.paused))
+            .collect();
+        let is_paused = |id: &ChumId| paused.get(id).copied().unwrap_or(true);
+
+        for task in self.d.tasks.list_by_state(&[TaskState::Queued], None)? {
+            if may_promote(&task, is_paused(&task.chum_id), now) {
+                let next = transition_task(
+                    &task,
+                    TaskState::Ready,
+                    TransitionOptions {
+                        at: now,
+                        blocked: None,
+                    },
+                )?
+                .task;
+                self.d.tasks.update(&next)?;
+            }
+        }
+
+        let running = self.d.tasks.list_by_state(&[TaskState::Running], None)?;
+        let mut total = running.len();
+        let mut per_chum: HashMap<ChumId, usize> = HashMap::new();
+        for t in &running {
+            *per_chum.entry(t.chum_id.clone()).or_default() += 1;
+        }
+        let mut candidates: Vec<Task> = self
+            .d
+            .tasks
+            .list_by_state(&[TaskState::Ready, TaskState::Blocked], None)?
+            .into_iter()
+            .filter(is_startable)
+            .collect();
+        candidates.sort_by(|a, b| (a.created_at, a.id.as_str()).cmp(&(b.created_at, b.id.as_str())));
+        let mut started = vec![];
+        for task in candidates {
+            if total >= self.d.limits.max_running {
+                break;
+            }
+            if is_paused(&task.chum_id)
+                || per_chum.get(&task.chum_id).copied().unwrap_or(0) >= self.d.limits.max_running_per_chum
+                || self.is_running(&task.id)
+            {
+                continue;
+            }
+            if self.try_start(&task, now)? {
+                total += 1;
+                *per_chum.entry(task.chum_id.clone()).or_default() += 1;
+                self.state
+                    .lock()
+                    .expect("coordinator state")
+                    .in_flight
+                    .insert(task.id.clone());
+                started.push(task.id.clone());
+                let me = self.clone();
+                let id = task.id.clone();
+                (self.d.spawn)(Box::pin(async move { me.run(id).await }));
+            }
+        }
+        Ok(started)
+    }
+
+    /// Put a task in `blocked` with this reason, unless it already waits for exactly that.
+    fn block(&self, task: &Task, blocked: BlockedInfo, now: EpochMs) -> PortResult<()> {
+        if task.blocked.as_ref() == Some(&blocked) {
+            return Ok(());
+        }
+        let mut next = if task.state == TaskState::Blocked {
+            let mut t = task.clone();
+            t.blocked = Some(blocked.clone());
+            t.updated_at = now;
+            t
+        } else {
+            transition_task(
+                task,
+                TaskState::Blocked,
+                TransitionOptions {
+                    at: now,
+                    blocked: Some(blocked.clone()),
+                },
+            )?
+            .task
+        };
+        next.leases.clear();
+        self.d.tasks.update(&next)?;
+        self.emit(CoordinatorEvent::Waiting {
+            task: task.id.clone(),
+            blocked,
+        });
+        Ok(())
+    }
+
+    fn budget_use(&self, task: &Task, now: EpochMs) -> PortResult<BudgetUse> {
+        let turns = self
+            .d
+            .sessions
+            .list_by_task(&task.id)?
+            .iter()
+            .map(|s| s.turns.get())
+            .sum();
+        let records = self.d.usage.list(&UsageRepositoryFilter {
+            chum_id: None,
+            task_id: Some(task.id.clone()),
+            since: None,
+        })?;
+        Ok(BudgetUse {
+            tokens: sum_usage(&records).tokens,
+            turns,
+            specialist_calls: 0,
+            retries: 0,
+            elapsed_ms: now.get().saturating_sub(task.created_at.get()) as u64,
+        })
+    }
+
+    /// Start a task if it can run now: an engine exists, its budget is not spent and all its leases are
+    /// free. Otherwise it waits in `blocked` with the reason. Returns whether it moved to `running`.
+    fn try_start(&self, task: &Task, now: EpochMs) -> PortResult<bool> {
+        if self.d.manager.is_none() {
+            self.block(task, no_engine_block(), now)?;
+            return Ok(false);
+        }
+        let names = match task_lease_names(task) {
+            Ok(n) => n,
+            Err(e) => {
+                let blocked = BlockedInfo {
+                    reason: BlockedReason::MissingInput,
+                    message: NonEmpty::new(e.message()).expect("non-empty message"),
+                };
+                self.block(task, blocked, now)?;
+                return Ok(false);
+            }
+        };
+        if let Some(blocked) = check_task_budget(&task.budget, &self.budget_use(task, now)?) {
+            self.block(task, blocked, now)?;
+            return Ok(false);
+        }
+        let mut started = false;
+        self.d.tx.transaction(&mut || {
+            started = false;
+            if !names.is_empty() {
+                let ttl = self.d.limits.lease_ttl_ms;
+                if let AcquireResult::Conflicts(conflicts) =
+                    self.d.leases.acquire(&names, &task.id, now, ttl)?
+                {
+                    let first = &conflicts[0];
+                    let holder = self.d.tasks.get(&first.holder_task_id)?;
+                    let title = holder.as_ref().map(|h| h.title.to_string());
+                    return self.block(task, lease_held_block(first, title.as_deref()), now);
+                }
+            }
+            let mut next = transition_task(
+                task,
+                TaskState::Running,
+                TransitionOptions {
+                    at: now,
+                    blocked: None,
+                },
+            )?
+            .task;
+            next.leases = names.clone();
+            self.d.tasks.update(&next)?;
+            started = true;
+            Ok(())
+        })?;
+        Ok(started)
+    }
+
+    /// Keep a running task's leases alive until the returned handle is cancelled.
+    fn heartbeat(self: &Arc<Self>, task: TaskId) -> TimerHandle {
+        let every = (self.d.limits.lease_ttl_ms / 3).max(1);
+        let weak: Weak<Self> = Arc::downgrade(self);
+        let handle = TimerHandle::new();
+        fn arm(weak: Weak<Coordinator>, task: TaskId, every: i64, handle: TimerHandle) {
+            let Some(me) = weak.upgrade() else { return };
+            let at = EpochMs::new(me.d.clock.now().get().saturating_add(every)).expect("bounded time");
+            let inner = handle.clone();
+            let timer = me.d.timers.at(
+                at,
+                Box::new(move || {
+                    if inner.is_cancelled() {
+                        return;
+                    }
+                    if let Some(me) = weak.upgrade() {
+                        let _ =
+                            me.d.leases
+                                .heartbeat(&task, me.d.clock.now(), me.d.limits.lease_ttl_ms);
+                        arm(weak, task, every, inner);
+                    }
+                }),
+            );
+            // Cancelling the outer handle stops the chain at its next firing.
+            drop(timer);
+        }
+        arm(weak, task, every, handle.clone());
+        handle
+    }
+
+    /// Run a started task: one turn in its task session, then apply the outcome and release its leases.
+    async fn run(self: Arc<Self>, id: TaskId) {
+        let beat = self.heartbeat(id.clone());
+        if let Err(e) = self.run_turn(&id).await {
+            self.emit(CoordinatorEvent::Error {
+                task: id.clone(),
+                error: e,
+            });
+            // Whatever happened, a task this run left in `running` goes back to `ready`.
+            let _ = self.requeue(&id);
+        }
+        beat.cancel();
+        self.state
+            .lock()
+            .expect("coordinator state")
+            .in_flight
+            .remove(&id);
+        let _ = self.tick();
+    }
+
+    fn requeue(&self, id: &TaskId) -> PortResult<()> {
+        let now = self.d.clock.now();
+        self.d.tx.transaction(&mut || {
+            let Some(task) = self.d.tasks.get(id)? else {
+                return Ok(());
+            };
+            if task.state == TaskState::Running {
+                let next = apply_verdict(&task, &TurnVerdict::Requeue, now)?.expect("requeued");
+                self.d.tasks.update(&next)?;
+            }
+            self.d.leases.release(id)
+        })
+    }
+
+    async fn run_turn(&self, id: &TaskId) -> PortResult<()> {
+        let manager = self
+            .d
+            .manager
+            .clone()
+            .ok_or_else(|| internal("No engine is configured."))?;
+        let task = self
+            .d
+            .tasks
+            .get(id)?
+            .ok_or_else(|| internal("A started task disappeared."))?;
+        // Continue in the owning session when it is still active, otherwise start a fresh one.
+        let owner = match &task.owner_session_id {
+            Some(s) => self
+                .d
+                .sessions
+                .get(s)?
+                .filter(|s| s.state == SessionState::Active),
+            None => None,
+        };
+        let resumed = owner.is_some() || !self.d.sessions.list_by_task(id)?.is_empty();
+        let session = match owner {
+            Some(s) => s.id,
+            None => {
+                manager
+                    .create(NewSession {
+                        chum_id: task.chum_id.clone(),
+                        kind: SessionKind::Task,
+                        task_id: Some(id.clone()),
+                    })
+                    .await?
+                    .id
+            }
+        };
+        self.emit(CoordinatorEvent::Started {
+            task: id.clone(),
+            session: session.clone(),
+        });
+        let prompt = if resumed {
+            TASK_CONTINUE_PROMPT
+        } else {
+            TASK_START_PROMPT
+        };
+        let turn = manager.send(&session, prompt, TurnHandlers::default()).await?;
+        let session = turn.rotated_to.clone().unwrap_or(session);
+        self.record_usage(&task, &session, &turn)?;
+        let now = self.d.clock.now();
+        let mut finished = None;
+        self.d.tx.transaction(&mut || {
+            let current = self
+                .d
+                .tasks
+                .get(id)?
+                .ok_or_else(|| internal("A running task disappeared."))?;
+            let verdict = turn_verdict(&current, &turn.result);
+            let next = match apply_verdict(&current, &verdict, now)? {
+                Some(next) => next,
+                None if current.leases.is_empty() => current,
+                None => {
+                    let mut next = current;
+                    next.leases.clear();
+                    next
+                }
+            };
+            self.d.tasks.update(&next)?;
+            self.d.leases.release(id)?;
+            finished = Some(next);
+            Ok(())
+        })?;
+        let finished = finished.expect("set in the transaction");
+        if finished.owner_session_id.is_none() {
+            // The task is done with this session (terminal, or back to ready).
+            let _ = manager.close(&session).await;
+        }
+        self.emit(CoordinatorEvent::Finished {
+            task: id.clone(),
+            state: finished.state,
+        });
+        Ok(())
+    }
+
+    fn record_usage(&self, task: &Task, session: &SessionId, turn: &SessionTurn) -> PortResult<()> {
+        let now = self.d.clock.now();
+        for u in &turn.result.usage {
+            let n = normalize_provider_usage(&ProviderUsage {
+                input_tokens: u.usage.input_tokens.map(|v| v.get()),
+                cached_input_tokens: u.usage.cached_input_tokens.map(|v| v.get()),
+                cache_write_tokens: u.usage.cache_write_tokens.map(|v| v.get()),
+                output_tokens: u.usage.output_tokens.map(|v| v.get()),
+                reasoning_tokens: u.usage.reasoning_tokens.map(|v| v.get()),
+            });
+            self.d.usage.insert(&UsageRecord {
+                turn_id: turn.turn_id.clone(),
+                session_id: session.clone(),
+                chum_id: task.chum_id.clone(),
+                task_id: Some(task.id.clone()),
+                routine_id: task.trigger_id.clone(),
+                category: UsageCategory::Execution,
+                family: u.model.family,
+                model_id: u.model.model_id.clone(),
+                effort: u.model.effort.clone(),
+                input_tokens: n.input_tokens,
+                output_tokens: n.output_tokens,
+                cache_read_tokens: n.cache_read_tokens,
+                cache_write_tokens: n.cache_write_tokens,
+                reasoning_tokens: n.reasoning_tokens,
+                quota_snapshot: None,
+                recorded_at: now,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Run a pass now and then every [`COORDINATOR_RESCAN_MS`].
+    pub fn start(self: &Arc<Self>) -> PortResult<Vec<TaskId>> {
+        self.state.lock().expect("coordinator state").stopped = false;
+        let started = self.tick()?;
+        self.arm();
+        Ok(started)
+    }
+
+    fn arm(self: &Arc<Self>) {
+        let at = EpochMs::new(self.d.clock.now().get().saturating_add(COORDINATOR_RESCAN_MS))
+            .expect("bounded wake time");
+        let generation = {
+            let mut s = self.state.lock().expect("coordinator state");
+            if s.stopped {
+                return;
+            }
+            if let Some(old) = s.timer.take() {
+                old.cancel();
+            }
+            s.generation += 1;
+            s.generation
+        };
+        let weak = Arc::downgrade(self);
+        let handle = self.d.timers.at(
+            at,
+            Box::new(move || {
+                if let Some(me) = weak.upgrade() {
+                    let _ = me.tick();
+                    me.arm();
+                }
+            }),
+        );
+        let mut s = self.state.lock().expect("coordinator state");
+        if s.stopped || s.generation != generation {
+            handle.cancel();
+        } else {
+            s.timer = Some(handle);
+        }
+    }
+
+    /// Stop starting tasks. Runs in progress finish their current turn.
+    pub fn stop(&self) {
+        let mut s = self.state.lock().expect("coordinator state");
+        s.stopped = true;
+        if let Some(t) = s.timer.take() {
+            t.cancel();
+        }
+    }
+}

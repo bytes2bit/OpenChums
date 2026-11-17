@@ -29,3 +29,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0021](0021-files-connector-and-staging.md) Files connector and staging | D-12, §7.4, §10.1 / S-059 | Default |
 | [0022](0022-scheduler-cursor-and-catch-up.md) Scheduler cursor, catch-up and wake-ups | §6.2, INV-08 / S-061 | Default |
 | [0023](0023-session-lifecycle-and-rotation.md) Session lifecycle, rotation and the handoff note | §7.1, §7.2, INV-07 / S-062 | Default |
+| [0024](0024-coordinator-execution-loop.md) Coordinator execution loop, leases and turn outcomes | §6.3, §15.2, INV-09 / S-063 | Default |

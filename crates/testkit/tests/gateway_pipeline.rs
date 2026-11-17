@@ -157,7 +157,7 @@ async fn wait_timeout_and_user_denial_execute_nothing() {
 async fn tainted_session_cannot_use_matching_grant() {
     let f = Fixture::new();
     f.grant(json!({}));
-    f.control.state.lock().unwrap().tainted = true;
+    f.taint(&ses());
     let r = f
         .pipeline
         .handle(f.call(write(), json!({"path":"reports/daily.xlsx"})))

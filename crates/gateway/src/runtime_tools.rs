@@ -1,6 +1,6 @@
 //! Six session-scoped runtime tools. No secret, grant or policy repositories are reachable here.
 use crate::{
-    GatewaySession,
+    GatewaySession, TaintSource, TaintTracker,
     pipeline::{decode, fault, text},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -23,7 +23,8 @@ pub struct RuntimeToolsDeps {
     pub artifacts: Arc<dyn ArtifactStore>,
     pub messages: Arc<dyn MessageRepository>,
     pub alerts: Arc<dyn AlertRepository>,
-    pub session_tainted: Arc<dyn Fn(&SessionId) -> bool + Send + Sync>,
+    /// Reads and records session taint (§10.5, ADR-0016); exposes no grant, policy or secret.
+    pub taint: TaintTracker,
     pub is_user_message: UserMessageCheck,
     pub notifier: Option<Arc<dyn Notifier>>,
 }
@@ -140,7 +141,9 @@ pub fn runtime_tools() -> Vec<ToolDescriptor> {
         effect: Some(effect),
         destination_params: None,
         account: None,
-        output_trust: None,
+        // The runtime writes these results. `chum.artifact.get` records taint itself when it returns a
+        // tainted artifact's content (ADR-0016).
+        output_trust: Some(OutputTrust::Trusted),
     })
     .collect()
 }
@@ -194,6 +197,12 @@ impl RuntimeClient {
                     || mt.ends_with("/xml")
                     || mt.ends_with("+xml")
                     || mt == "application/csv";
+                if found.artifact.provenance.tainted {
+                    // Recorded before the content is returned; on failure the content is withheld.
+                    self.d
+                        .taint
+                        .mark(&self.s.session_id, TaintSource::Artifact(&a.sha256))?;
+                }
                 let output = if textual {
                     String::from_utf8_lossy(&found.bytes).into_owned()
                 } else {
@@ -212,7 +221,7 @@ impl RuntimeClient {
                 if bytes.len() > 8 * 1024 * 1024 {
                     return Ok(fail("Artifact too large."));
                 }
-                let mut provenance = json!({"inputs":a.inputs.unwrap_or_default(),"tainted":(self.d.session_tainted)(&self.s.session_id)});
+                let mut provenance = json!({"inputs":a.inputs.unwrap_or_default(),"tainted":self.d.taint.is_tainted(&self.s.session_id)?});
                 if let Some(t) = &self.s.task_id {
                     provenance["taskId"] = json!(t);
                 }
@@ -295,7 +304,7 @@ impl RuntimeClient {
                         active.as_ref(),
                         &proposal,
                         &ProposalSource {
-                            tainted: (self.d.session_tainted)(&self.s.session_id),
+                            tainted: self.d.taint.is_tainted(&self.s.session_id)?,
                             user_message_ids: user_message_ids.clone(),
                         },
                         self.d.ids.next::<MemoryId>().map_err(|_| fault("invalid id"))?,

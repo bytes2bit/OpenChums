@@ -1,5 +1,5 @@
 //! Durable action outbox and policy pipeline (ADR-0011, INV-01/02/03/08).
-use crate::{GatewayCall, GatewaySession};
+use crate::{GatewayCall, GatewaySession, TaintSource, TaintTracker};
 use openchums_core::*;
 use openchums_protocol::*;
 use openchums_util::Timers;
@@ -12,7 +12,6 @@ use std::{
 pub trait PipelineControl: Send + Sync {
     fn runtime_paused(&self) -> bool;
     fn chum(&self, id: &ChumId) -> PortResult<Option<Chum>>;
-    fn session_tainted(&self, id: &SessionId) -> bool;
     fn skill_status(&self, id: Option<&TaskId>) -> Option<SkillStatus>;
     fn deny_rules(&self, id: &ChumId) -> Vec<DenyRule>;
     fn scope(&self, id: &ChumId, namespace: &str) -> AuthorizedScope;
@@ -38,6 +37,7 @@ pub struct ActionPipelineDeps {
     pub audit: Arc<dyn AuditLog>,
     pub artifacts: Arc<dyn ArtifactStore>,
     pub control: Arc<dyn PipelineControl>,
+    pub taint: TaintTracker,
     pub executor: Executor,
     pub observe_effect: Option<EffectObserver>,
     pub notifier: Option<Arc<dyn Notifier>>,
@@ -51,9 +51,11 @@ pub struct ApproveInput {
     pub payload_hash: Sha256,
     pub ttl_ms: Option<i64>,
 }
+/// A tool result and whether it carries connector-authored content (as opposed to runtime text).
+type Reply = (ToolCallResult, bool);
 pub struct ActionPipeline {
     d: ActionPipelineDeps,
-    waiters: Mutex<BTreeMap<ActionId, tokio::sync::oneshot::Sender<ToolCallResult>>>,
+    waiters: Mutex<BTreeMap<ActionId, tokio::sync::oneshot::Sender<Reply>>>,
 }
 pub(crate) fn fault(s: impl Into<String>) -> ErrorEnvelope {
     ErrorEnvelope::new(ErrorCode::Internal, openchums_util::redact(&s.into())).expect("static error")
@@ -115,14 +117,39 @@ impl ActionPipeline {
             ));
         }
         let decision = self.decide(&call.session, &call.tool, &content, effect)?;
-        if !is_external_effect(effect) {
-            return self
-                .run_internal(&call.session, &call.tool, &content, effect, &decision, client)
-                .await;
+        let (result, from_connector) = if !is_external_effect(effect) {
+            self.run_internal(&call.session, &call.tool, &content, effect, &decision, client)
+                .await?
+        } else {
+            let action = self.record(&call.session, &call.tool, &content, effect)?;
+            self.advance(action, &call.tool, &content, decision, client, true)
+                .await?
+        };
+        Ok(self.deliver(&call.session, &call.tool, result, from_connector))
+    }
+    /// The only place results reach the calling session. Untrusted connector content is first recorded as
+    /// taint; if that fails, the content is withheld (§10.5, ADR-0016).
+    fn deliver(
+        &self,
+        s: &GatewaySession,
+        t: &ToolDescriptor,
+        r: ToolCallResult,
+        from_connector: bool,
+    ) -> ToolCallResult {
+        if !from_connector || !output_taints_session(t) {
+            return r;
         }
-        let action = self.record(&call.session, &call.tool, &content, effect)?;
-        self.advance(action, &call.tool, &content, decision, client, true)
-            .await
+        match self.d.taint.mark(&s.session_id, TaintSource::ToolOutput(&t.name)) {
+            Ok(()) => r,
+            Err(_) => text(
+                format!(
+                    "The {} call completed, but its output was withheld: the runtime could not record that this session read untrusted content. Do not retry.",
+                    t.name
+                ),
+                true,
+                Some(json!({"status":"withheld"})),
+            ),
+        }
     }
     pub async fn approve(&self, id: &ActionId, input: ApproveInput) -> PortResult<Action> {
         let now = self.d.clock.now();
@@ -149,15 +176,15 @@ impl ActionPipeline {
         })?;
         let (content, tool) = self.load(&approved)?;
         let client = (self.d.executor)(tool_namespace(&approved.tool), &Self::session_of(&approved));
-        let result = if let Some(c) = client {
+        let (result, from_connector) = if let Some(c) = client {
             match self.execute(approved.clone(), &tool, &content, c, false).await {
                 Ok(r) => r,
                 Err(e) => return self.settled_elsewhere(id, approved.state, e),
             }
         } else {
-            self.unavailable(&approved)
+            (self.unavailable(&approved), false)
         };
-        self.wake(id, result);
+        self.wake(id, result, from_connector);
         self.get(id)
     }
     pub fn deny(&self, id: &ActionId, client_id: &ClientId) -> PortResult<Action> {
@@ -180,6 +207,7 @@ impl ActionPipeline {
                 true,
                 Some(json!({"status":"denied"})),
             ),
+            false,
         );
         Ok(denied)
     }
@@ -213,8 +241,8 @@ impl ActionPipeline {
             return Ok(a);
         };
         if a.state == ActionState::Approved && a.approval.is_some() {
-            let r = self.execute(a, &tool, &content, client, false).await?;
-            self.wake(id, r);
+            let (r, from_connector) = self.execute(a, &tool, &content, client, false).await?;
+            self.wake(id, r, from_connector);
             return self.get(id);
         }
         let decision = self.decide(&session, &tool, &content, a.effect_class)?;
@@ -247,7 +275,7 @@ impl ActionPipeline {
     ) -> PortResult<PolicyDecision> {
         let now = self.d.clock.now();
         let chum = self.d.control.chum(&s.chum_id)?;
-        let tainted = self.d.control.session_tainted(&s.session_id);
+        let tainted = self.d.taint.is_tainted(&s.session_id)?;
         let scope = check_scope(
             &ScopeRequest {
                 account: c.account.clone(),
@@ -309,20 +337,26 @@ impl ActionPipeline {
         effect: EffectClass,
         d: &PolicyDecision,
         client: Arc<dyn ConnectorClient>,
-    ) -> PortResult<ToolCallResult> {
+    ) -> PortResult<Reply> {
         if d.mode == PolicyMode::Hold {
-            return Ok(text(
-                format!("Paused ({}); nothing was done.", d.reason),
-                true,
-                Some(json!({"status":"held"})),
+            return Ok((
+                text(
+                    format!("Paused ({}); nothing was done.", d.reason),
+                    true,
+                    Some(json!({"status":"held"})),
+                ),
+                false,
             ));
         }
         if d.mode == PolicyMode::Deny {
             self.d.audit.append(&decode(json!({"id":self.d.ids.next::<AuditId>().map_err(|_|fault("invalid id"))?,"at":self.d.clock.now(),"actor":{"kind":"runtime"},"what":"tool.deny","refs":{"sessionId":s.session_id,"tool":t.name,"rule":d.rule.to_string()},"hashes":[]}))?)?;
-            return Ok(text(
-                format!("Not allowed: {}. Nothing was done.", d.reason),
-                true,
-                Some(json!({"status":"denied"})),
+            return Ok((
+                text(
+                    format!("Not allowed: {}. Nothing was done.", d.reason),
+                    true,
+                    Some(json!({"status":"denied"})),
+                ),
+                false,
             ));
         }
         let call = ConnectorToolCall {
@@ -334,9 +368,10 @@ impl ActionPipeline {
             ),
             effect,
         };
-        match client.call_tool(call).await {
-            Ok(r) => Ok(r),
-            Err(e) => Ok(text(
+        // Connector error text is connector content too (ADR-0016).
+        let r = match client.call_tool(call).await {
+            Ok(r) => r,
+            Err(e) => text(
                 format!(
                     "The {} call failed: {}",
                     t.name,
@@ -344,8 +379,9 @@ impl ActionPipeline {
                 ),
                 true,
                 Some(json!({"status":"failed"})),
-            )),
-        }
+            ),
+        };
+        Ok((r, true))
     }
     fn record(
         &self,
@@ -357,7 +393,7 @@ impl ActionPipeline {
         let now = self.d.clock.now();
         let id = self.d.ids.next::<ActionId>().map_err(|_| fault("invalid id"))?;
         let hash = payload_hash(c);
-        let tainted = self.d.control.session_tainted(&s.session_id);
+        let tainted = self.d.taint.is_tainted(&s.session_id)?;
         let mut value = json!({"id":id,"chumId":s.chum_id,"taskId":s.task_id,"sessionId":s.session_id,"tool":t.name,"effectClass":effect,"payloadHash":hash,"idempotencyKey":action_idempotency_key(&id),"state":"proposed","tainted":tainted,"createdAt":now,"updatedAt":now});
         if let Some(a) = &c.account {
             value["account"] = json!(a);
@@ -400,17 +436,20 @@ impl ActionPipeline {
         d: PolicyDecision,
         client: Arc<dyn ConnectorClient>,
         may_wait: bool,
-    ) -> PortResult<ToolCallResult> {
+    ) -> PortResult<Reply> {
         let now = self.d.clock.now();
         match d.mode {
             PolicyMode::Hold => {
-                return Ok(text(
-                    format!(
-                        "Paused ({}); action {} is held and nothing was done.",
-                        d.reason, a.id
+                return Ok((
+                    text(
+                        format!(
+                            "Paused ({}); action {} is held and nothing was done.",
+                            d.reason, a.id
+                        ),
+                        true,
+                        Some(json!({"status":"held","actionId":a.id})),
                     ),
-                    true,
-                    Some(json!({"status":"held","actionId":a.id})),
+                    false,
                 ));
             }
             PolicyMode::Deny => {
@@ -424,10 +463,13 @@ impl ActionPipeline {
                     self.d.actions.update(&denied, a.state)?;
                     self.audit_action(&denied, "action.deny", json!({"kind":"runtime"}))
                 })?;
-                return Ok(text(
-                    format!("Not allowed: {}. Nothing was done.", d.reason),
-                    true,
-                    Some(json!({"status":"denied","actionId":a.id})),
+                return Ok((
+                    text(
+                        format!("Not allowed: {}. Nothing was done.", d.reason),
+                        true,
+                        Some(json!({"status":"denied","actionId":a.id})),
+                    ),
+                    false,
                 ));
             }
             PolicyMode::Notify => {
@@ -492,12 +534,12 @@ impl ActionPipeline {
                     let _ = done.send(());
                 }),
             );
-            let result = tokio::select! {r=rx=>r.unwrap_or_else(|_|pending.clone()),_=timeout=>pending};
+            let result = tokio::select! {r=rx=>r.unwrap_or_else(|_|(pending.clone(),false)),_=timeout=>(pending,false)};
             timer.cancel();
             self.waiters.lock().unwrap().remove(&a.id);
             return Ok(result);
         }
-        Ok(pending)
+        Ok((pending, false))
     }
     async fn execute(
         &self,
@@ -506,7 +548,7 @@ impl ActionPipeline {
         c: &ActionContent,
         client: Arc<dyn ConnectorClient>,
         alert_at_execution: bool,
-    ) -> PortResult<ToolCallResult> {
+    ) -> PortResult<Reply> {
         let now = self.d.clock.now();
         if a.approval.is_some() {
             let check = check_approval(&a, c, now);
@@ -521,10 +563,13 @@ impl ActionPipeline {
                     self.d.actions.update(&voided, a.state)?;
                     self.audit_action(&voided, "action.void", json!({"kind":"runtime"}))
                 })?;
-                return Ok(text(
-                    format!("The approval is void ({why}); nothing was done."),
-                    true,
-                    Some(json!({"status":state,"actionId":a.id})),
+                return Ok((
+                    text(
+                        format!("The approval is void ({why}); nothing was done."),
+                        true,
+                        Some(json!({"status":state,"actionId":a.id})),
+                    ),
+                    false,
                 ));
             }
         } else if a.grant_id.is_none() {
@@ -592,13 +637,16 @@ impl ActionPipeline {
                     self.audit_action(&doubt, "action.in_doubt", json!({"kind":"runtime"}))
                 })?;
                 self.notify(alert).await;
-                return Ok(text(
-                    format!(
-                        "The outcome of {} is unknown. Do not retry: the runtime will check whether it happened.",
-                        a.id
+                return Ok((
+                    text(
+                        format!(
+                            "The outcome of {} is unknown. Do not retry: the runtime will check whether it happened.",
+                            a.id
+                        ),
+                        true,
+                        Some(json!({"status":"in_doubt","actionId":a.id})),
                     ),
-                    true,
-                    Some(json!({"status":"in_doubt","actionId":a.id})),
+                    false,
                 ));
             }
         };
@@ -631,7 +679,7 @@ impl ActionPipeline {
                 json!({"kind":"runtime"}),
             )
         })?;
-        Ok(r)
+        Ok((r, true))
     }
     fn make_alert(&self, a: &Action, kind: &str, title: &str, body: &str) -> PortResult<Alert> {
         decode(
@@ -688,9 +736,10 @@ impl ActionPipeline {
             let _ = n.notify(a).await;
         }
     }
-    fn wake(&self, id: &ActionId, r: ToolCallResult) {
+    /// Hands a result to a call still waiting for this action; that call delivers it (and records any taint).
+    fn wake(&self, id: &ActionId, r: ToolCallResult, from_connector: bool) {
         if let Some(tx) = self.waiters.lock().unwrap().remove(id) {
-            let _ = tx.send(r);
+            let _ = tx.send((r, from_connector));
         }
     }
     fn session_of(a: &Action) -> GatewaySession {

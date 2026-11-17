@@ -63,7 +63,7 @@ Extend this table in the same commit that introduces a path.
 | `crates/util` (`openchums-util`) | present | redaction registry, `Timers`, system clock |
 | `crates/store` (`openchums-store`) | present | `store`: SQLite + files, migrations, repositories, secret stores, recovery |
 | `crates/engine` (`openchums-engine`) | present | `engine`, `engine-fake`: turn runner, E1–E6 contract suite, fake engine, gateway MCP client |
-| `crates/gateway` (`openchums-gateway`) | present | `gateway`: session MCP endpoint, tool surfaces, action pipeline, `chum.*` tools |
+| `crates/gateway` (`openchums-gateway`) | present | `gateway`: session MCP endpoint, tool surfaces, action pipeline, `chum.*` tools, taint tracking |
 | `crates/testkit` (`openchums-testkit`) | present | `testkit`: fake clock/IDs, temp home, scenario harness; cross-crate and scenario tests in `tests/` |
 | `crates/connector-host` | planned (S-054) | `connector-host`: manifests, lifecycle, supervision, MCP clients, events, trust |
 | `crates/services` | planned (S-061) | scheduler + event router, coordinator, session manager |

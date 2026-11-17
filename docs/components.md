@@ -11,7 +11,7 @@ in [AGENTS.md](../AGENTS.md); keep both in sync.
 | util | `crates/util` | Redaction registry, `Timers`, system clock | No | INV-05 |
 | store | `crates/store` | SQLite (WAL, `rusqlite`) + filesystem persistence, migrations, repositories, secret stores, recovery primitives | No | §4.5, INV-05, INV-07 |
 | engine | `crates/engine` | `AgentEngine` adapters, the E1–E6 contract suite, the scripted fake engine, the gateway MCP client; later the Codex bridge client | Fake: no | §4.3 |
-| gateway | `crates/gateway` | Per-session loopback MCP endpoint (`rmcp`), tool surfaces, action pipeline, `chum.*` tools, current taint input (tracking starts S-053) | No | INV-01–05 |
+| gateway | `crates/gateway` | Per-session loopback MCP endpoint (`rmcp`), tool surfaces, action pipeline, `chum.*` tools, session taint tracking (ADR-0016) | No | INV-01–05 |
 | connector-host | `crates/connector-host` (S-054) | Manifests, install lifecycle, process supervision, MCP clients, event ingestion, trust tiers | No | §11, INV-13 |
 | scheduler, coordinator, session manager | `crates/services` (S-061) | Triggers → tasks; task execution loop with leases and budgets; session lifecycle | No (INV-15) | §6, §7 |
 | runtime (daemon) | `crates/daemon` (S-060) | `openchumsd` (thin binary over a library): config, logging, supervisor, composition root, restart recovery | No | §4.2, §15 |

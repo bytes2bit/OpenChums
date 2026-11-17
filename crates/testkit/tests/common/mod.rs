@@ -12,6 +12,8 @@ pub use std::sync::{
 pub struct RecordingConnector {
     pub calls: Mutex<Vec<ConnectorToolCall>>,
     pub mode: Mutex<String>,
+    /// Text returned instead of `did <tool>`, e.g. third-party content with an injected instruction.
+    pub reply: Mutex<Option<String>>,
 }
 impl ConnectorClient for RecordingConnector {
     fn call_tool(&self, call: ConnectorToolCall) -> BoxFuture<'_, PortResult<ToolCallResult>> {
@@ -19,13 +21,18 @@ impl ConnectorClient for RecordingConnector {
             let tool = call.tool.clone();
             self.calls.lock().unwrap().push(call);
             let mode = self.mode.lock().unwrap().clone();
+            let reply = self.reply.lock().unwrap().clone();
             if mode == "throw" {
-                return Err(ErrorEnvelope::new(ErrorCode::Unavailable, "connection reset").unwrap());
+                let msg = reply.unwrap_or_else(|| "connection reset".into());
+                return Err(ErrorEnvelope::new(ErrorCode::Unavailable, msg).unwrap());
             }
+            let text = match (mode.as_str(), reply) {
+                (_, Some(r)) => r,
+                ("error", None) => "provider refused".into(),
+                _ => format!("did {tool}"),
+            };
             Ok(ToolCallResult {
-                content: vec![
-                    json!({"type":"text","text":if mode=="error"{"provider refused".into()}else{format!("did {tool}")}}),
-                ],
+                content: vec![json!({"type":"text","text":text})],
                 is_error: mode == "error",
                 structured_content: None,
             })
@@ -37,7 +44,6 @@ impl ConnectorClient for RecordingConnector {
 }
 pub struct ControlState {
     pub runtime_paused: bool,
-    pub tainted: bool,
     pub skill: Option<SkillStatus>,
     pub deny_rules: Vec<DenyRule>,
     pub destinations: Option<Vec<String>>,
@@ -52,9 +58,6 @@ impl PipelineControl for Control {
     }
     fn chum(&self, id: &ChumId) -> PortResult<Option<Chum>> {
         self.chums.get(id)
-    }
-    fn session_tainted(&self, _: &SessionId) -> bool {
-        self.state.lock().unwrap().tainted
     }
     fn skill_status(&self, _: Option<&TaskId>) -> Option<SkillStatus> {
         self.state.lock().unwrap().skill
@@ -99,8 +102,12 @@ pub fn tool(name: &str, effect: Option<EffectClass>, dest: Option<&str>) -> Tool
         output_trust: None,
     }
 }
+/// Status-only results, so the fixture's write tools declare trusted output (ADR-0016).
 pub fn write() -> ToolDescriptor {
-    tool("files.write", Some(EffectClass::ExternalReversible), Some("path"))
+    ToolDescriptor {
+        output_trust: Some(OutputTrust::Trusted),
+        ..tool("files.write", Some(EffectClass::ExternalReversible), Some("path"))
+    }
 }
 pub fn read() -> ToolDescriptor {
     tool("files.read", Some(EffectClass::Read), Some("path"))
@@ -108,6 +115,7 @@ pub fn read() -> ToolDescriptor {
 pub fn send() -> ToolDescriptor {
     ToolDescriptor {
         account: Some(AccountRef::new("acct:mail.work").unwrap()),
+        output_trust: Some(OutputTrust::Trusted),
         ..tool("mail.send", Some(EffectClass::ExternalIrreversible), Some("to"))
     }
 }
@@ -141,7 +149,6 @@ impl Fixture {
             chums: sc.repos.chums.clone(),
             state: Mutex::new(ControlState {
                 runtime_paused: false,
-                tainted: false,
                 skill: Some(SkillStatus::Verified),
                 deny_rules: vec![],
                 destinations: None,
@@ -160,6 +167,13 @@ impl Fixture {
             audit: sc.repos.audit.clone(),
             artifacts: sc.repos.artifacts.clone(),
             control: control.clone(),
+            taint: TaintTracker {
+                clock: sc.clock.clone(),
+                ids: sc.ids.clone(),
+                tx: Arc::new(sc.db.clone()),
+                sessions: sc.repos.sessions.clone(),
+                audit: sc.repos.audit.clone(),
+            },
             executor: Arc::new(move |ns, _| {
                 if is_up.load(Ordering::SeqCst) && matches!(ns, "files" | "mail") {
                     Some(cc.clone() as Arc<dyn ConnectorClient>)
@@ -236,7 +250,6 @@ impl Fixture {
         g
     }
     pub fn runtime_deps(&self) -> RuntimeToolsDeps {
-        let control = self.control.clone();
         let messages = self.sc.repos.messages.clone();
         RuntimeToolsDeps {
             clock: self.sc.clock.clone(),
@@ -249,7 +262,7 @@ impl Fixture {
             artifacts: self.sc.repos.artifacts.clone(),
             messages: self.sc.repos.messages.clone(),
             alerts: self.sc.repos.alerts.clone(),
-            session_tainted: Arc::new(move |_| control.state.lock().unwrap().tainted),
+            taint: self.deps.taint.clone(),
             is_user_message: Arc::new(move |chum, id| {
                 messages
                     .list_by_chum(chum, None, None)
@@ -262,6 +275,23 @@ impl Fixture {
     }
     pub fn runtime_client(&self) -> Arc<dyn ConnectorClient> {
         runtime_tool_client(self.runtime_deps(), self.session())
+    }
+    /// Marks a session tainted as if it had read untrusted content.
+    pub fn taint(&self, id: &SessionId) {
+        self.sc.repos.sessions.mark_tainted(id).unwrap();
+    }
+    pub fn is_tainted(&self, id: &SessionId) -> bool {
+        self.sc.repos.sessions.get(id).unwrap().unwrap().tainted
+    }
+    pub fn taint_audits(&self) -> Vec<AuditEntry> {
+        self.sc
+            .repos
+            .audit
+            .list(None)
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.what.as_str() == "session.taint")
+            .collect()
     }
 }
 pub async fn run(c: &dyn ConnectorClient, name: &str, args: Value) -> ToolCallResult {

@@ -6,3 +6,5 @@ mod pipeline;
 pub use pipeline::*;
 mod runtime_tools;
 pub use runtime_tools::*;
+mod taint;
+pub use taint::*;

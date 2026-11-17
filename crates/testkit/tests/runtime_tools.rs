@@ -116,7 +116,7 @@ async fn inv_16_artifacts_round_trip_only_inside_chum() {
 #[tokio::test]
 async fn inv_11_tainted_memory_ceiling_and_search_preserve_label() {
     let f = Fixture::new();
-    f.control.state.lock().unwrap().tainted = true;
+    f.taint(&ses());
     let c = f.runtime_client();
     let r=run(c.as_ref(),"chum.memory.propose",json!({"kind":"fact","subjectKey":"report.daily.input_folder","statement":"Inputs arrive in /srv/in","epistemic":"observed","provenance":[{"kind":"connector_resource","ref":"mail:<m1@example.test>"}]})).await;
     assert_eq!(

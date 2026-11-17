@@ -7,6 +7,7 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
 | --- | --- | --- |
 | `src/store` | SQLite + filesystem persistence, migrations, repositories, secret store, recovery | S-030 → S-039 |
 | `src/engine` | `AgentEngine` adapters: event validation, turn runner, E1–E6 contract suite (fake engine from S-041) | S-040 → |
+| `src/gateway` | Per-session loopback MCP endpoint (official SDK), pinned tool surfaces, action pipeline | S-050 → |
 | `src/util` | Shared helpers usable by every subsystem (`redact`, `Timers`, `systemClock`) | as needed |
 
 **Public API.** `src/index.ts` re-exports each subsystem's `index.ts`.
@@ -42,11 +43,21 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
 - `engine/fake.ts` — `FakeEngine`: scripted turns (`say`, `call`, `approve`/`onApprove`, `fail`, `usage`, `wait`), tool calls
   through an injected `ToolInvoker` (the gateway's MCP client in the running system), explicit auth/model/effort
   failures, reports only the counters it is configured to report. Passes the contract suite.
+- `engine/mcp-invoker.ts` — `connectGateway(spec)` / `mcpToolInvoker()`: a standard MCP client of the session
+  gateway, so the fake engine reaches tools the same way the harness does (E1).
 
-**Dependencies.** `@openchums/protocol`, `@openchums/core`, `zod` (schema types in generic helpers), Node built-ins
-(`node:sqlite`, `node:fs`, …).
+- `gateway/server.ts` — `Gateway`: one listener on 127.0.0.1 (ephemeral port by default) serving `/mcp/<sessionId>`
+  with the SDK's low-level `Server` and a stateless Streamable HTTP transport per request (JSON responses, Host
+  header checked). `openSession` issues a random bearer token (digest kept, constant-time compare, registered for
+  redaction) and pins the session's tool surface; `closeSession` revokes it; `refreshCapabilities` pins added tools
+  as the next version. Every listing and call re-reads `permitted(session)`, so revocations apply at once. Calls to
+  visible tools go to the injected `dispatch` (the action pipeline from S-051).
 
-**Invariants/scenarios.** INV-05 (secrets outside SQLite), INV-07 (runtime owns truth), INV-08 (uniqueness in the
-database). SC-01–SC-03 at M1.
+**Dependencies.** `@openchums/protocol`, `@openchums/core`, `zod` (schema types in generic helpers),
+`@modelcontextprotocol/sdk` (official MCP SDK: gateway server, MCP clients; D-05), Node built-ins
+(`node:sqlite`, `node:fs`, `node:http`, …).
+
+**Invariants/scenarios.** INV-01 (gateway is the only tool endpoint), INV-05 (secrets outside SQLite; gateway
+tokens redacted), INV-07 (runtime owns truth), INV-08 (uniqueness in the database). SC-01–SC-03 at M1.
 
 **Validation.** `pnpm check`. Tests use temporary directories and never touch a real home.

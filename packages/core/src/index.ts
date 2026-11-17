@@ -13,4 +13,5 @@ export * from "./routing.ts";
 export * from "./skill.ts";
 export * from "./status.ts";
 export * from "./task.ts";
+export * from "./tools.ts";
 export * from "./trigger.ts";

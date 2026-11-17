@@ -37,6 +37,9 @@ implement. Deterministic and I/O-free: time and identifiers arrive through `Cloc
   `chooseRoute` (reasons, escalation cap, budgets, return to base, no Astra, explicit `model_unavailable`).
 - `cache-plan.ts` — per-family append-only continuations, opaque scoped `cacheKeyFor`, `planTurn` with explicit
   boundaries (new continuation, prefix/model/effort change), `recordTurn`, `rotationDue` (INV-17).
+- `tools.ts` — session tool surface (§4.4, §7.6 item 5): `permittedTools` (Chum-enabled ∩ skill needs ∩ not denied,
+  sorted), `pinSurface` (capability version + schema hash), `visibleTools` (revocations immediate), `diffSurface`,
+  `nextSurface` (additions only through a new version).
 
 **Dependencies.** `@openchums/protocol` only. No Node I/O built-ins; `node:crypto` for hashing only (rule 2 in
 `AGENTS.md`).

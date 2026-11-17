@@ -10,6 +10,9 @@ Rust bridge contract is generated from them (S-081). No business logic.
 - `errors.ts` — `ErrorCode`, `BlockedReason` (§6.1), `ErrorEnvelope`, `blockedError`.
 - `result.ts` — `Result`, `ok`, `err`, `unwrap`.
 - `ports.ts` — `Clock`, `IdGen` (PLAN §1.6).
+- `entities.ts` — one schema per SPEC §5 entity (`ENTITY_SCHEMAS`), plus shared value types (`ToolName`,
+  `EffectClass`, `SkillPin`, `LeaseName`, `ModelRole`, `ModelFamily`, `Effort`, `Metric`, …). Fixtures in
+  `test/fixtures/entities.ts` hold one valid and one invalid example per entity.
 
 **Schema library.** zod 4 (also used by the official MCP TypeScript SDK; has built-in JSON Schema export for docs and Rust bindings).
 

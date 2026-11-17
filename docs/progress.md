@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-011
+Next step: S-012
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -16,7 +16,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-006 | d811269 | 2026-11-17 | `pnpm deps` enforces AGENTS.md dependency rules; tests show illegal imports fail. Rust rule 6 activates at S-081. |
 | S-007 | 3d8ca74 | 2026-11-17 | GitHub Actions CI (not run: nothing is pushed) + `pnpm check:commits` + local `commit-msg` hook. |
 | S-008 | 28ce443 | 2026-11-17 | ADR template + ADR-0001…0009 for D-04–D-07, D-09–D-10, D-33–D-36. |
-| S-010 | (this) | 2026-11-17 | Protocol primitives: branded IDs, `EpochMs`, `TimeZone`, error envelope with `BlockedReason`, `Result`, `Clock`/`IdGen`. |
+| S-010 | 8d16c45 | 2026-11-17 | Protocol primitives: branded IDs, `EpochMs`, `TimeZone`, error envelope with `BlockedReason`, `Result`, `Clock`/`IdGen`. |
+| S-011 | (this) | 2026-11-17 | 18 entity schemas (§5) with valid/invalid fixtures; INV-05 field-name test. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
@@ -29,5 +30,6 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 
 ## Notes for the next session
 - Upstream inspection (S-001, shallow clone of `openai/codex` HEAD `d32c2ba608b18f82c92cb266ab51060d4059212c`, 2026-11-17): `codex-rs/` is a 174-crate Cargo workspace pinned to Rust 1.99.1; licence Apache-2.0 with a `NOTICE` file. The normal-dependency closure of `codex-core` + `codex-login` is 97 crates. It excludes `cli`, `tui`, `exec`, `app-server` and `app-server-client`, but **includes `codex-app-server-protocol`** (types only; `core` uses `TurnStatus`, `ThreadHistoryBuilder`, `ServerNotification`, `build_turns_from_rollout_items`, `ThreadArchivedNotification` in 5 files). S-080 must decide whether to retain that types crate or patch the 5 call sites; it is not the App Server implementation.
+- Data-model details decided in S-011 (spec silent): model roles are `base`/`specialist_code`/`specialist_analysis` mapped by config to families `luna`/`terra`/`sol` (no Astra family; Astra-looking model IDs rejected); effort is an open slug validated against account capabilities (upstream has none…ultra/persistent/custom); `Metric` is provider/estimated/unavailable; message content is inline text or an artifact ref; skills are per Chum (`SkillVersion.chumId`).
 - Layout chosen: pnpm workspace of TypeScript packages under `packages/`, created only as steps need them; the reduced Rust harness fork and headless bridge go under `harness/` at S-081. Rationale is recorded in `AGENTS.md`.
 - Toolchain on this machine: Node 26.13.1 (LTS "Lithium", has `node:sqlite` with FTS5 and `Temporal`), pnpm 12.19.0 installed user-locally at `~/.local/bin/pnpm`, rustup with 1.97.1 and 1.99.1.

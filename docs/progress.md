@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-002
+Next step: S-003
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -8,7 +8,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | Step | Commit | Date | Note |
 | --- | --- | --- | --- |
 | S-000 | e895da0 | 2026-11-17 | Repo initialized on `main`; README states extraction scope and D-28 licence status. |
-| S-001 | (this) | 2026-11-17 | Upstream inspected at `openai/codex@d32c2ba6`; layout chosen (see notes). |
+| S-001 | fa9ece8 | 2026-11-17 | Upstream inspected at `openai/codex@d32c2ba6`; layout chosen (see notes). |
+| S-002 | (this) | 2026-11-17 | Root `AGENTS.md` with layout rationale, dependency rules, workflow; `CLAUDE.md` imports it. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

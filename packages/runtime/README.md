@@ -6,6 +6,7 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
 | Directory | Component | Status |
 | --- | --- | --- |
 | `src/store` | SQLite + filesystem persistence, migrations, repositories, secret store, recovery | S-030 → S-039 |
+| `src/engine` | `AgentEngine` adapters: event validation, turn runner, E1–E6 contract suite (fake engine from S-041) | S-040 → |
 | `src/util` | Shared helpers usable by every subsystem (`redact`) | as needed |
 
 **Public API.** `src/index.ts` re-exports each subsystem's `index.ts`.
@@ -34,6 +35,10 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
 - `store/recovery.ts` — `recoverOnOpen`: `executing` actions → `in_doubt` (never retried), expired leases released.
 - `util/redact.ts` — `registerSecret` / `redact`: every secret the store touches is registered and scrubbed from
   any text before it is logged (INV-05).
+
+- `engine/turn.ts` — `validatedEvents` (schema-checked), `runTurn` (folds a turn; policy answers approvals, default deny).
+- `engine/contract.ts` — `runEngineContract(harness)`: E1–E6 checks as data, shared by the fake engine, the Codex
+  bridge and `doctor`.
 
 **Dependencies.** `@openchums/protocol`, `@openchums/core`, `zod` (schema types in generic helpers), Node built-ins
 (`node:sqlite`, `node:fs`, …).

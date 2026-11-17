@@ -49,6 +49,8 @@ Only rows marked *present* exist. Extend this table in the same commit that intr
 | --- | --- | --- |
 | `SPEC.md`, `PLAN.md`, `README.md` | present | contract, plan |
 | `docs/` | present | progress log, ADRs, generated docs, upstream provenance |
+| `.github/workflows/ci.yml` | present | CI: `pnpm install --frozen-lockfile`, `pnpm check`, commit-message check |
+| `.githooks/` | present | local git hooks (`commit-msg`) |
 | `scripts/` | present | repo tooling run by Node directly (`scripts/lib` pure logic, `scripts/test` tests) |
 | `packages/protocol` | present | `protocol`: primitives, entity schemas, Client API and bridge message schemas |
 | `packages/core` | present | `core`: pure domain logic and port interfaces |
@@ -105,6 +107,8 @@ pnpm lives at `~/.local/bin/pnpm` — put `~/.local/bin` on `PATH`). Rust/Cargo 
 | `pnpm typecheck` | `tsc -p tsconfig.json` (TypeScript 7, no emit) over every package, connector and script. |
 | `pnpm lint` | `biome check .` — lint + formatting check for TS/JSON (Markdown is not formatted by tooling). |
 | `pnpm format` | `biome check --write .` — apply formatting and safe fixes. |
+| `pnpm check:commits [<range>]` | Validates commit messages (PLAN §1.3) over a git range (default: all of `HEAD`). |
+| `git config core.hooksPath .githooks` | Enables the local `commit-msg` hook that runs the same check (already set in this clone). |
 | `pnpm test` | `vitest run` over `packages/*/test`, `connectors/*/test`, `scripts/test`. |
 
 Default checks are offline: no network, no credentials, fake engine. Live verification is opt-in only

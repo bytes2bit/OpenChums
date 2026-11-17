@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-007
+Next step: S-008
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -13,7 +13,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-003 | 2a57fa4 | 2026-11-17 | pnpm workspace, TS 7 strict typecheck, Biome lint/format, Vitest; `pnpm check` green. |
 | S-004 | 13baa07 | 2026-11-17 | `docs/components.md` index + README outline; no scaffolding helper (not useful for this layout). |
 | S-005 | 50d2833 | 2026-11-17 | `packages/protocol` and `packages/core` skeletons; cross-package `.ts` imports verified under Node type stripping. |
-| S-006 | (this) | 2026-11-17 | `pnpm deps` enforces AGENTS.md dependency rules; tests show illegal imports fail. Rust rule 6 activates at S-081. |
+| S-006 | d811269 | 2026-11-17 | `pnpm deps` enforces AGENTS.md dependency rules; tests show illegal imports fail. Rust rule 6 activates at S-081. |
+| S-007 | (this) | 2026-11-17 | GitHub Actions CI (not run: nothing is pushed) + `pnpm check:commits` + local `commit-msg` hook. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

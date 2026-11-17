@@ -1,12 +1,7 @@
-node_modules/
-dist/
-coverage/
-*.tsbuildinfo
 .openchums-home/
 .env
 .env.*
 *.log
-# Rust build output (harness, from S-081)
 target/
 # Editor/OS
 .DS_Store

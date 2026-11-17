@@ -1,0 +1,39 @@
+#![forbid(unsafe_code)]
+
+use std::{
+    env,
+    process::{Command, ExitCode},
+};
+
+fn run() -> Result<(), String> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    if args != ["check"] {
+        return Err("usage: cargo xtask check".into());
+    }
+    for args in [
+        vec!["fmt", "--all", "--check"],
+        vec!["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
+        vec!["test", "--workspace"],
+    ] {
+        eprintln!("+ cargo {}", args.join(" "));
+        let status = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .args(&args)
+            .env("CARGO_NET_OFFLINE", "true")
+            .status()
+            .map_err(|e| format!("could not run cargo: {e}"))?;
+        if !status.success() {
+            return Err(format!("cargo {} failed ({status})", args.join(" ")));
+        }
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}

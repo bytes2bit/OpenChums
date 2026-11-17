@@ -60,8 +60,8 @@ step's tests with the same INV/SC IDs, and fills its row here. Rows read `pendin
 
 | Step | Port commit | Rust location | Tests (TS → Rust) | Note |
 | --- | --- | --- | --- | --- |
-| S-008 | (this) | `docs/` | — | Owner decision recorded: ADR-0012 (Rust daemon), ADR-0013 (`rusqlite`); SPEC v0.6, PLAN, AGENTS.md, components index. |
-| S-003 | pending | workspace, `xtask/` | — | Cargo workspace, toolchain pin, `cargo xtask check`; TS tooling removed. |
+| S-008 | 4938233 | `docs/` | — | Owner decision recorded: ADR-0012 (Rust daemon), ADR-0013 (`rusqlite`); SPEC v0.6, PLAN, AGENTS.md, components index. |
+| S-003 | (this) | workspace, `xtask/` | — | Cargo workspace, pinned 1.99.1, offline fmt/Clippy/test gate; TS tooling and node_modules removed; POSIX bootstrap hook. CI switches at S-007. |
 | S-004 | pending | crate READMEs | — | |
 | S-005 | pending | `crates/protocol`, `crates/core` | — | |
 | S-006 | pending | `xtask` deps | 7 → | |

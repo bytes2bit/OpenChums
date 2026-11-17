@@ -1,8 +1,0 @@
-packages:
-  - packages/*
-  - connectors/*
-
-# Supply-chain hygiene (mirrors upstream Codex): only resolve releases older than 7 days,
-# build scripts only where explicitly allowed.
-minimumReleaseAge: 10080
-strictDepBuilds: true

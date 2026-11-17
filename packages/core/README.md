@@ -20,6 +20,7 @@ implement. Deterministic and I/O-free: time and identifiers arrive through `Cloc
   `evaluatePolicy` implementing the §10.2 order with alert timing (INV-02).
 - `grant.ts` — `matchGrant` (named refusal reasons), `findMatchingGrant` (deterministic order), `localDayStart`
   for daily limits in the Chum's zone.
+- `memory.ts` — `applyLabelCeiling`, `planMemoryWrite` (supersession by subject key), `phraseWithLabel` (INV-11).
 
 **Dependencies.** `@openchums/protocol` only. No Node I/O built-ins; `node:crypto` for hashing only (rule 2 in
 `AGENTS.md`).

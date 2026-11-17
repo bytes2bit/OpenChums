@@ -1,0 +1,541 @@
+{
+  "Chum": {
+    "valid": {
+      "id": "chum_000001",
+      "name": "Ledger",
+      "timezone": "Europe/Paris",
+      "locale": "fr-FR",
+      "paused": false,
+      "createdAt": 1763337600000
+    },
+    "invalid": {
+      "id": "chum_000001",
+      "name": "Ledger",
+      "timezone": "Nowhere/Land",
+      "locale": "fr-FR",
+      "paused": false,
+      "createdAt": 1763337600000
+    },
+    "why": "time zone must be IANA"
+  },
+  "Responsibility": {
+    "valid": {
+      "id": "resp_000001",
+      "chumId": "chum_000001",
+      "title": "Daily report",
+      "description": "",
+      "triggerIds": [
+        "trg_000001"
+      ],
+      "skillNames": [
+        "quantity-report"
+      ]
+    },
+    "invalid": {
+      "id": "resp_000001",
+      "chumId": "chum_000001",
+      "title": "Daily report",
+      "description": "",
+      "triggerIds": [],
+      "skillNames": [
+        "Quantity Report"
+      ]
+    },
+    "why": "skill names are slugs"
+  },
+  "Trigger": {
+    "valid": {
+      "id": "trg_000001",
+      "chumId": "chum_000001",
+      "title": "Weekday 07:30",
+      "spec": {
+        "kind": "schedule",
+        "cron": "30 7 * * 1-5"
+      }
+    },
+    "invalid": {
+      "id": "trg_000001",
+      "chumId": "chum_000001",
+      "title": "Bad",
+      "spec": {
+        "kind": "schedule",
+        "cron": "every morning"
+      }
+    },
+    "why": "cron must have five fields"
+  },
+  "Event": {
+    "valid": {
+      "id": "evt_000001",
+      "source": "mail",
+      "type": "message.received",
+      "externalId": "<abc@example.test>",
+      "receivedAt": 1763337600000
+    },
+    "invalid": {
+      "id": "evt_000001",
+      "source": "mail",
+      "type": "message.received",
+      "externalId": "",
+      "receivedAt": 1763337600000
+    },
+    "why": "external id is required for dedupe"
+  },
+  "Task": {
+    "valid": {
+      "id": "task_000001",
+      "chumId": "chum_000001",
+      "idempotencyKey": "trg_000001:1763366400000",
+      "title": "Daily report",
+      "state": "blocked",
+      "blocked": {
+        "reason": "missing_input",
+        "message": "Put the input files in the usual folder."
+      },
+      "leases": [
+        "report:daily"
+      ],
+      "budget": {
+        "tokens": 50000
+      },
+      "routePolicy": {},
+      "createdAt": 1763337600000,
+      "updatedAt": 1763337600000
+    },
+    "invalid": {
+      "id": "task_000001",
+      "chumId": "chum_000001",
+      "idempotencyKey": "k",
+      "title": "Daily report",
+      "state": "blocked",
+      "leases": [],
+      "budget": {},
+      "routePolicy": {},
+      "createdAt": 1763337600000,
+      "updatedAt": 1763337600000
+    },
+    "why": "blocked tasks carry a reason"
+  },
+  "Session": {
+    "valid": {
+      "id": "ses_000001",
+      "chumId": "chum_000001",
+      "kind": "task",
+      "taskId": "task_000001",
+      "state": "active",
+      "tainted": false,
+      "continuations": [
+        {
+          "family": "luna",
+          "ref": "resp_abc"
+        }
+      ],
+      "turns": 0,
+      "createdAt": 1763337600000
+    },
+    "invalid": {
+      "id": "ses_000001",
+      "chumId": "chum_000001",
+      "kind": "task",
+      "state": "active",
+      "tainted": false,
+      "continuations": [],
+      "turns": 0,
+      "createdAt": 1763337600000
+    },
+    "why": "task sessions belong to a task"
+  },
+  "ModelRoute": {
+    "valid": {
+      "id": "route_000001",
+      "sessionId": "ses_000001",
+      "role": "base",
+      "family": "luna",
+      "resolvedModelId": "gpt-luna-6",
+      "effort": "medium",
+      "reason": "routine",
+      "budget": {},
+      "createdAt": 1763337600000
+    },
+    "invalid": {
+      "id": "route_000001",
+      "sessionId": "ses_000001",
+      "role": "base",
+      "family": "luna",
+      "resolvedModelId": "gpt-6.1-astra",
+      "effort": "medium",
+      "reason": "routine",
+      "budget": {},
+      "createdAt": 1763337600000
+    },
+    "why": "Astra is never selectable (INV-18)"
+  },
+  "PromptPrefixVersion": {
+    "valid": {
+      "id": "pfx_000001",
+      "chumId": "chum_000001",
+      "profileHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "instructionsHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "skillPins": [
+        {
+          "name": "quantity-report",
+          "version": 2
+        }
+      ],
+      "toolSchemaHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "serializationVersion": 1,
+      "createdAt": 1763337600000
+    },
+    "invalid": {
+      "id": "pfx_000001",
+      "chumId": "chum_000001",
+      "profileHash": "not-a-hash",
+      "instructionsHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "skillPins": [],
+      "toolSchemaHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "serializationVersion": 1,
+      "createdAt": 1763337600000
+    },
+    "why": "hashes are sha256 hex"
+  },
+  "UsageRecord": {
+    "valid": {
+      "turnId": "turn_000001",
+      "sessionId": "ses_000001",
+      "chumId": "chum_000001",
+      "category": "execution",
+      "family": "luna",
+      "modelId": "gpt-luna-6",
+      "effort": "low",
+      "inputTokens": {
+        "availability": "provider",
+        "value": 1200
+      },
+      "outputTokens": {
+        "availability": "provider",
+        "value": 80
+      },
+      "cacheReadTokens": {
+        "availability": "unavailable"
+      },
+      "cacheWriteTokens": {
+        "availability": "unavailable"
+      },
+      "reasoningTokens": {
+        "availability": "estimated",
+        "value": 30
+      },
+      "recordedAt": 1763337600000
+    },
+    "invalid": {
+      "turnId": "turn_000001",
+      "sessionId": "ses_000001",
+      "chumId": "chum_000001",
+      "category": "execution",
+      "family": "luna",
+      "modelId": "gpt-luna-6",
+      "effort": "low",
+      "inputTokens": {
+        "availability": "provider",
+        "value": 1200
+      },
+      "outputTokens": {
+        "availability": "provider",
+        "value": 80
+      },
+      "cacheReadTokens": {
+        "availability": "unavailable",
+        "value": 0
+      },
+      "cacheWriteTokens": {
+        "availability": "unavailable"
+      },
+      "reasoningTokens": {
+        "availability": "unavailable"
+      },
+      "recordedAt": 1763337600000
+    },
+    "why": "an unavailable metric has no value (never zero)"
+  },
+  "Message": {
+    "valid": {
+      "id": "msg_000001",
+      "chumId": "chum_000001",
+      "seq": 1,
+      "sessionId": "ses_000001",
+      "role": "user",
+      "content": {
+        "text": "let's do today's quantity report"
+      },
+      "clientId": "client_000001",
+      "createdAt": 1763337600000
+    },
+    "invalid": {
+      "id": "msg_000001",
+      "chumId": "chum_000001",
+      "seq": 0,
+      "sessionId": "ses_000001",
+      "role": "user",
+      "content": {
+        "text": "hi"
+      },
+      "createdAt": 1763337600000
+    },
+    "why": "sequence numbers start at 1"
+  },
+  "MemoryRecord": {
+    "valid": {
+      "id": "mem_000001",
+      "chumId": "chum_000001",
+      "kind": "fact",
+      "subjectKey": "report.daily.input_folder",
+      "statement": "Daily inputs arrive in ~/Inbox/Reports.",
+      "epistemic": "user_stated",
+      "provenance": [
+        {
+          "kind": "message",
+          "ref": "msg_000001"
+        }
+      ],
+      "scope": "chum",
+      "createdAt": 1763337600000
+    },
+    "invalid": {
+      "id": "mem_000001",
+      "chumId": "chum_000001",
+      "kind": "fact",
+      "subjectKey": "report.daily.input_folder",
+      "statement": "x",
+      "epistemic": "certain",
+      "provenance": [
+        {
+          "kind": "message",
+          "ref": "msg_000001"
+        }
+      ],
+      "scope": "chum",
+      "createdAt": 1763337600000
+    },
+    "why": "epistemic label must be one of the five (INV-11)"
+  },
+  "SkillVersion": {
+    "valid": {
+      "chumId": "chum_000001",
+      "name": "quantity-report",
+      "version": 1,
+      "contentHash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "status": "provisional",
+      "createdAt": 1763337600000,
+      "meta": {
+        "description": "Daily quantity report",
+        "inputs": [],
+        "outputs": [],
+        "checks": [
+          {
+            "name": "totals",
+            "description": "Totals reconcile"
+          }
+        ],
+        "neededTools": [
+          "files.read"
+        ],
+        "statusHistory": [
+          {
+            "status": "draft",
+            "at": 1763337600000
+          }
+        ],
+        "provenance": []
+      }
+    },
+    "invalid": {
+      "chumId": "chum_000001",
+      "name": "quantity-report",
+      "version": 0,
+      "contentHash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "status": "provisional",
+      "createdAt": 1763337600000,
+      "meta": {
+        "description": "x",
+        "inputs": [],
+        "outputs": [],
+        "checks": [],
+        "neededTools": [],
+        "statusHistory": [],
+        "provenance": []
+      }
+    },
+    "why": "versions are positive integers"
+  },
+  "Artifact": {
+    "valid": {
+      "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "chumId": "chum_000001",
+      "mediaType": "text/csv",
+      "size": 1024,
+      "provenance": {
+        "inputs": [
+          "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        ],
+        "skill": {
+          "name": "quantity-report",
+          "version": 1
+        },
+        "scriptHash": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "createdAt": 1763337600000
+    },
+    "invalid": {
+      "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "chumId": "chum_000001",
+      "mediaType": "csv",
+      "size": 1024,
+      "provenance": {
+        "inputs": []
+      },
+      "createdAt": 1763337600000
+    },
+    "why": "media type is type/subtype"
+  },
+  "Action": {
+    "valid": {
+      "id": "act_000001",
+      "chumId": "chum_000001",
+      "taskId": "task_000001",
+      "sessionId": "ses_000001",
+      "tool": "mail.send",
+      "effectClass": "external.irreversible",
+      "account": "acct:mail:work",
+      "destination": "boss@example.test",
+      "payloadHash": "2222222222222222222222222222222222222222222222222222222222222222",
+      "idempotencyKey": "act_000001",
+      "state": "awaiting_approval",
+      "tainted": false,
+      "createdAt": 1763337600000,
+      "updatedAt": 1763337600000
+    },
+    "invalid": {
+      "id": "act_000001",
+      "chumId": "chum_000001",
+      "taskId": "task_000001",
+      "sessionId": "ses_000001",
+      "tool": "send",
+      "effectClass": "external.irreversible",
+      "payloadHash": "2222222222222222222222222222222222222222222222222222222222222222",
+      "idempotencyKey": "act_000001",
+      "state": "awaiting_approval",
+      "tainted": false,
+      "createdAt": 1763337600000,
+      "updatedAt": 1763337600000
+    },
+    "why": "tools are namespaced connector.tool"
+  },
+  "Grant": {
+    "valid": {
+      "id": "grant_000001",
+      "chumId": "chum_000001",
+      "tool": "mail.send",
+      "constraints": {
+        "destinations": [
+          "boss@example.test"
+        ]
+      },
+      "effectCeiling": "external.irreversible",
+      "expiresAt": 1771113600000,
+      "dailyLimit": 1,
+      "allowTainted": false,
+      "createdByClientId": "client_000001",
+      "createdAt": 1763337600000
+    },
+    "invalid": {
+      "id": "grant_000001",
+      "chumId": "chum_000001",
+      "tool": "mail.send",
+      "constraints": {},
+      "effectCeiling": "external.irreversible",
+      "expiresAt": 1763337600000,
+      "dailyLimit": 1,
+      "allowTainted": false,
+      "createdByClientId": "client_000001",
+      "createdAt": 1763337600000
+    },
+    "why": "irreversible grants need exact destinations"
+  },
+  "Alert": {
+    "valid": {
+      "id": "alert_000001",
+      "chumId": "chum_000001",
+      "kind": "approval_request",
+      "actionId": "act_000001",
+      "state": "unread",
+      "title": "Send the daily report?",
+      "body": "",
+      "createdAt": 1763337600000
+    },
+    "invalid": {
+      "id": "alert_000001",
+      "chumId": "chum_000001",
+      "kind": "approval_request",
+      "state": "unread",
+      "title": "Send?",
+      "body": "",
+      "createdAt": 1763337600000
+    },
+    "why": "action alerts reference their action"
+  },
+  "ConnectorInstall": {
+    "valid": {
+      "id": "conn_000001",
+      "connector": "files",
+      "version": "0.1.0",
+      "packageHash": "3333333333333333333333333333333333333333333333333333333333333333",
+      "trustTier": "builtin",
+      "state": "enabled",
+      "enabledTools": [
+        "files.read"
+      ],
+      "accountRefs": [],
+      "installedAt": 1763337600000
+    },
+    "invalid": {
+      "id": "conn_000001",
+      "connector": "files",
+      "version": "0.1.0",
+      "packageHash": "3333333333333333333333333333333333333333333333333333333333333333",
+      "trustTier": "trusted",
+      "state": "enabled",
+      "enabledTools": [],
+      "accountRefs": [],
+      "installedAt": 1763337600000
+    },
+    "why": "trust tier is builtin | pinned | untrusted"
+  },
+  "AuditEntry": {
+    "valid": {
+      "id": "audit_000001",
+      "at": 1763337600000,
+      "actor": {
+        "kind": "client",
+        "id": "client_000001"
+      },
+      "what": "grant.create",
+      "refs": {
+        "grantId": "grant_000001"
+      },
+      "hashes": []
+    },
+    "invalid": {
+      "id": "audit_000001",
+      "at": 1763337600000,
+      "actor": {
+        "kind": "client"
+      },
+      "what": "grant.create",
+      "refs": {},
+      "payload": {
+        "body": "secret"
+      }
+    },
+    "why": "audit entries never hold payload content"
+  }
+}

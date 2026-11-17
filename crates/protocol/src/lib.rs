@@ -9,6 +9,7 @@
 //! own_task(ChumId::new("chum_abc123").unwrap());
 //! ```
 
+mod entities;
 mod errors;
 mod ids;
 mod ports;
@@ -16,6 +17,7 @@ mod result;
 mod time;
 mod validation;
 
+pub use entities::*;
 pub use errors::*;
 pub use ids::*;
 pub use ports::*;

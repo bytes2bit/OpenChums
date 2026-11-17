@@ -6,7 +6,7 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
 | Directory | Component | Status |
 | --- | --- | --- |
 | `src/store` | SQLite + filesystem persistence, migrations, repositories, secret store, recovery | S-030 → S-039 |
-| `src/util` | Shared helpers usable by every subsystem | as needed |
+| `src/util` | Shared helpers usable by every subsystem (`redact`) | as needed |
 
 **Public API.** `src/index.ts` re-exports each subsystem's `index.ts`.
 - `store/db.ts` — `openDatabase` (WAL, foreign keys, `transaction` with nesting), `journalMode`.
@@ -27,6 +27,10 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
 - `store/repos-control.ts` — `actionRepository` (immutable tool/payload hash/idempotency key, unique key,
   grant execution counts), `grantRepository`, `alertRepository`, `connectorRepository`, `auditLog` (append-only:
   no update/delete in the API and SQLite triggers refuse both).
+- `store/secrets.ts` — `keychainSecretStore` (Secret Service via `secret-tool` / macOS `security`, values over
+  stdin), `encryptedFileSecretStore` (AES-256-GCM vault, scrypt key from a start-time passphrase), `keychainAvailable`.
+- `util/redact.ts` — `registerSecret` / `redact`: every secret the store touches is registered and scrubbed from
+  any text before it is logged (INV-05).
 
 **Dependencies.** `@openchums/protocol`, `@openchums/core`, `zod` (schema types in generic helpers), Node built-ins
 (`node:sqlite`, `node:fs`, …).

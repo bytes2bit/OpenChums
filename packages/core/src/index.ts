@@ -1,5 +1,6 @@
 export * from "./action.ts";
 export * from "./budget.ts";
+export * from "./cache-plan.ts";
 export * from "./canonical.ts";
 export * from "./context.ts";
 export * from "./cron.ts";

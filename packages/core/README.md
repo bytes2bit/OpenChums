@@ -35,6 +35,8 @@ implement. Deterministic and I/O-free: time and identifiers arrive through `Cloc
   Repository ports are synchronous (SQLite via `node:sqlite`); engine/connector/notifier ports are async.
 - `routing.ts` — `DEFAULT_ROUTING_CONFIG` (Luna base, Terra code, Sol analysis), `validateRoutingConfig`,
   `chooseRoute` (reasons, escalation cap, budgets, return to base, no Astra, explicit `model_unavailable`).
+- `cache-plan.ts` — per-family append-only continuations, opaque scoped `cacheKeyFor`, `planTurn` with explicit
+  boundaries (new continuation, prefix/model/effort change), `recordTurn`, `rotationDue` (INV-17).
 
 **Dependencies.** `@openchums/protocol` only. No Node I/O built-ins; `node:crypto` for hashing only (rule 2 in
 `AGENTS.md`).

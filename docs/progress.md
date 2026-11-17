@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-025
+Next step: S-030
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -30,7 +30,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-021 | e352144 | 2026-11-17 | Context assembler: stable-first prefix, budgets enforced per section and in total, fingerprint hashes; default estimator is chars/3 until a tokenizer is wired (M3). |
 | S-022 | 7d3b615 | 2026-11-17 | Status derivation (parked learning listed, not headline) and usage/budget accounting with a non-overlapping normalisation convention documented on `UsageRecord`. |
 | S-023 | c8a8e79 | 2026-11-17 | Port interfaces in `core/src/ports.ts`; engine boundary schemas in `protocol/src/engine.ts` (schema-first; `EngineSession.answerApproval` added for E3). |
-| S-024 | (this) | 2026-11-17 | Rules-based routing. Specialist model ids `gpt-6.1-terra`/`gpt-6.1-sol` are placeholders until S-084/S-085 resolve transport ids; an unavailable configured model blocks (no substitution). |
+| S-024 | bb20c7a | 2026-11-17 | Rules-based routing. Specialist model ids `gpt-6.1-terra`/`gpt-6.1-sol` are placeholders until S-084/S-085 resolve transport ids; an unavailable configured model blocks (no substitution). |
+| S-025 | (this) | 2026-11-17 | Cache plan: per-family continuations, explicit boundaries, opaque keys, rotation bounds (40 turns / 60k tokens default, tunable). Phase 1 complete. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

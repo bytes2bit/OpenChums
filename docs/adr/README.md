@@ -16,3 +16,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0008](0008-openai-tuned-caching.md) OpenAI-tuned caching | D-35 | Settled (owner) |
 | [0009](0009-agent-chosen-repository-structure.md) Agent-chosen structure | D-36 | Settled / default |
 | [0010](0010-sqlite-driver-node-sqlite.md) SQLite driver: `node:sqlite` | D-09 | Default |
+| [0011](0011-gateway-action-pipeline.md) Gateway action pipeline | D-11, D-12 | Default |

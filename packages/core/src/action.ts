@@ -57,15 +57,38 @@ export interface ActionContent {
   readonly payload: unknown;
 }
 
-/** INV-03: the hash an approval binds to. */
-export function payloadHash(content: ActionContent): Sha256 {
-  return hashCanonical({
+/** The document an approval binds to. Its canonical JSON is what the outbox stores; its hash is the payload hash. */
+export interface PayloadDocument {
+  readonly v: 1;
+  readonly tool: ToolName;
+  readonly account: AccountRef | null;
+  readonly destination: string | null;
+  readonly payload: unknown;
+}
+
+export function payloadDocument(content: ActionContent): PayloadDocument {
+  return {
     v: 1,
     tool: content.tool,
     account: content.account ?? null,
     destination: content.destination ?? null,
     payload: content.payload,
-  });
+  };
+}
+
+/** Inverse of `payloadDocument`. */
+export function contentOfDocument(doc: PayloadDocument): ActionContent {
+  return {
+    tool: doc.tool,
+    ...(doc.account !== null ? { account: doc.account } : {}),
+    ...(doc.destination !== null ? { destination: doc.destination } : {}),
+    payload: doc.payload,
+  };
+}
+
+/** INV-03: the hash an approval binds to. Equal to the SHA-256 of `canonicalJson(payloadDocument(content))`. */
+export function payloadHash(content: ActionContent): Sha256 {
+  return hashCanonical(payloadDocument(content));
 }
 
 /** Idempotency key passed to connectors and providers (INV-08). Stable for the action's whole life. */

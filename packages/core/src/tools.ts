@@ -15,7 +15,8 @@
  * `neededTools` (skills list connector tools; every task needs its own task, memory and artifact tools). A skill
  * still cannot add a tool the Chum does not have enabled: `neededTools` is a request, never a grant (§9.6).
  */
-import type { EffectClass, Sha256, ToolName } from "@openchums/protocol";
+import type { AccountRef, EffectClass, Sha256, ToolName } from "@openchums/protocol";
+import type { ActionContent } from "./action.ts";
 import { canonicalJson, hashCanonical } from "./canonical.ts";
 import { classifyEffect, type DenyRule, denyRuleMatches } from "./policy.ts";
 
@@ -26,6 +27,35 @@ export interface ToolDescriptor {
   readonly inputSchema: Readonly<Record<string, unknown>>;
   /** Declared effect class (manifest or user classification). Absent: unmanifested, so irreversible (§10.1). */
   readonly effect?: EffectClass | undefined;
+  /** Manifest: argument names that carry the destination (recipients, paths, domains). Never listed to the model. */
+  readonly destinationParams?: readonly string[] | undefined;
+  /** Runtime-side configuration: the account this tool acts as. Never listed to the model. */
+  readonly account?: AccountRef | undefined;
+}
+
+/** The tool's namespace: the connector that serves it, or `chum` for runtime tools. */
+export const toolNamespace = (name: ToolName): string => name.slice(0, name.indexOf("."));
+
+/**
+ * What an approval binds to for a call (§10.4): tool, configured account, destination (the declared destination
+ * arguments, comma-joined in declaration order) and the full arguments as the payload.
+ */
+export function actionContentOf(
+  tool: ToolDescriptor,
+  args: Readonly<Record<string, unknown>>,
+): ActionContent {
+  const parts: string[] = [];
+  for (const p of tool.destinationParams ?? []) {
+    const v = args[p];
+    const values = Array.isArray(v) ? v : v === undefined || v === null ? [] : [v];
+    for (const x of values) parts.push(typeof x === "string" ? x : canonicalJson(x));
+  }
+  return {
+    tool: tool.name,
+    ...(tool.account !== undefined ? { account: tool.account } : {}),
+    ...(parts.length > 0 ? { destination: parts.join(",") } : {}),
+    payload: args,
+  };
 }
 
 export const RUNTIME_TOOL_NAMESPACE = "chum";

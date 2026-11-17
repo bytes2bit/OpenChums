@@ -52,6 +52,10 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
   redaction) and pins the session's tool surface; `closeSession` revokes it; `refreshCapabilities` pins added tools
   as the next version. Every listing and call re-reads `permitted(session)`, so revocations apply at once. Calls to
   visible tools go to the injected `dispatch` (the action pipeline from S-051).
+- `gateway/pipeline.ts` — `ActionPipeline` (ADR-0011): `handle`/`dispatch` (classify with declared + observed
+  effect → §10.2 policy with grant search and daily limits → outbox write → hold/deny/notify/ask), `approve`
+  (binds to the payload hash, then executes), `deny`, `reconsider` (held or stalled actions; `in_doubt` never
+  re-executes). Alerts are stored before notifier delivery; audit entries carry refs and hashes only.
 
 **Dependencies.** `@openchums/protocol`, `@openchums/core`, `zod` (schema types in generic helpers),
 `@modelcontextprotocol/sdk` (official MCP SDK: gateway server, MCP clients; D-05), Node built-ins

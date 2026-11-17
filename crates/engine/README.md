@@ -3,10 +3,10 @@
 Purpose: the runtime's validated engine boundary (SPEC §4.3), an offline scripted engine, shared E1–E6
 conformance checks, and the standard MCP gateway client (INV-01, INV-07, INV-18).
 
-Public API: `run_turn` and `run_turn_with_handlers` validate raw event JSON and collect text, tool activity,
-approval answers, usage, status and optional failures/continuations. Complete messages take precedence over
-deltas; an absent `turn_end` is a contract violation. Approval requests default to deny and an injected handler
-may answer according to runtime policy. Optional event observers receive validated events only.
+Public API: `run_turn` and `run_turn_with_handlers` (defined in `openchums-core` since S-062a and re-exported
+here) validate raw event JSON and collect text, tool activity, approval answers, usage, status and optional
+failures/continuations. Complete messages take precedence over deltas; an absent `turn_end` is a contract
+violation. Approval requests default to deny and an injected handler may answer according to runtime policy. Optional event observers receive validated events only.
 
 `FakeEngine` implements `AgentEngine`. `FakeEngineOptions` accepts a `FakeScript`, optional `ToolInvoker`,
 capabilities and reported-counter settings. `FakeStep` provides `Say`, `Call`, `Approve` with gated steps,

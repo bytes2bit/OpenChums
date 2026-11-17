@@ -3,8 +3,12 @@
 mod contract;
 mod fake;
 mod mcp_invoker;
-mod turn;
 pub use contract::*;
 pub use fake::*;
 pub use mcp_invoker::*;
-pub use turn::*;
+// The turn runner lives in `core` so runtime services can drive engine sessions over the port alone
+// (S-062a); it is re-exported here for existing callers.
+pub use openchums_core::{
+    ApprovalAnswer, ApprovalHandler, EventHandler, ToolActivity, TurnHandlers, TurnResult, TurnUsage,
+    contract_error, run_turn, run_turn_with_handlers, validated_event,
+};

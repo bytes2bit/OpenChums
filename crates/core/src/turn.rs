@@ -1,4 +1,6 @@
-use openchums_core::*;
+//! The turn runner: drives one engine turn over the `EngineSession` port, validating every event and
+//! answering approval requests through a handler (SPEC §4.3). Plain async code with no runtime of its own.
+use crate::*;
 use openchums_protocol::*;
 use std::sync::Arc;
 #[derive(Clone, Debug, PartialEq)]

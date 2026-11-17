@@ -50,6 +50,15 @@ Public API: exported from `src/lib.rs`:
   for batches); `join_event_task` adds an event to a still-queued task (100 refs, then `omitted`).
   `task_has_untrusted_input(&task)` tells session code to start tainted (ADR-0016). The `EventSink` port
   (`ingest(&event) -> IngestOutcome`) is the pipeline after normalization.
+- Scheduled work (`schedule.rs`, ADR-0022): `plan_fire_task(&trigger, &fire, id, now)` makes the `queued` task
+  for one `DueFire` with its trigger-and-occurrence key and a `ScheduledTaskInput { triggerId, fireAt }` (not
+  untrusted). `schedule_window(evaluated_until, now)` is the `(cursor, now]` window a tick evaluates (none on
+  first sight or when the clock is behind the cursor); `is_scheduled` selects schedule and deadline triggers;
+  `SCHEDULER_RESCAN_MS` bounds how long new triggers wait to be seen.
+- The turn runner (`turn.rs`): `run_turn(&dyn EngineSession, input)` and `run_turn_with_handlers` validate
+  every raw engine event and collect a `TurnResult` (text, tool activity, usage, approval answers, status,
+  failure, continuation). It is plain async code over the engine port, so runtime services can drive
+  sessions without the engine crate; `openchums-engine` re-exports it.
 - Connector updates (`connector.rs`, ADR-0020): `connector_update_changes(&old, &new, &tool_effects)` lists
   what an update changes, in a stable order: `ConnectorUpdateChange` scope added, effect raised or lowered,
   output newly trusted, auth method or launch changed (all `escalates()`), and tools added or removed

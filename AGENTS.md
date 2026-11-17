@@ -59,10 +59,10 @@ Extend this table in the same commit that introduces a path.
 | `.github/workflows/ci.yml` | present | CI: `cargo xtask check` and the commit-message check |
 | `.githooks/` | present | local `commit-msg` hook (`cargo xtask check-commits --file`) |
 | `crates/protocol` (`openchums-protocol`) | present | `protocol`: primitives, entity types, engine bridge messages, JSON Schema |
-| `crates/core` (`openchums-core`) | present | `core`: pure domain logic and port traits |
+| `crates/core` (`openchums-core`) | present | `core`: pure domain logic, port traits and the turn runner over the engine port |
 | `crates/util` (`openchums-util`) | present | redaction registry, `Timers`, system clock |
 | `crates/store` (`openchums-store`) | present | `store`: SQLite + files, migrations, repositories, secret stores, recovery |
-| `crates/engine` (`openchums-engine`) | present | `engine`, `engine-fake`: turn runner, E1–E6 contract suite, fake engine, gateway MCP client |
+| `crates/engine` (`openchums-engine`) | present | `engine`, `engine-fake`: E1–E6 contract suite, fake engine, gateway MCP client (re-exports the turn runner, which lives in `core`) |
 | `crates/gateway` (`openchums-gateway`) | present | `gateway`: session MCP endpoint, tool surfaces, action pipeline, `chum.*` tools, taint tracking |
 | `crates/testkit` (`openchums-testkit`) | present | `testkit`: fake clock/IDs, temp home, scenario harness; cross-crate and scenario tests in `tests/` |
 | `crates/connector-host` (`openchums-connector-host`) | present | `connector-host`: manifest validation, packages, install lifecycle, standard MCP client, supervision, event intake and polling, trust tiers and updates |

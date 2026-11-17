@@ -62,6 +62,7 @@ fn renders_deterministically_and_covers_every_entity() {
         "AuditEntry",
         "Chum",
         "ConnectorInstall",
+        "ConnectorManifest",
         "ContinuationState",
         "Event",
         "Grant",

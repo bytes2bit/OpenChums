@@ -79,6 +79,7 @@ String length constraints retain UTF-16 code-unit bounds (`x-length-unit`); stan
 | Field | Type | Required |
 | --- | --- | --- |
 | `accountRefs` | string (`^acct:[a-z0-9][a-z0-9._:-]{0,127}$`)[] | yes |
+| `config` | object | yes |
 | `connector` | string (`^[a-z][a-z0-9_-]{0,63}$`) | yes |
 | `enabledTools` | string (`^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)+$`)[] | yes |
 | `id` | string (`^conn_[0-9a-z]{6,48}$`) | yes |
@@ -87,6 +88,30 @@ String length constraints retain UTF-16 code-unit bounds (`x-length-unit`); stan
 | `state` | `installed` \| `validated` \| `configured` \| `enabled` \| `degraded` \| `disabled` \| `removed` | yes |
 | `trustTier` | `builtin` \| `pinned` \| `untrusted` | yes |
 | `version` | string | yes |
+
+## ConnectorManifest
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `auth` | { method, scopes } | no |
+| `config` | { default, description, key, label, required, type }[] | no |
+| `description` | string | no |
+| `events` | { dedupeKey, type }[] | no |
+| `failureBehavior` | string | no |
+| `id` | string (`^[a-z][a-z0-9_-]{0,63}$`) | yes |
+| `launch` | { args, command, transport, url } | no |
+| `limitations` | string[] | no |
+| `manifestVersion` | integer | yes |
+| `name` | string | yes |
+| `pollTool` | string (`^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$`) | no |
+| `publisher` | string | yes |
+| `roles` | `capability` \| `event-source` \| `notification` \| `device` \| `workflow-bundle`[] | yes |
+| `runtime` | string (`^ *(>=\|<=\|>\|<\|=) *[0-9][0-9A-Za-z.+-]* *(, *(>=\|<=\|>\|<\|=) *[0-9][0-9A-Za-z.+-]* *)*$`) | yes |
+| `setup` | string | no |
+| `skills` | { name, path }[] | no |
+| `templates` | string[] | no |
+| `tools` | { destinationParams, effect, idempotencyKey, name, outputTrust, reconcile }[] | no |
+| `version` | string (`^(0\|[1-9][0-9]*)\.(0\|[1-9][0-9]*)\.(0\|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`) | yes |
 
 ## ContinuationState
 

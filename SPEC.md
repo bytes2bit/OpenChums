@@ -263,7 +263,7 @@ JSON boundaries MUST reject malformed Unicode, including unpaired UTF-16 surroga
 | Action | id, task_id, session_id, tool, effect class, account, destination, payload hash, idempotency key, state | |
 | Grant | id, chum_id, tool, constraints, effect ceiling, expires_at, daily limit, allow_tainted, created by client id | Created only through the Client API. |
 | Alert | id, chum_id, kind, action_id?, state (`unread` `seen` `resolved`) | |
-| ConnectorInstall | id, version, package hash, trust tier, state, enabled tools, account refs | |
+| ConnectorInstall | id, version, package hash, trust tier, state, enabled tools, account refs, configuration | Configuration holds non-secret values only; secret values live in the secret store (INV-05). |
 | AuditEntry | append-only: who, what, when, refs | Never stores payload content, only hashes and refs. |
 
 ---
@@ -560,6 +560,8 @@ Clients (mobile, desktop, web, CLI) are not MCP servers. They speak the Client A
 - bundled skills, templates, configuration fields, setup guidance
 - failure behavior and known limitations
 
+**Format** `[DEFAULT]` (ADR-0017): camelCase JSON with `manifestVersion: 1`, published as the generated `ConnectorManifest` schema. Validation reports each problem with a JSON Pointer to its location. A manifest never carries credentials or environment variables. The `chum` namespace is reserved for runtime tools.
+
 ### 11.4 Standard MCP `[OWNER]` (D-05; D-06 supplies integration defaults)
 
 - **No fork or private dialect.** Use the published MCP standard and maintained official SDKs. The connector SDK is optional convenience code, not a fork of MCP or a requirement to rewrite an existing server. An ADR cannot override this owner decision.
@@ -584,6 +586,8 @@ An update that changes the package hash, requests new scopes, raises a tool's ef
 `installed → validated → configured → enabled ⇄ degraded → disabled → removed`
 
 An unavailable connector blocks only the tasks that depend on it, with reason `connector_unavailable`. Removing a connector revokes its credentials and every grant that references its tools.
+
+**Transitions** `[DEFAULT]` (ADR-0017): configuration can be replaced while `configured` or `disabled`, and `disabled` can be enabled again. A running connector (`enabled` or `degraded`) is disabled before it is reconfigured or removed. `removed` is terminal. Removal deletes credentials first, then revokes grants, then deletes the package files. Every transition is audited.
 
 ### 11.7 Developer experience
 
@@ -827,6 +831,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — connector manifest and lifecycle (2026-11-17, S-054a)
+
+§11.3 listed the manifest's contents and §11.6 its states, but neither fixed a format or the allowed moves. ADR-0017 fills both gaps. The manifest is camelCase JSON with a published schema, and validation errors point to their location. ConnectorInstall gains non-secret `configuration`; secret configuration stays in the secret store. A running connector is disabled before it is reconfigured or removed, and removal revokes credentials, then grants, then deletes the package.
 
 ### v0.6 clarification — taint tracking (2026-11-17, S-053a)
 

@@ -12,7 +12,10 @@ SQLite uses the bundled `rusqlite` build, WAL, synchronous NORMAL, foreign keys 
 every synchronous repository port in `openchums-core`, skill/artifact file stores, secret stores and
 `recover_on_open`. Factory functions accept `&Database`; returned repositories share its connection.
 `lease_repository` additionally takes an `Arc<dyn IdGen>`. `MessageRepository::append` overwrites the validated
-placeholder sequence with the atomic per-Chum sequence.
+placeholder sequence with the atomic per-Chum sequence. `GrantRepository::revoke_namespace` revokes every
+unrevoked grant in a tool namespace, for every Chum, in one transaction; it compares a literal prefix, so `_`
+in a connector id is not a wildcard. Secret references are lowercase letters, digits and `._:-_`, starting
+with a letter or digit.
 
 `Database::transaction` accepts a fallible closure and returns its value. Nested calls join the outer
 transaction, including when an inner error is caught. An outer error or panic rolls back; panics resume only

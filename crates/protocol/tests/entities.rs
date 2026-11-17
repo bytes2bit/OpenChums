@@ -564,7 +564,10 @@ fn supporting_continuation_and_lease_validate_all_fields() {
         v[field] = value;
         assert!(serde_json::from_value::<Lease>(v).is_err());
     }
-    assert_eq!(supporting_schemas().len(), 2);
+    assert_eq!(
+        supporting_schemas().into_keys().collect::<Vec<_>>(),
+        ["ConnectorManifest", "ContinuationState", "Lease"]
+    );
 }
 #[test]
 fn pattern_values_enforce_archived_grammars() {

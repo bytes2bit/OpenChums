@@ -423,6 +423,11 @@
           },
           "type": "array"
         },
+        "config": {
+          "additionalProperties": true,
+          "description": "Non-secret configuration values keyed by manifest field; secret values live only in the secret store (INV-05, ADR-0017).",
+          "type": "object"
+        },
         "connector": {
           "pattern": "^[a-z][a-z0-9_-]{0,63}$",
           "type": "string"
@@ -477,6 +482,7 @@
       },
       "required": [
         "accountRefs",
+        "config",
         "connector",
         "enabledTools",
         "id",
@@ -487,6 +493,420 @@
         "version"
       ],
       "title": "ConnectorInstall",
+      "type": "object"
+    },
+    "ConnectorManifest": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "auth": {
+          "allOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "method": {
+                  "description": "How the connector authenticates to its service. Credentials are supplied to the runtime, never written in the manifest (INV-05).",
+                  "enum": [
+                    "none",
+                    "api_key",
+                    "oauth2"
+                  ],
+                  "type": "string"
+                },
+                "scopes": {
+                  "items": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "method"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Absent means no authentication."
+        },
+        "config": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "default": {
+                "allOf": [
+                  {
+                    "type": [
+                      "boolean",
+                      "number",
+                      "string",
+                      "array",
+                      "object"
+                    ]
+                  }
+                ],
+                "description": "Must match the type; not allowed for `secret`."
+              },
+              "description": {
+                "maxLength": 1000,
+                "type": "string",
+                "x-length-unit": "utf16"
+              },
+              "key": {
+                "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                "type": "string"
+              },
+              "label": {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              },
+              "required": {
+                "default": false,
+                "type": "boolean"
+              },
+              "type": {
+                "description": "The kind of value a configuration field takes. `secret` values go to the secret store only.",
+                "enum": [
+                  "string",
+                  "string_list",
+                  "integer",
+                  "boolean",
+                  "secret"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "type"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "description": {
+          "maxLength": 1000,
+          "type": "string",
+          "x-length-unit": "utf16"
+        },
+        "events": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "dedupeKey": {
+                "allOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  }
+                ],
+                "default": "externalId",
+                "description": "`externalId`, or a dotted `payload.` path, as for triggers (§6.2)."
+              },
+              "type": {
+                "maxLength": 128,
+                "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "failureBehavior": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "type": "string",
+          "x-length-unit": "utf16"
+        },
+        "id": {
+          "allOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+              "type": "string"
+            }
+          ],
+          "description": "The connector id, which is also its tool namespace; `chum` is reserved."
+        },
+        "launch": {
+          "allOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "args": {
+                  "description": "`stdio` only.",
+                  "items": {
+                    "maxLength": 4096,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "type": "array"
+                },
+                "command": {
+                  "allOf": [
+                    {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  ],
+                  "description": "`stdio` only: a package-relative path starting with `./`, or a program name without `/`."
+                },
+                "transport": {
+                  "description": "How the runtime reaches the connector's standard MCP server (§11.4).",
+                  "oneOf": [
+                    {
+                      "description": "A child process speaking MCP over stdin/stdout.",
+                      "enum": [
+                        "stdio"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "description": "A server reachable at a URL with the standard Streamable HTTP transport.",
+                      "enum": [
+                        "streamable_http"
+                      ],
+                      "type": "string"
+                    }
+                  ]
+                },
+                "url": {
+                  "allOf": [
+                    {
+                      "maxLength": 2048,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  ],
+                  "description": "`streamable_http` only: an `http` or `https` URL without embedded credentials."
+                }
+              },
+              "required": [
+                "transport"
+              ],
+              "type": "object"
+            }
+          ],
+          "description": "Required unless the package is only a workflow bundle."
+        },
+        "limitations": {
+          "items": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "type": "array"
+        },
+        "manifestVersion": {
+          "allOf": [
+            {
+              "format": "uint64",
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ],
+          "description": "Always 1 for this runtime."
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string",
+          "x-length-unit": "utf16"
+        },
+        "pollTool": {
+          "allOf": [
+            {
+              "maxLength": 128,
+              "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*$",
+              "type": "string"
+            }
+          ],
+          "description": "An event source that does not emit events names a `read` tool the runtime polls (S-056)."
+        },
+        "publisher": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string",
+          "x-length-unit": "utf16"
+        },
+        "roles": {
+          "items": {
+            "description": "What a connector package does (§11.2). One package may have several roles.",
+            "enum": [
+              "capability",
+              "event-source",
+              "notification",
+              "device",
+              "workflow-bundle"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "runtime": {
+          "allOf": [
+            {
+              "maxLength": 256,
+              "pattern": "^ *(>=|<=|>|<|=) *[0-9][0-9A-Za-z.+-]* *(, *(>=|<=|>|<|=) *[0-9][0-9A-Za-z.+-]* *)*$",
+              "type": "string"
+            }
+          ],
+          "description": "The OpenChums runtime versions this package supports."
+        },
+        "setup": {
+          "allOf": [
+            {
+              "maxLength": 8000,
+              "minLength": 1,
+              "type": "string",
+              "x-length-unit": "utf16"
+            }
+          ],
+          "description": "Setup guidance shown to the user."
+        },
+        "skills": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                "type": "string"
+              },
+              "path": {
+                "allOf": [
+                  {
+                    "maxLength": 512,
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  }
+                ],
+                "description": "A package-relative directory containing `SKILL.md`."
+              }
+            },
+            "required": [
+              "name",
+              "path"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "templates": {
+          "description": "Package-relative template files.",
+          "items": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "type": "array"
+        },
+        "tools": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "destinationParams": {
+                "items": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string",
+                  "x-length-unit": "utf16"
+                },
+                "type": "array"
+              },
+              "effect": {
+                "enum": [
+                  "read",
+                  "internal",
+                  "egress",
+                  "external.reversible",
+                  "external.irreversible"
+                ],
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "default": false,
+                "description": "The tool accepts the action's idempotency key and passes it to the provider (§13).",
+                "type": "boolean"
+              },
+              "name": {
+                "allOf": [
+                  {
+                    "maxLength": 128,
+                    "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*$",
+                    "type": "string"
+                  }
+                ],
+                "description": "The tool's MCP name; the runtime lists it as `<connector id>.<name>`."
+              },
+              "outputTrust": {
+                "allOf": [
+                  {
+                    "description": "Whether a tool's output may carry third-party content (§10.5, ADR-0016). Undeclared means untrusted.",
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "untrusted"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "description": "Connector-authored status only (ids, \"sent\"), never third-party content.",
+                        "enum": [
+                          "trusted"
+                        ],
+                        "type": "string"
+                      }
+                    ]
+                  }
+                ],
+                "description": "Absent means `untrusted` (§10.5, ADR-0016)."
+              },
+              "reconcile": {
+                "default": false,
+                "description": "The connector can resolve an `in_doubt` call of this tool (§10.6).",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "effect",
+              "name"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "version": {
+          "maxLength": 64,
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "manifestVersion",
+        "name",
+        "publisher",
+        "roles",
+        "runtime",
+        "version"
+      ],
+      "title": "ConnectorManifest",
       "type": "object"
     },
     "ContinuationState": {

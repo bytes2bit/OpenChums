@@ -107,24 +107,26 @@ pub type NonEmpty = Text<1, { usize::MAX }>;
 pub type JsonObject = serde_json::Map<String, serde_json::Value>;
 
 // `.optional()` in the archive rejects explicit null; serde's ordinary Option accepts it.
-fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
 }
 
-fn check(valid: bool) -> Result<(), PrimitiveError> {
+pub(crate) fn check(valid: bool) -> Result<(), PrimitiveError> {
     if valid {
         Ok(())
     } else {
         Err(PrimitiveError("value does not match its required pattern"))
     }
 }
-fn lower_digit(b: u8) -> bool {
+pub(crate) fn lower_digit(b: u8) -> bool {
     b.is_ascii_lowercase() || b.is_ascii_digit()
 }
-fn slug(s: &str, min: usize, max: usize, first: fn(u8) -> bool, rest: fn(u8) -> bool) -> bool {
+pub(crate) fn slug(s: &str, min: usize, max: usize, first: fn(u8) -> bool, rest: fn(u8) -> bool) -> bool {
     (min..=max).contains(&s.len()) && s.bytes().next().is_some_and(first) && s.bytes().all(rest)
 }
-fn identifier(s: &str) -> bool {
+pub(crate) fn identifier(s: &str) -> bool {
     slug(
         s,
         1,
@@ -133,7 +135,7 @@ fn identifier(s: &str) -> bool {
         |b| lower_digit(b) || b == b'_' || b == b'-',
     )
 }
-fn dotted(s: &str, segment: fn(&str) -> bool) -> bool {
+pub(crate) fn dotted(s: &str, segment: fn(&str) -> bool) -> bool {
     s.contains('.') && s.split('.').all(segment)
 }
 fn skill(s: &str) -> bool {
@@ -311,6 +313,7 @@ macro_rules! record {
         }
     };
 }
+pub(crate) use record;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -1028,6 +1031,9 @@ record!(ConnectorInstall, ConnectorInstallWire, |_:&ConnectorInstall| Ok(()), {
     state:ConnectorState,
     enabled_tools:Vec<ToolName>,
     account_refs:Vec<AccountRef>,
+    /// Non-secret configuration values keyed by manifest field; secret values live only in the secret
+    /// store (INV-05, ADR-0017).
+    config:JsonObject,
     installed_at:EpochMs,
 });
 
@@ -1098,10 +1104,15 @@ pub fn entity_schemas() -> BTreeMap<String, RootSchema> {
         ("AuditEntry".into(), schemars::schema_for!(AuditEntry)),
     ])
 }
-/// Persisted support records are documented separately from the eighteen entities.
+/// Persisted support records are documented separately from the eighteen entities. The connector
+/// manifest is stored with its installed package (§4.5, §11.3).
 pub fn supporting_schemas() -> BTreeMap<String, RootSchema> {
     BTreeMap::from([
         ("Lease".into(), schemars::schema_for!(Lease)),
+        (
+            "ConnectorManifest".into(),
+            schemars::schema_for!(ConnectorManifest),
+        ),
         (
             "ContinuationState".into(),
             schemars::schema_for!(ContinuationState),

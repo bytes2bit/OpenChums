@@ -12,6 +12,7 @@
 mod entities;
 mod errors;
 mod ids;
+mod manifest;
 mod ports;
 mod result;
 mod time;
@@ -20,6 +21,7 @@ mod validation;
 pub use entities::*;
 pub use errors::*;
 pub use ids::*;
+pub use manifest::*;
 pub use ports::*;
 pub use result::*;
 pub use time::*;

@@ -137,6 +137,9 @@ pub trait GrantRepository: Send + Sync {
     fn update(&self, v: &Grant) -> PortResult<()>;
     fn get(&self, id: &GrantId) -> PortResult<Option<Grant>>;
     fn list_active(&self, id: &ChumId, now: EpochMs) -> PortResult<Vec<Grant>>;
+    /// Revoke, for every Chum, each unrevoked grant whose tool is in `namespace` (`<namespace>.…`),
+    /// atomically. Returns the grants as revoked. Used when a connector is removed (§11.6).
+    fn revoke_namespace(&self, namespace: &str, at: EpochMs) -> PortResult<Vec<Grant>>;
 }
 pub trait AlertRepository: Send + Sync {
     fn insert(&self, v: &Alert) -> PortResult<()>;

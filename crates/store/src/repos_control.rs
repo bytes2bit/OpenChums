@@ -104,6 +104,22 @@ impl GrantRepository for SqliteGrantRepository {
             params![id.as_str(), now.get()],
         )
     }
+    fn revoke_namespace(&self, namespace: &str, at: EpochMs) -> StoreResult<Vec<Grant>> {
+        // A prefix comparison, not LIKE: `_` in a connector id is a LIKE wildcard.
+        let prefix = format!("{namespace}.");
+        self.0.transaction(|| {
+            let mut grants: Vec<Grant> = many(
+                &self.0,
+                "SELECT data FROM grants WHERE revoked_at IS NULL AND substr(tool,1,?)=? ORDER BY id",
+                params![prefix.chars().count() as i64, prefix],
+            )?;
+            for g in &mut grants {
+                g.revoked_at = Some(at);
+                self.update(g)?;
+            }
+            Ok(grants)
+        })
+    }
 }
 #[derive(Clone)]
 pub struct SqliteAlertRepository(Database);

@@ -263,6 +263,53 @@ fn only_active_grants_listed() {
     );
 }
 #[test]
+fn removing_a_connector_revokes_its_namespace_for_every_chum() {
+    let f = Fixture::new();
+    let r = grant_repository(&f.db);
+    let mk = |n: usize, chum: &str, tool: &str| {
+        let mut g = grant(n);
+        g.chum_id = id(chum);
+        g.tool = ToolName::new(tool).unwrap();
+        g
+    };
+    for g in [
+        mk(1, A, "my_mail.send"),
+        mk(2, B, "my_mail.drafts.save"),
+        mk(3, A, "myxmail.send"), // `_` is not a wildcard
+        mk(4, A, "my_mail2.send"),
+        mk(5, B, "mail.send"),
+    ] {
+        r.insert(&g).unwrap();
+    }
+    let mut old = mk(6, A, "my_mail.send");
+    old.revoked_at = Some(at(T0 - 5));
+    r.insert(&old).unwrap();
+    let revoked = r.revoke_namespace("my_mail", at(T0 + 7)).unwrap();
+    assert_eq!(
+        revoked.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(),
+        ["grant_000001", "grant_000002"]
+    );
+    assert!(revoked.iter().all(|g| g.revoked_at == Some(at(T0 + 7))));
+    for (n, revoked_at) in [
+        (1, Some(T0 + 7)),
+        (2, Some(T0 + 7)),
+        (3, None),
+        (4, None),
+        (5, None),
+        (6, Some(T0 - 5)),
+    ] {
+        let stored = r.get(&id(&format!("grant_{n:06}"))).unwrap().unwrap();
+        assert_eq!(stored.revoked_at, revoked_at.map(at), "grant {n}");
+    }
+    assert!(
+        r.list_active(&id(B), at(T0))
+            .unwrap()
+            .iter()
+            .all(|g| g.tool.as_str() == "mail.send")
+    );
+    assert!(r.revoke_namespace("my_mail", at(T0 + 8)).unwrap().is_empty());
+}
+#[test]
 fn alerts_and_connector_installs_roundtrip() {
     let f = Fixture::new();
     let r = alert_repository(&f.db);
@@ -279,7 +326,7 @@ fn alerts_and_connector_installs_roundtrip() {
     );
     assert_eq!(r.list_by_chum(&id(A), None).unwrap().len(), 1);
     let mut c: ConnectorInstall = parse(
-        json!({"id":"conn_000001","connector":"files","version":"0.1.0","packageHash":"a".repeat(64),"trustTier":"builtin","state":"installed","enabledTools":[],"accountRefs":[],"installedAt":T0}),
+        json!({"id":"conn_000001","connector":"files","version":"0.1.0","packageHash":"a".repeat(64),"trustTier":"builtin","state":"installed","enabledTools":[],"accountRefs":[],"config":{},"installedAt":T0}),
     );
     let r = connector_repository(&f.db);
     r.insert(&c).unwrap();

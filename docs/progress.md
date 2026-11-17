@@ -1,6 +1,6 @@
 # Progress
 
-Next step: **S-054** (connector-host: manifest validation and install lifecycle). The Rust port through S-052 is complete, reviewed (Opus 5.5) and merged into `main`; S-053 followed it.
+Next step: **S-054** (connector-host: manifest validation and install lifecycle); its groundwork S-054a is done. The Rust port through S-052 is complete, reviewed (Opus 5.5) and merged into `main`; S-053 followed it.
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -113,7 +113,9 @@ instead of acting. Four new INV-08 tests (one store, three multi-threaded pipeli
 | Step | Commit | Date | Note |
 | --- | --- | --- | --- |
 | S-053a | 73d14a9 | 2026-11-17 | Taint groundwork (ADR-0016): `ArtifactProvenance.tainted` (required; first writer's provenance stands on dedupe), `OutputTrust` + optional `ToolDescriptor.outputTrust` (undeclared = untrusted, part of tool identity), `SessionRepository::mark_tainted` (atomic) and sticky `update`. SPEC §5, §10.5, §11.3, §11.5 edited. |
-| S-053 | (this) | 2026-11-17 | `TaintTracker` in `gateway`. Every result reaches the session through `deliver`, which marks undeclared/untrusted connector output (error text included) in the store first and withholds the content if that fails. Approval results reach a waiting call with their origin. `chum.artifact.get` marks readers of tainted artifacts. Grants, cards and memory ceilings read the stored taint; `PipelineControl::session_tainted` removed. Seven tests in `testkit/tests/taint.rs` (SC-07 at unit level), each mechanism checked by mutation. |
+| S-053 | 5696b3e | 2026-11-17 | `TaintTracker` in `gateway`. Every result reaches the session through `deliver`, which marks undeclared/untrusted connector output (error text included) in the store first and withholds the content if that fails. Approval results reach a waiting call with their origin. `chum.artifact.get` marks readers of tainted artifacts. Grants, cards and memory ceilings read the stored taint; `PipelineControl::session_tainted` removed. Seven tests in `testkit/tests/taint.rs` (SC-07 at unit level), each mechanism checked by mutation. |
+
+| S-054a | (this) | 2026-11-17 | Connector groundwork (ADR-0017): `ConnectorManifest` and validated `SemVer`/`VersionRange`/name types in `protocol`, published as a supporting schema; `ConnectorInstall.config` (non-secret values, required); connector lifecycle table and removal effects in `core`; `GrantRepository::revoke_namespace`; secret references may contain `_`. SPEC §5, §11.3, §11.6 edited. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
@@ -130,6 +132,7 @@ instead of acting. Four new INV-08 tests (one store, three multi-threaded pipeli
 | 0014 | S-011 | D-37 (owner): reject malformed Unicode at JSON boundaries without replacement/repair; closes the lone-surrogate compatibility question as an approved exception. |
 | 0015 | S-023 | Permit pure `url` parsing in protocol for archived WHATWG engine-endpoint validation; core's allowlist remains unchanged. |
 | 0016 | S-053a | Taint tracking: connector output untrusted unless declared, recorded before delivery, sticky, carried by artifacts. |
+| 0017 | S-054a | Connector manifest format (camelCase JSON, published schema, pointer-located errors) and install lifecycle (transitions, configuration storage, removal order). |
 
 ## Notes for the next session
 - **Rust port complete through S-052; S-053 (taint tracking) done. Next: S-054**, then S-055…S-059 and S-060…S-065 for M1. No daemon composition root, connector host, harness or client has been implemented early.

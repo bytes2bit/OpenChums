@@ -92,6 +92,10 @@ Additional public domain APIs (S-015–S-025):
   use opaque keys, record explicit boundaries and bound continuations. `CachePlanState::continuation(family)`
   looks up the family's retained state.
 
+- `CONNECTOR_TRANSITIONS`, `can_transition_connector` and `transition_connector` implement the connector
+  install lifecycle (§11.6, ADR-0017). A running connector is disabled before reconfiguration or removal;
+  removal returns `RevokeCredentials`, `RevokeGrants` and `DeletePackage` effects, in that order.
+
 All error-returning operations use native `Result<_, ErrorEnvelope>`. The core owns no clocks, IDs or I/O.
 Repository/engine/connector port traits and tool-surface APIs are also re-exported from `lib.rs`.
 

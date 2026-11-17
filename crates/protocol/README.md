@@ -41,7 +41,8 @@ cross-field relationships, and revalidate changed nested records too. Validated 
 constructed with invalid contents. Schema metadata retains strict object shapes, defaults, string patterns,
 limits, non-null optional values, and the UTF-16 length annotation; cross-field checks remain runtime
 validation. `entity_schemas()` and `supporting_schemas()` expose named `RootSchema` maps consumed by S-012
-`cargo xtask gen`. That command generates all eighteen entities plus `Lease` and `ContinuationState` in
+`cargo xtask gen`. That command generates all eighteen entities plus `Lease`, `ContinuationState` and
+`ConnectorManifest` in
 `docs/generated/entities.schema.json` and `entities.md`; `cargo xtask gen --check` fails on missing or stale
 output. The JSON envelope remains `{protocolVersion: 1, entities: {...}}`. Schemas are independently usable
 inside that envelope, with references expanded and exact whole-integer bounds. Markdown shows input
@@ -75,3 +76,12 @@ unchanged. An engine may report an unentitled arbitrary model ID in an explicit 
 separately reject Astra identifiers in advertised capabilities. Nine boundary tests preserve all four
 archived cases and exercise every event/failure discriminant, nested strictness, nulls, non-null optional schema metadata and malformed counters. `url` validates gateway
 URLs with the WHATWG parser while preserving the original stored spelling (ADR-0015).
+
+`manifest.rs` defines the connector package manifest, `connector.json` (SPEC §11.3,
+[ADR-0017](../../docs/adr/0017-connector-manifest-and-lifecycle.md)): `ConnectorManifest` and its launch, tool,
+event, auth, config-field and skill records, the role/transport/auth/config-type enums, and validated
+`SemVer`, `VersionRange`, `ConnectorToolName`, `EventTypeName` and `ConfigKey`. `SemVer::precedence` follows
+Semantic Versioning 2.0.0. `VersionRange::admits` compares by precedence and, as Cargo and npm do, admits a
+pre-release only when a comparator names a pre-release of the same version. `ConnectorToolName::qualified`
+prefixes the connector id. These types fix the shape and value syntax only; rules across fields and package
+files are checked by the connector host.

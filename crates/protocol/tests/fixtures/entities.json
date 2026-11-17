@@ -497,6 +497,11 @@
         "files.read"
       ],
       "accountRefs": [],
+      "config": {
+        "folders": [
+          "/home/user/Documents"
+        ]
+      },
       "installedAt": 1763337600000
     },
     "invalid": {
@@ -508,6 +513,7 @@
       "state": "enabled",
       "enabledTools": [],
       "accountRefs": [],
+      "config": {},
       "installedAt": 1763337600000
     },
     "why": "trust tier is builtin | pinned | untrusted"

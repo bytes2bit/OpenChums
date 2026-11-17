@@ -17,6 +17,8 @@ mod action;
 pub use action::*;
 mod lease;
 pub use lease::*;
+mod connector;
+pub use connector::*;
 
 pub(crate) fn enum_name<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_value(value)

@@ -21,7 +21,7 @@ fn check_ref(key: &str) -> StoreResult<()> {
         || !key.as_bytes()[0].is_ascii_lowercase() && !key.as_bytes()[0].is_ascii_digit()
         || !key
             .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._:-".contains(&c))
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._:-_".contains(&c))
     {
         return Err(store_error("Invalid secret reference."));
     }

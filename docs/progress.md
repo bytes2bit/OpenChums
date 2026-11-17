@@ -1,6 +1,6 @@
 # Progress
 
-Next step: **S-053** (taint tracking). The Rust port through S-052 is complete and ready for owner-arranged Opus 5.5 review.
+Next step: **S-053** (taint tracking). The Rust port through S-052 is complete, reviewed (Opus 5.5) and merged into `main`.
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -54,7 +54,7 @@ The table above records the **TypeScript** implementation, kept on the local bra
 
 ## Rust port (ADR-0012)
 
-Work happens on the local branch `rust-port`; `main` stays at `ed40fbc` until the owner reviews and merges.
+The port was done on the local branch `rust-port`, reviewed, and fast-forwarded into `main` with the owner's approval.
 Early port commits cite their original step IDs and retain INV/SC tests. At the owner's request, remaining
 S-015…S-052 implementations share batch commit `3da8d79`; the archived approval-wait hang is corrected
 separately in `dbb9e0a` (S-041). Every port row is complete. Final documentation is recorded below.
@@ -102,7 +102,7 @@ separately in `dbb9e0a` (S-041). Every port row is complete. Final documentation
 
 Commit-check correction (S-007): the archived checker counted distinct IDs, allowing the same step twice. A separate fix counts occurrences and preserves ASCII digit matching.
 
-Review fix (S-051, `(this)`): on a multi-threaded runtime, concurrent `approve`/`reconsider` calls could
+Review fix (S-051, `9f53878`): on a multi-threaded runtime, concurrent `approve`/`reconsider` calls could
 each read an action and each execute it (four racing approvals made four connector calls; the
 single-threaded archive could not interleave there). `ActionRepository::update` now takes the expected
 prior state and fails with `Conflict` unless the stored action is still in it (checked in one write
@@ -126,8 +126,8 @@ instead of acting. Four new INV-08 tests (one store, three multi-threaded pipeli
 
 ## Notes for the next session
 - **Rust port complete through S-052. Next: S-053**, then S-054…S-059 and S-060…S-065 for M1. No daemon composition root, connector host, harness, client or S-053 tracking has been implemented early.
-- Owner requested completion in one efficient run with parallel implementation and external Opus 5.5 review afterward. `3da8d79` groups the remaining implementation steps; `dbb9e0a` separately fixes FakeEngine interrupt/close while waiting for approval. This replaces individual step commits and repeated reviewer rounds for this batch only. No independent approval is claimed.
-- Final `cargo xtask check`: **585 tests + 1 compile-fail doctest** (581 at the port, +4 from the S-051 review fix), no failures/ignored tests; dependencies, generated schemas, format and all-target Clippy pass offline. `cargo xtask check-commits 4938233..HEAD` passes. All 455 expanded archived cases are mapped to retained Rust assertions; the seven SQL bodies are unchanged. See [the review handoff](rust-port-review.md) for the inventory, full port log, dependency versions and deviations.
+- Owner requested completion in one efficient run with parallel implementation and external Opus 5.5 review afterward. `3da8d79` groups the remaining implementation steps; `dbb9e0a` separately fixes FakeEngine interrupt/close while waiting for approval. This replaces individual step commits and repeated reviewer rounds for this batch only. The owner confirmed this batching and the D-37 decision at review (2026-11-17).
+- Final `cargo xtask check`: **585 tests + 1 compile-fail doctest** (581 at the port, +4 from the S-051 review fix), no failures/ignored tests; dependencies, generated schemas, format and all-target Clippy pass offline. `cargo xtask check-commits 4938233..HEAD` passes. All 455 expanded archived cases are mapped to retained Rust assertions; the seven SQL bodies are unchanged. The port table above maps each step to its commit, Rust location and test counts; exact dependency pins are in `Cargo.toml`, and deviations are listed under the compatibility notes below.
 - Key pins: `rusqlite` **0.41.1** with bundled SQLite/FTS5 (ADR-0013); `rmcp` **3.5.1**, the published version matching upstream `d32c2ba608b18f82c92cb266ab51060d4059212c` / rmcp revision `98a54789b80110ad210495c4ad845c89e1980471`; `tokio` **1.54.1**, `axum` **0.8.9**, `reqwest` **0.13.2**, `url` **2.5.8**. SDK source and loopback tests verify `legacy_session_mode(false)`, `json_response(true)`, dotted names and standard streamable HTTP. The formal MCP ADR remains S-055. Every one of 214 locked registry releases satisfies the seven-day cutoff, including transitive pins.
 - CI installs the toolchain with the runner's own rustup (`rustup toolchain install` reads the channel and components from `rust-toolchain.toml`), so the version has one source and no third-party toolchain action is used.
 - Repo ports are synchronous `Result` APIs; nested database transactions join the outer transaction through a scoped thread-local connection, with rollback and connection restoration on errors/panic. Async engine/connector/notifier ports use boxed futures. Testkit may compose subsystem crates; production subsystems remain independent. Its integration tests exercise the real store and gateway with a recording external connector.

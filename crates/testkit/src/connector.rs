@@ -44,6 +44,7 @@ struct State {
     outcome: FakeOutcome,
     script: VecDeque<FakeOutcome>,
     reply: Option<String>,
+    result: Option<ToolCallResult>,
     delay: Option<Duration>,
     reconcile: FakeReconcile,
 }
@@ -83,6 +84,10 @@ impl FakeConnector {
     /// third-party content carrying an injected instruction.
     pub fn set_reply(&self, reply: Option<String>) {
         self.state().reply = reply;
+    }
+    /// The whole result a succeeding call returns, such as content blocks with embedded resources.
+    pub fn set_result(&self, result: Option<ToolCallResult>) {
+        self.state().result = result;
     }
     /// Answer each call only after this long.
     pub fn set_delay(&self, delay: Option<Duration>) {
@@ -128,6 +133,7 @@ impl ConnectorClient for FakeConnector {
             let mut s = self.state();
             let outcome = s.script.pop_front().unwrap_or(s.outcome);
             let reply = s.reply.clone();
+            let scripted = s.result.clone();
             if matches!(outcome, FakeOutcome::Succeed | FakeOutcome::LostAfterEffect) {
                 s.effects.push(call.clone());
             }
@@ -138,10 +144,8 @@ impl ConnectorClient for FakeConnector {
                 structured_content: None,
             };
             match outcome {
-                FakeOutcome::Succeed => Ok(result(
-                    reply.unwrap_or_else(|| format!("did {}", call.tool)),
-                    false,
-                )),
+                FakeOutcome::Succeed => Ok(scripted
+                    .unwrap_or_else(|| result(reply.unwrap_or_else(|| format!("did {}", call.tool)), false))),
                 FakeOutcome::Refuse => Ok(result(reply.unwrap_or_else(|| "provider refused".into()), true)),
                 FakeOutcome::Lost | FakeOutcome::LostAfterEffect => Err(ErrorEnvelope::new(
                     ErrorCode::Unavailable,

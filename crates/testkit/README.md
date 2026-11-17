@@ -17,7 +17,7 @@ resources. No network or credentials are needed; scenario boot is checked to tak
 `FakeConnector` (S-058) is a `ConnectorClient` for the external boundary. It records every call on arrival
 and answers by `FakeOutcome`: `Succeed`, `Refuse` (error result, no effect), `Lost` (`unavailable` before
 the effect) or `LostAfterEffect` (`unavailable` after it, an unknown outcome for INV-08). `set_outcome` sets
-the default, `script` queues outcomes for the next calls, `set_reply` replaces the text, `set_delay` slows
+the default, `script` queues outcomes for the next calls, `set_reply` replaces the text, `set_result` returns a whole result (such as embedded resources), `set_delay` slows
 answers and `pause`/`resume` hold calls in flight. `reconcile` answers from the recorded `effects()`
 (`FakeReconcile::Truthful`) or always `unknown`. The shared pipeline fixture in `tests/common` uses it.
 

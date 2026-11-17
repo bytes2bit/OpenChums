@@ -127,6 +127,78 @@ impl ActionPipeline {
         };
         Ok(self.deliver(&call.session, &call.tool, result, from_connector))
     }
+    /// Staging (§7.4, ADR-0021): each embedded resource blob in a connector result is stored as an
+    /// artifact of the session's Chum and replaced by a text reference, so file contents land in the Chum's
+    /// private storage instead of the context. The artifact is tainted when the output is untrusted or the
+    /// session already is (ADR-0016). `structuredContent.staged` lists what was stored.
+    fn stage_blobs(
+        &self,
+        s: &GatewaySession,
+        mut r: ToolCallResult,
+        untrusted: bool,
+    ) -> PortResult<ToolCallResult> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        if !r
+            .content
+            .iter()
+            .any(|b| b["type"] == "resource" && b["resource"]["blob"].is_string())
+        {
+            return Ok(r);
+        }
+        let tainted = untrusted || self.d.taint.is_tainted(&s.session_id)?;
+        let mut staged = vec![];
+        for block in r.content.iter_mut() {
+            let Some(blob) = block["resource"]["blob"]
+                .as_str()
+                .filter(|_| block["type"] == "resource")
+            else {
+                continue;
+            };
+            let bytes = STANDARD
+                .decode(blob)
+                .map_err(|_| fault("a staged file is not valid base64"))?;
+            let media = block["resource"]["mimeType"]
+                .as_str()
+                .and_then(|m| MediaType::new(m).ok())
+                .unwrap_or_else(|| MediaType::new("application/octet-stream").expect("constant media type"));
+            let uri: String = block["resource"]["uri"]
+                .as_str()
+                .unwrap_or_default()
+                .chars()
+                .take(1024)
+                .collect();
+            let artifact = self.d.artifacts.put(
+                &s.chum_id,
+                &bytes,
+                &ArtifactMetadata {
+                    media_type: media.clone(),
+                    provenance: ArtifactProvenance {
+                        inputs: vec![],
+                        skill: None,
+                        script_hash: None,
+                        task_id: s.task_id.clone(),
+                        tainted,
+                    },
+                    created_at: self.d.clock.now(),
+                },
+            )?;
+            *block = json!({"type": "text", "text": format!(
+                "Staged {uri} as artifact {} ({media}, {} bytes). Read it with chum.artifact.get.",
+                artifact.sha256, bytes.len()
+            )});
+            staged.push(
+                json!({"uri": uri, "artifact": artifact.sha256, "mediaType": media, "size": bytes.len()}),
+            );
+        }
+        let mut structured = match r.structured_content.take() {
+            Some(Value::Object(o)) => o,
+            Some(other) => JsonObject::from_iter([("value".to_owned(), other)]),
+            None => JsonObject::new(),
+        };
+        structured.insert("staged".into(), Value::Array(staged));
+        r.structured_content = Some(Value::Object(structured));
+        Ok(r)
+    }
     /// The only place results reach the calling session. Untrusted connector content is first recorded as
     /// taint; if that fails, the content is withheld (§10.5, ADR-0016).
     fn deliver(
@@ -136,20 +208,31 @@ impl ActionPipeline {
         r: ToolCallResult,
         from_connector: bool,
     ) -> ToolCallResult {
-        if !from_connector || !output_taints_session(t) {
+        if !from_connector {
             return r;
         }
-        match self.d.taint.mark(&s.session_id, TaintSource::ToolOutput(&t.name)) {
-            Ok(()) => r,
-            Err(_) => text(
+        let untrusted = output_taints_session(t);
+        let withheld = |why: &str| {
+            text(
                 format!(
-                    "The {} call completed, but its output was withheld: the runtime could not record that this session read untrusted content. Do not retry.",
+                    "The {} call completed, but its output was withheld: {why}. Do not retry.",
                     t.name
                 ),
                 true,
                 Some(json!({"status":"withheld"})),
-            ),
+            )
+        };
+        if untrusted
+            && self
+                .d
+                .taint
+                .mark(&s.session_id, TaintSource::ToolOutput(&t.name))
+                .is_err()
+        {
+            return withheld("the runtime could not record that this session read untrusted content");
         }
+        self.stage_blobs(s, r, untrusted)
+            .unwrap_or_else(|_| withheld("its files could not be staged"))
     }
     pub async fn approve(&self, id: &ActionId, input: ApproveInput) -> PortResult<Action> {
         let now = self.d.clock.now();

@@ -338,7 +338,7 @@ Built by plain code for every session start and every rotation. Default budgets 
 | Recent dialogue | Conversation sessions only | 2,000 |
 | **Total** | Excluding task inputs, which are referenced as artifacts | **6,000** |
 
-Rules: large artifacts are referenced, never inlined. Tool outputs are truncated with a retrieval handle. Exact rules, calculations and validation examples live in skill files and artifacts, not in summaries. Complete history is never cloned into a session. Stable, version-pinned identity/instructions, policy summary, skill index and tool schemas precede changing task inputs and retrieved context (§7.6). This is an assembly budget; the full request budget also counts transport instructions, tool schemas, loaded skill content and tool/input payloads (§15.2).
+Rules: large artifacts are referenced, never inlined. Tool outputs are truncated with a retrieval handle. A file a connector returns as an embedded resource is staged: the gateway stores it as an artifact of the session's Chum and the session receives a reference (ADR-0021). Exact rules, calculations and validation examples live in skill files and artifacts, not in summaries. Complete history is never cloned into a session. Stable, version-pinned identity/instructions, policy summary, skill index and tool schemas precede changing task inputs and retrieved context (§7.6). This is an assembly budget; the full request budget also counts transport instructions, tool schemas, loaded skill content and tool/input payloads (§15.2).
 
 ### 7.5 Dynamic models and reasoning `[OWNER]` (D-34)
 
@@ -838,6 +838,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — staging connector files (2026-11-17, S-059a)
+
+§7.4 said large artifacts are referenced, but not how a connector's file reaches a Chum's storage. ADR-0021 decides that the gateway stages every embedded resource blob in a connector result as an artifact of the session's Chum, tainted under the §10.5 rules, and hands the session a reference. The Files connector splits writing into `create` (never overwrites, `external.reversible`) and `overwrite` (`external.irreversible`).
 
 ### v0.6 clarification — connector trust and updates (2026-11-17, S-057a)
 

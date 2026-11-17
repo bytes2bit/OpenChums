@@ -228,3 +228,110 @@ async fn scripted_outcomes_apply_in_order_then_the_default_returns() {
     assert_eq!(r.fake.calls().len(), 2);
     assert_eq!(r.fake.effects().len(), 1);
 }
+
+fn blob_result(blob: &str, mime: &str) -> ToolCallResult {
+    ToolCallResult {
+        content: vec![
+            json!({"type": "text", "text": "here is the file"}),
+            json!({"type": "resource", "resource": {"uri": "file:///in/q4.csv", "mimeType": mime, "blob": blob}}),
+            json!({"type": "resource", "resource": {"uri": "file:///in/notes.txt", "text": "inline text stays"}}),
+        ],
+        is_error: false,
+        structured_content: Some(json!({"files": 1})),
+    }
+}
+
+#[tokio::test]
+async fn a_staged_file_becomes_a_tainted_artifact_of_the_chum() {
+    let r = Rig::new();
+    // "a,b\n1,2\n" in base64.
+    r.fake.set_result(Some(blob_result("YSxiCjEsMgo=", "text/csv")));
+    let mut stage = r.call("files.stage", EffectClass::Read);
+    stage.tool.output_trust = None;
+    let out = r.pipeline.handle(stage).await.unwrap();
+    let staged = &out.structured_content.as_ref().unwrap()["staged"][0];
+    assert_eq!(out.structured_content.as_ref().unwrap()["files"], 1);
+    assert_eq!(staged["uri"], "file:///in/q4.csv");
+    assert_eq!(staged["mediaType"], "text/csv");
+    assert_eq!(staged["size"], 8);
+    let hash = Sha256::new(staged["artifact"].as_str().unwrap()).unwrap();
+    // The bytes went to the Chum's artifact store, not into the session's context.
+    assert!(
+        !serde_json::to_string(&out.content)
+            .unwrap()
+            .contains("YSxiCjEsMgo=")
+    );
+    assert!(out.content[1]["text"].as_str().unwrap().contains(hash.as_str()));
+    assert_eq!(out.content[2]["resource"]["text"], "inline text stays");
+    let stored =
+        r.sc.repos
+            .artifacts
+            .get(&r.session.chum_id, &hash)
+            .unwrap()
+            .unwrap();
+    assert_eq!(stored.bytes, b"a,b\n1,2\n");
+    assert!(stored.artifact.provenance.tainted);
+    assert_eq!(stored.artifact.provenance.task_id, r.session.task_id);
+    assert!(
+        r.sc.repos
+            .sessions
+            .get(&r.session.session_id)
+            .unwrap()
+            .unwrap()
+            .tainted
+    );
+}
+
+#[tokio::test]
+async fn trusted_output_stages_untainted_files_unless_the_session_is_tainted() {
+    let r = Rig::new();
+    r.fake.set_result(Some(blob_result("b25l", "text/plain")));
+    let call = r.call("files.stage", EffectClass::Read);
+    let out = r.pipeline.handle(call.clone()).await.unwrap();
+    let hash = |o: &ToolCallResult| {
+        Sha256::new(
+            o.structured_content.as_ref().unwrap()["staged"][0]["artifact"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let first =
+        r.sc.repos
+            .artifacts
+            .get(&r.session.chum_id, &hash(&out))
+            .unwrap()
+            .unwrap();
+    assert!(!first.artifact.provenance.tainted);
+    r.sc.repos.sessions.mark_tainted(&r.session.session_id).unwrap();
+    r.fake.set_result(Some(blob_result("dHdv", "text/plain")));
+    let out = r.pipeline.handle(call).await.unwrap();
+    let second =
+        r.sc.repos
+            .artifacts
+            .get(&r.session.chum_id, &hash(&out))
+            .unwrap()
+            .unwrap();
+    assert!(
+        second.artifact.provenance.tainted,
+        "a tainted session's files are tainted"
+    );
+}
+
+#[tokio::test]
+async fn a_file_that_cannot_be_staged_is_withheld() {
+    let r = Rig::new();
+    r.fake.set_result(Some(blob_result("not base64!", "text/plain")));
+    let out = r
+        .pipeline
+        .handle(r.call("files.stage", EffectClass::Read))
+        .await
+        .unwrap();
+    assert!(out.is_error);
+    assert_eq!(out.structured_content.unwrap()["status"], "withheld");
+    assert!(
+        !serde_json::to_string(&out.content)
+            .unwrap()
+            .contains("not base64")
+    );
+}

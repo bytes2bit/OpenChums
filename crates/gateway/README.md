@@ -26,6 +26,12 @@ returned; if the mark fails, the content is withheld. `chum.artifact.get` marks 
 a tainted artifact's content. Artifacts and outbox payloads written by a tainted session are tainted. An
 unknown session counts as tainted. The first mark of each session is audited as `session.taint`.
 
+Staging (§7.4, [ADR-0021](../../docs/adr/0021-files-connector-and-staging.md)): at the same delivery point,
+each embedded resource `blob` in a connector result is stored as an artifact of the session's Chum, tainted
+when the output is untrusted or the session is, with the session's task in its provenance. The block is
+replaced by a text reference and `structuredContent.staged` lists `{uri, artifact, mediaType, size}`. A blob
+that cannot be stored withholds the result.
+
 The official SDK is configured with `legacy_session_mode(false)` and `json_response(true)`, verified
 against its source and real loopback tests. JSON responses may fall back to standard SSE when the SDK
 requires it. Dotted names such as `files.read` are exercised through the SDK. Unknown sessions and bad

@@ -27,7 +27,7 @@ Status: working draft updated to the owner's architecture decisions. Harness ext
 
 **Its agent foundation is a source fork of [OpenAI Codex](https://github.com/openai/codex), from which OpenChums extracts and uses only the agent harness and its necessary dependencies.** `[OWNER]` The upstream CLI/TUI, GUI, App Server product surface and unrelated features are outside the extraction. OpenChums owns its daemon, persistence, orchestration, permissions and client interfaces; it does not wrap an installed Codex application.
 
-**Initial inference uses an eligible ChatGPT subscription through the retained Codex/OpenAI authentication and model transport.** `[OWNER]` The configurable base model is `gpt-luna-6`; harder tasks use higher supported reasoning effort and/or GPT-6.1 Terra or GPT-6.1 Sol. Astra is excluded. OpenAI is the initial provider, and subscription usage efficiency and cache reuse are architecture requirements (§4.7, §7.5–§7.6).
+**Initial inference uses an eligible ChatGPT subscription through the retained Codex/OpenAI authentication and model transport.** `[OWNER]` The configurable base model is `gpt-luna-6`; harder tasks use higher supported reasoning effort and/or GPT-6.1 Terra or GPT-6.2 Sol. Astra is excluded, and fast or priority speed modes are never used. OpenAI is the initial provider, and subscription usage efficiency and cache reuse are architecture requirements (§4.7, §7.5–§7.6).
 
 A Chum holds ongoing responsibility for a defined area of one user's life or work. It watches authorized sources, remembers what matters, learns procedures, keeps work in progress, and acts on its own initiative inside explicit permissions. The user sees one coherent assistant per Chum, however many internal sessions are running.
 
@@ -114,7 +114,7 @@ These are the spine of the system. Each MUST have at least one automated test ci
 | INV-15 | **No model call for bookkeeping.** Scheduling, deduplication, unambiguous routing and retries are plain code. An idle Chum performs zero inference. |
 | INV-16 | **Chum isolation.** Each Chum has its own memory, skills, workspace and grants. Sharing is an explicit user action. |
 | INV-17 | **Cache-aware context and routing.** Related requests preserve versioned stable prefixes and bounded per-model continuations. Switching models never assumes a shared provider cache; cache state never replaces durable state or permissions. |
-| INV-18 | **Subscription-first OpenAI inference.** The initial runtime uses ChatGPT-authenticated OpenAI access, a configurable Luna base and Terra/Sol escalation. It never selects Astra or silently switches provider, account or billing method. Unsupported models or efforts are reported explicitly. |
+| INV-18 | **Subscription-first OpenAI inference.** The initial runtime uses ChatGPT-authenticated OpenAI access, a configurable Luna base and Terra/Sol escalation. It never selects Astra, never requests a fast or priority speed mode, and never silently switches provider, account or billing method. Unsupported models or efforts are reported explicitly. |
 
 ---
 
@@ -348,11 +348,13 @@ Rules: large artifacts are referenced, never inlined. Tool outputs are truncated
 | --- | --- | --- |
 | Base | `gpt-luna-6` (configurable) | Normal conversation, routine execution and bounded ambiguous routing |
 | Specialist | GPT-6.1 Terra | Difficult code, tool workflows and implementation tasks `[DEFAULT]` |
-| Specialist | GPT-6.1 Sol | Difficult analysis, planning and review `[DEFAULT]` |
+| Specialist | GPT-6.2 Sol (`gpt-6.2-sol`) | Difficult analysis, planning and review `[DEFAULT]` (ADR-0026) |
 
-These are the owner's model choices, not proof of exact backend IDs or subscription availability. Resolve and validate each ID and supported effort at setup and when account capabilities change. Astra MUST NOT be selected by any route or fallback. Changing the base is an explicit configuration action within the initial supported model set.
+These are the owner's model choices, not proof of exact backend IDs or subscription availability. Resolve and validate each ID and supported effort at setup and when account capabilities change. Astra MUST NOT be selected by any route or fallback. Specialists are used when the router escalates, never as a standing orchestrator: orchestration is the coordinator's plain code (INV-09, INV-15). Changing the base is an explicit configuration action within the initial supported model set.
 
 The router uses task/skill requirements, validation failures, explicit user requests and remaining budgets. It normally stays on the base, raises supported reasoning effort when useful, and selects Terra or Sol when the task needs their capability. It records why, caps escalation/retry work, and returns subsequent routine work to the base. Neither stronger-model usage nor low usage alone substitutes for successful task checks.
+
+**No speed modes** `[OWNER]` (D-38). The runtime never requests fast, priority or similar speed modes (for example Ultrafast) for any model; they consume more subscription allowance and an unattended runtime gains little from lower latency. Engine requests use the standard tier, and a harness default that would enable such a mode is disabled at extraction.
 
 Each model has a bounded continuation for related work. A specialist receives a scoped brief, required inputs and output checks; it does not receive every conversation or repeatedly reread unrelated history. Its result returns to the owning session as a bounded, attributed result/artifact. If a specialist performs actions, ownership is explicitly handed off or a child task is created; sessions never concurrently own the same task or lease (INV-09).
 
@@ -790,11 +792,12 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 | D-04 | Source fork of `openai/codex`; extract/use only the harness and required dependencies. No upstream CLI/TUI, GUI, App Server or unrelated product features. The internal engine interface supports testing and integration, not substitution for the fork. |
 | D-05 | Use standard MCP and official SDKs. No MCP fork/private dialect. Existing MCP servers remain usable; OpenChums connector helpers and metadata are optional layers. |
 | D-33 | Initial provider is OpenAI, using an eligible ChatGPT subscription through retained Codex auth/transport. Other providers and API-key billing are outside initial scope. |
-| D-34 | Configurable `gpt-luna-6` base; dynamically raise supported reasoning effort and/or use GPT-6.1 Terra or Sol when needed. No Astra. Validate exact IDs and account access. |
+| D-34 | Configurable `gpt-luna-6` base; dynamically raise supported reasoning effort and/or use GPT-6.1 Terra or GPT-6.2 Sol (ADR-0026) when needed. No Astra. Validate exact IDs and account access. |
 | D-35 | OpenAI-tuned caching and bounded per-model continuations are required to reduce routine subscription usage. Measure actual behavior; never assume cross-model cache transfer or API discounts equal subscription quota savings. |
 | D-10 | The daemon, domain logic, store, gateway, connector host, builtin connectors and repository tooling are Rust (pinned toolchain, Cargo), like the extracted harness and headless bridge, which runs as a separate process over a versioned IPC contract using shared Rust types. Replaces the v0.5 TypeScript default (v0.6). |
 | D-36 | The agent that begins implementation chooses the repository structure after inspecting the harness, records the actual layout, dependency rules and commands in root `AGENTS.md`, and keeps them current. No fixed folder tree, package list or mandatory documentation move is prescribed. Routine layout decisions need no further owner approval. |
 | D-37 | Reject malformed Unicode at JSON boundaries, including unpaired surrogate escapes and invalid UTF-8, without replacement or silent repair. Retain valid Unicode shapes and UTF-16 code-unit length accounting; no custom lossless UTF-16 layer (ADR-0014). |
+| D-38 | No fast, priority or similar speed modes (for example Ultrafast) for any model; engine requests use the standard tier (ADR-0026). |
 
 ### Implementation defaults retained or updated in this revision
 
@@ -840,6 +843,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 owner decision — GPT-6.2 Sol and no speed modes (2026-11-17, S-024)
+
+GPT-6.2 Sol replaces GPT-6.1 Sol as the analysis specialist (§7.5, D-34; default ID `gpt-6.2-sol`, still validated against the account at S-084/S-085). Luna stays the base and GPT-6.1 Terra the code specialist; Astra, GPT-6.2 Astra included, stays excluded. Specialists are never a standing orchestrator. New D-38: no fast, priority or similar speed modes (INV-18). ADR-0026 records the evidence.
 
 ### v0.6 clarification — restart recovery of running work (2026-11-17, S-064)
 

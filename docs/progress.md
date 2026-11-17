@@ -161,9 +161,11 @@ instead of acting. Four new INV-08 tests (one store, three multi-threaded pipeli
 | 0023 | S-062 | Sessions: state moves, rotation at the continuation limit, handoff note by turn with a runtime-written fallback, successor started before a one-transaction switch of records, task owner, foreground and taint; active sessions rebuilt from the store. |
 | 0024 | S-063 | Coordinator: needed leases in the task input, acquired atomically and held only while running; 4 running / 2 per Chum; one turn per run; unreported completed turns succeed with the final message; no engine → `model_unavailable`. |
 | 0025 | S-064 | Restart recovery: orphaned `running` tasks continue in their own session after re-taking their leases; in-flight actions stay `in_doubt`. |
+| 0026 | S-024 | Owner: GPT-6.2 Sol (`gpt-6.2-sol`) replaces GPT-6.1 Sol as the analysis specialist; no specialist as a standing orchestrator; D-38 no fast or priority speed modes. |
 
 ## Notes for the next session
 - **Rust port complete through S-052; S-053 (taint), S-054 (connector manifests and lifecycle), S-055 (standard MCP client, supervision), S-056 (event ingestion), S-057 (trust, updates), S-058 (fake connector), S-059 (files connector), S-060 (daemon), S-061 (scheduler), S-062 (session manager), S-063 (coordinator), S-064 (restart recovery) and S-065 (SC-01 to SC-03) done: **M1 reached. Next: S-070**.
+- Models (ADR-0026) obligations: S-083 disables any harness speed-mode default and the bridge sends none (D-38); S-084 adds an E-suite check for it and validates `gpt-6.2-sol`; S-085 records live evidence and compares Sol usage with GPT-6.1 Sol where measurable.
 - Coordinator (ADR-0024, ADR-0025) obligations: S-072/S-073 move `waiting_input`/`waiting_approval` tasks back to `running` when the user answers; S-084 retries `subscription_limited` tasks at their reset time; skills (M5) may declare needed leases into the task input.
 - Session (ADR-0023) obligations (S-063, S-064 done): S-090 adds policy, skills, memories and dialogue to `session_context_packet`; S-084 replaces the fixed base-model start with routing.
 - Scheduler (ADR-0022) obligations: S-063 holds back tasks of paused Chums (done); resolving a trigger's `skill` into the task's pin is left for skills (M5); scheduled task input is `ScheduledTaskInput{triggerId, fireAt}`.

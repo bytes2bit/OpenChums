@@ -66,7 +66,7 @@ impl Default for ModelsSection {
         Self {
             base: "gpt-luna-6".into(),
             specialist_code: "gpt-6.1-terra".into(),
-            specialist_analysis: "gpt-6.1-sol".into(),
+            specialist_analysis: "gpt-6.2-sol".into(),
         }
     }
 }
@@ -165,6 +165,7 @@ mod tests {
         assert_eq!(c, Config::default());
         assert_eq!(c.connectors.poll_interval_seconds, 300);
         assert_eq!(c.secrets.store, SecretStoreKind::Auto);
+        assert_eq!(c.models.specialist_analysis, "gpt-6.2-sol", "ADR-0026");
     }
 
     #[test]

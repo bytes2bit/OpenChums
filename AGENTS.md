@@ -27,7 +27,8 @@ Settled owner decisions (do not reopen; see SPEC §18):
   builtin connectors and tooling, plus the harness and its bridge. Wire/storage JSON formats are unchanged and
   language-neutral; clients (e.g. a later Tauri app) speak the Client API.
 - **ChatGPT-subscription OpenAI inference** (D-33). No other providers, no silent API-key billing fallback.
-- **Models** (D-34): configurable `gpt-luna-6` base; escalate effort and/or GPT-6.1 Terra / Sol; **never Astra**.
+- **Models** (D-34): configurable `gpt-luna-6` base; escalate effort and/or GPT-6.1 Terra / GPT-6.2 Sol; **never Astra**; no fast or priority speed modes (D-38,
+  ADR-0026).
 - **Cache-aware context and routing** (D-35): stable versioned prefixes, bounded per-model continuations,
   measured cache behaviour only, no assumed cross-model cache transfer.
 - **Structure is the implementing agent's call** (D-36), recorded here and kept current.
@@ -160,7 +161,8 @@ record under **Blocked** in the progress log with evidence and move to independe
   `in_doubt` is reconciled, never blindly retried. INV-09 one owner per task; leases for shared resources.
 - INV-13 adding a connector/client changes no core runtime file. INV-15 no model call for bookkeeping.
 - INV-17 cache-aware prefixes/continuations, never relied on for correctness or authority.
-  INV-18 subscription-first OpenAI, Luna base, Terra/Sol escalation, never Astra, no silent provider switch.
+  INV-18 subscription-first OpenAI, Luna base, Terra/Sol escalation, never Astra, no speed modes, no silent
+  provider switch.
 - Tests covering an invariant or scenario carry the ID in the name: `fn inv_03_…()`, `fn sc_01_…()`.
 
 ## Code conventions

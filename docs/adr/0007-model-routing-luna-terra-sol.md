@@ -1,6 +1,6 @@
 # ADR-0007: Configurable Luna base with Terra/Sol escalation; never Astra
 
-- Status: Settled (owner)
+- Status: Settled (owner); the Sol specialist is amended by ADR-0026 (GPT-6.2 Sol)
 - Date: 2026-11-17
 - Decision IDs: D-34 · Step: S-008
 

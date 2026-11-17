@@ -31,3 +31,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0023](0023-session-lifecycle-and-rotation.md) Session lifecycle, rotation and the handoff note | §7.1, §7.2, INV-07 / S-062 | Default |
 | [0024](0024-coordinator-execution-loop.md) Coordinator execution loop, leases and turn outcomes | §6.3, §15.2, INV-09 / S-063 | Default |
 | [0025](0025-restart-recovery-of-running-work.md) Restart recovery of running work | §15.1, INV-07 / S-064 | Default |
+| [0026](0026-gpt-6-2-sol-and-no-speed-modes.md) GPT-6.2 Sol as the analysis specialist; no speed modes | D-34, D-38 / S-024 | Settled (owner) |

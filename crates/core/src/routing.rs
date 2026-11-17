@@ -27,7 +27,7 @@ impl Default for RoutingConfig {
         Self {
             base: role(ModelFamily::Luna, "gpt-luna-6", "medium", "high"),
             specialist_code: role(ModelFamily::Terra, "gpt-6.1-terra", "high", "xhigh"),
-            specialist_analysis: role(ModelFamily::Sol, "gpt-6.1-sol", "high", "xhigh"),
+            specialist_analysis: role(ModelFamily::Sol, "gpt-6.2-sol", "high", "xhigh"),
         }
     }
 }

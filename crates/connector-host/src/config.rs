@@ -95,8 +95,16 @@ pub(crate) fn plan_configuration(
         None => install.enabled_tools.clone(),
         Some(tools) => {
             let mut seen = BTreeSet::new();
+            // A manifest that declares no tools (such as one written for a server without a manifest)
+            // lets the user enable any tool in its namespace; only served tools are exposed (ADR-0018).
+            let namespace = format!("{}.", m.id);
             for (i, t) in tools.iter().enumerate() {
-                if !declared_tools.contains(t) {
+                let known = if m.tools.is_empty() {
+                    t.as_str().starts_with(&namespace)
+                } else {
+                    declared_tools.contains(t)
+                };
+                if !known {
                     errors.push(ValidationError::new(
                         format!("/enabledTools/{i}"),
                         format!("`{t}` is not a tool of this connector"),

@@ -577,3 +577,139 @@ fn removal_from_installed_and_a_tampered_package_are_handled() {
         ConnectorState::Validated
     );
 }
+
+#[test]
+fn a_server_without_a_manifest_is_configured_on_the_runtime_side() {
+    let f = Fixture::new();
+    let spec = ServerSpec {
+        id: ConnectorName::new("weather").unwrap(),
+        name: Text::new("Weather").unwrap(),
+        launch: serde_json::from_value(
+            json!({"transport": "stdio", "command": "uvx", "args": ["weather-mcp"]}),
+        )
+        .unwrap(),
+        config: vec![
+            serde_json::from_value(
+                json!({"key": "weather_api_key", "label": "API key", "type": "secret", "required": true}),
+            )
+            .unwrap(),
+        ],
+    };
+    let c = f
+        .host
+        .install_server(&spec, TrustTier::Pinned, &client())
+        .unwrap();
+    assert_eq!(c.state, ConnectorState::Validated);
+    assert!(!f.sc.home.connectors.join(".incoming-weather").exists());
+    let m = f.host.manifest(&c.id).unwrap();
+    assert_eq!(m.publisher.as_str(), "Added by the user");
+    assert_eq!((m.version.as_str(), m.runtime.as_str()), ("0.0.0", ">=0.0.0"));
+    assert!(m.tools.is_empty() && m.roles == [ConnectorRole::Capability]);
+
+    // With no declared tools, any tool in the connector's namespace can be enabled.
+    let change = |tools: &[&str]| ConnectorConfiguration {
+        values: json!({"weather_api_key": "wk-123456"})
+            .as_object()
+            .unwrap()
+            .clone(),
+        enabled_tools: Some(tools.iter().map(|t| ToolName::new(*t).unwrap()).collect()),
+    };
+    assert_eq!(
+        pointers(
+            &f.host
+                .configure(&c.id, &change(&["weather.forecast", "files.read"]), &client())
+                .unwrap_err()
+        ),
+        [(
+            "/enabledTools/1".into(),
+            "`files.read` is not a tool of this connector".into()
+        )]
+    );
+    let c = f
+        .host
+        .configure(&c.id, &change(&["weather.forecast"]), &client())
+        .unwrap();
+    assert_eq!(c.enabled_tools, [ToolName::new("weather.forecast").unwrap()]);
+
+    // Classification of undeclared tools is the user's, audited, and reversible.
+    let forecast = ToolName::new("weather.forecast").unwrap();
+    let c = f
+        .host
+        .classify_tool(&c.id, &forecast, Some(EffectClass::Egress), &client())
+        .unwrap();
+    assert_eq!(c.tool_effects.get(&forecast), Some(&EffectClass::Egress));
+    let c = f.host.classify_tool(&c.id, &forecast, None, &client()).unwrap();
+    assert!(c.tool_effects.is_empty());
+    let e = f
+        .host
+        .classify_tool(
+            &c.id,
+            &ToolName::new("files.read").unwrap(),
+            Some(EffectClass::Read),
+            &client(),
+        )
+        .unwrap_err();
+    assert_eq!(e.message(), "files.read is not a tool of connector weather.");
+    let classified: Vec<_> =
+        f.sc.repos
+            .audit
+            .list(Some(&AuditFilter {
+                what: Some("connector.classify".into()),
+                since: None,
+            }))
+            .unwrap()
+            .into_iter()
+            .map(|a| {
+                (
+                    a.refs["tool"].as_str().to_owned(),
+                    a.refs["effect"].as_str().to_owned(),
+                )
+            })
+            .collect();
+    assert_eq!(
+        classified,
+        [
+            ("weather.forecast".to_owned(), "egress".to_owned()),
+            ("weather.forecast".to_owned(), "unclassified".to_owned())
+        ]
+    );
+
+    // A manifest's own declarations are not reclassified here.
+    let files = f.install();
+    let e = f
+        .host
+        .classify_tool(
+            &files.id,
+            &ToolName::new("files.read").unwrap(),
+            Some(EffectClass::Egress),
+            &client(),
+        )
+        .unwrap_err();
+    assert_eq!(e.code(), ErrorCode::FailedPrecondition);
+
+    // The HTTP credential lives only in the secret store; clearing it is audited too.
+    assert_eq!(
+        f.host
+            .set_auth_token(&c.id, Some(""), &client())
+            .unwrap_err()
+            .code(),
+        ErrorCode::InvalidArgument
+    );
+    f.host
+        .set_auth_token(&c.id, Some("bearer-777777"), &client())
+        .unwrap();
+    assert_eq!(
+        f.secrets.get("connector:weather:auth").unwrap().unwrap(),
+        b"bearer-777777"
+    );
+    f.host.set_auth_token(&c.id, None, &client()).unwrap();
+    assert!(!f.secrets.has("connector:weather:auth").unwrap());
+    let removed = f.host.remove(&c.id, &client()).unwrap();
+    assert_eq!(
+        f.host
+            .classify_tool(&removed.id, &forecast, None, &client())
+            .unwrap_err()
+            .message(),
+        "Connector weather is removed."
+    );
+}

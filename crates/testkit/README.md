@@ -14,9 +14,17 @@ provides repositories, fake clock, sequential IDs and a scripted `FakeEngine`. `
 `add_chum_with` create validated Chums and private directories. Dropping/closing a scenario releases all owned
 resources. No network or credentials are needed; scenario boot is checked to take under one second.
 
+Binary `plain-mcp-server` is an ordinary MCP server written only against the official SDK (`rmcp`), with no
+OpenChums code, for the §11.4 compatibility tests. It serves stdio by default and Streamable HTTP with
+`--http`, which prints its URL and checks `PLAIN_HTTP_TOKEN` as a bearer token. `--legacy` answers
+`server/discover` as an unknown method, like a server from before MCP 2026-07-28. Its tools echo, record
+notes and the request's idempotency `_meta`, check `PLAIN_API_TOKEN`, list environment variable names,
+report the handshake version requested, and crash.
+
 Dependencies: protocol/core for types and ports; util for timers; store and engine for scenario composition;
-tokio for deterministic scheduler yields; jiff for fixture timestamps; tempfile for private homes; serde_json
-for validated fixture construction. Gateway is a dev-dependency for cross-crate tests. Other crates may use
+tokio for deterministic scheduler yields (plus `io-std` for the test server); jiff for fixture timestamps;
+tempfile for private homes; serde_json for validated fixture construction; `rmcp` and `axum` for the test
+server. Gateway and connector-host are dev-dependencies for cross-crate tests. Other crates may use
 testkit only as a dev-dependency; production subsystems remain independent.
 
 Validation: `cargo test -p openchums-testkit --offline` (42 tests): a dedicated S-050 E1 MCP endpoint case, four testkit cases, all 25 archived action
@@ -24,4 +32,6 @@ pipeline cases, and all 12 archived runtime-tool cases. The pipeline suite inclu
 trip from FakeEngine through rmcp client and gateway into the durable policy pipeline. INV-01/02/03/04/05/08/
 09/11/16 assertions cover effect mediation, alerts, hash-bound approval, idempotency, authority/secret isolation,
 ownership, taint and per-Chum artifacts. Tests use a connector at the external boundary and real SQLite,
-artifacts, gateway, policy and runtime tools.
+artifacts, gateway, policy and runtime tools. `tests/connector_host.rs` runs the connector install lifecycle
+against the real store and filesystem; `tests/connector_mcp.rs` runs the test server through the connector
+runtime and the gateway (stdio and Streamable HTTP, handshake fallback, crash recovery).

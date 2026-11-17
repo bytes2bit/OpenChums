@@ -100,6 +100,10 @@ event ingestion remains S-056.
 Without a SIGTERM step, a server that ignores end of input loses unflushed work. Its own child
 processes may outlive it.
 
+A server that answers `server/discover` but supports no revision from 2026-07-28 on is refused: the SDK
+does not fall back in that case. A server from before 2026-07-28 answers `server/discover` as an unknown
+method, which does trigger the fallback.
+
 Tool list changes are picked up when a connection restarts, not from `list_changed` notifications.
 Servers whose MCP tool names are not lowercase identifiers cannot be used yet.
 

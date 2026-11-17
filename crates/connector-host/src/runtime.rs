@@ -1,0 +1,514 @@
+//! Connector supervision and the gateway-facing view of live connectors (SPEC §11.4, §11.6, ADR-0018).
+//!
+//! Enabling starts a connection; a failed start or an unexpected exit marks the connector `degraded`
+//! and retries with backoff; a successful start recovers it. Only connected connectors have a client,
+//! so calls to any other connector are reported as `connector_unavailable` by the gateway.
+use crate::errors::envelope;
+use crate::host::ConnectorHost;
+use crate::launch::{LaunchInputs, LaunchPlan, launch_plan};
+use crate::mcp::{CallFailure, Connection, connect};
+use ConnectorState::*;
+use openchums_core::*;
+use openchums_protocol::*;
+use openchums_util::{TimerHandle, Timers};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    ffi::OsString,
+    os::unix::fs::PermissionsExt,
+    sync::{Arc, Mutex, Weak},
+    time::Duration,
+};
+
+#[derive(Clone)]
+pub struct ConnectorRuntimeDeps {
+    pub host: Arc<ConnectorHost>,
+    pub clock: Arc<dyn Clock>,
+    pub timers: Arc<dyn Timers>,
+    /// `PATH` for stdio connectors, normally the daemon's own.
+    pub path: Option<OsString>,
+    pub connect_timeout: Duration,
+    pub call_timeout: Duration,
+    /// Restart backoff: the first delay, doubled after each failure up to the maximum (milliseconds).
+    pub backoff_initial_ms: i64,
+    pub backoff_max_ms: i64,
+}
+
+impl ConnectorRuntimeDeps {
+    /// ADR-0018 defaults: 30 s to connect, 60 s per call, backoff from 1 s to 5 min.
+    pub fn new(host: Arc<ConnectorHost>, clock: Arc<dyn Clock>, timers: Arc<dyn Timers>) -> Self {
+        Self {
+            host,
+            clock,
+            timers,
+            path: None,
+            connect_timeout: Duration::from_secs(30),
+            call_timeout: Duration::from_secs(60),
+            backoff_initial_ms: 1_000,
+            backoff_max_ms: 300_000,
+        }
+    }
+}
+
+/// What the runtime knows about one connector's connection.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConnectorStatus {
+    pub connected: bool,
+    pub transport: Option<McpTransport>,
+    /// The negotiated MCP revision of the current connection.
+    pub protocol_version: Option<String>,
+    /// Failures since the last successful start.
+    pub failures: u32,
+    pub last_error: Option<String>,
+    /// MCP tool names that are not valid tool names, so they are not exposed.
+    pub unsupported_tools: Vec<String>,
+    /// The last lines a stdio server wrote to standard error, redacted.
+    pub stderr: Vec<String>,
+}
+
+struct Live {
+    conn: Arc<Connection>,
+    install: ConnectorInstall,
+    manifest: Arc<ConnectorManifest>,
+}
+
+#[derive(Default)]
+struct Slot {
+    generation: u64,
+    live: Option<Live>,
+    retry: Option<TimerHandle>,
+    status: ConnectorStatus,
+}
+
+pub struct ConnectorRuntime {
+    d: ConnectorRuntimeDeps,
+    slots: Mutex<BTreeMap<String, Slot>>,
+    handle: tokio::runtime::Handle,
+    me: Weak<ConnectorRuntime>,
+}
+
+fn internal(message: &str) -> ErrorEnvelope {
+    envelope(ErrorCode::Internal, message)
+}
+
+impl ConnectorRuntime {
+    /// Must be called inside a Tokio runtime, which runs connections and retries.
+    pub fn new(d: ConnectorRuntimeDeps) -> Arc<Self> {
+        Arc::new_cyclic(|me| Self {
+            d,
+            slots: Mutex::new(BTreeMap::new()),
+            handle: tokio::runtime::Handle::current(),
+            me: me.clone(),
+        })
+    }
+
+    fn slots(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Slot>> {
+        self.slots.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    async fn blocking<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&ConnectorHost) -> PortResult<T> + Send + 'static,
+    ) -> PortResult<T> {
+        let host = self.d.host.clone();
+        tokio::task::spawn_blocking(move || f(&host))
+            .await
+            .map_err(|_| internal("A connector operation was interrupted."))?
+    }
+
+    /// Start every connector that should be running (`enabled` or `degraded`), at boot.
+    pub async fn boot(&self) -> PortResult<()> {
+        let installs = self.blocking(|h| h.list()).await?;
+        for i in installs {
+            if matches!(i.state, Enabled | Degraded) {
+                self.start(&i.id).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Record `enabled` and start the connection. A failed start leaves the connector `degraded`,
+    /// retrying; the returned record says which.
+    pub async fn enable(&self, id: &ConnectorInstallId, actor: &AuditActor) -> PortResult<ConnectorInstall> {
+        let (id, actor) = (id.clone(), actor.clone());
+        let install = self.blocking(move |h| h.enable(&id, &actor)).await?;
+        self.start(&install.id).await
+    }
+
+    /// Stop the connection, then record `disabled`.
+    pub async fn disable(&self, id: &ConnectorInstallId, actor: &AuditActor) -> PortResult<ConnectorInstall> {
+        let install = self.d.host.get(id)?;
+        self.stop(install.connector.as_str());
+        let (id, actor) = (id.clone(), actor.clone());
+        self.blocking(move |h| h.disable(&id, &actor)).await
+    }
+
+    /// Stop the connection, then remove the connector (§11.6).
+    pub async fn remove(&self, id: &ConnectorInstallId, actor: &AuditActor) -> PortResult<ConnectorInstall> {
+        let install = self.d.host.get(id)?;
+        self.stop(install.connector.as_str());
+        self.slots().remove(install.connector.as_str());
+        let (id, actor) = (id.clone(), actor.clone());
+        self.blocking(move |h| h.remove(&id, &actor)).await
+    }
+
+    /// Classify a tool its manifest does not declare; a live connection sees the change at once.
+    pub async fn classify_tool(
+        &self,
+        id: &ConnectorInstallId,
+        tool: &ToolName,
+        effect: Option<EffectClass>,
+        actor: &AuditActor,
+    ) -> PortResult<ConnectorInstall> {
+        let (id, tool, actor) = (id.clone(), tool.clone(), actor.clone());
+        let install = self
+            .blocking(move |h| h.classify_tool(&id, &tool, effect, &actor))
+            .await?;
+        if let Some(live) = self
+            .slots()
+            .get_mut(install.connector.as_str())
+            .and_then(|s| s.live.as_mut())
+        {
+            live.install = install.clone();
+        }
+        Ok(install)
+    }
+
+    fn stop(&self, connector: &str) {
+        let mut slots = self.slots();
+        let slot = slots.entry(connector.to_owned()).or_default();
+        slot.generation += 1;
+        if let Some(r) = slot.retry.take() {
+            r.cancel();
+        }
+        if let Some(live) = slot.live.take() {
+            live.conn.shutdown();
+        }
+        slot.status = ConnectorStatus::default();
+    }
+
+    /// Connect a connector that should be running, replacing any current connection.
+    pub async fn start(&self, id: &ConnectorInstallId) -> PortResult<ConnectorInstall> {
+        let install = self.d.host.get(id)?;
+        let name = install.connector.as_str().to_owned();
+        let generation = {
+            let mut slots = self.slots();
+            let slot = slots.entry(name.clone()).or_default();
+            slot.generation += 1;
+            if let Some(r) = slot.retry.take() {
+                r.cancel();
+            }
+            if let Some(live) = slot.live.take() {
+                live.conn.shutdown();
+            }
+            slot.generation
+        };
+        if !matches!(install.state, Enabled | Degraded) {
+            return Ok(install);
+        }
+        match self.connect(id).await {
+            Ok((conn, source_install, manifest)) => {
+                let conn = Arc::new(conn);
+                {
+                    let mut slots = self.slots();
+                    let slot = slots.entry(name.clone()).or_default();
+                    if slot.generation != generation {
+                        conn.shutdown();
+                        return self.d.host.get(id);
+                    }
+                    slot.status = ConnectorStatus {
+                        connected: true,
+                        transport: manifest.launch.as_ref().map(|l| l.transport),
+                        protocol_version: Some(conn.protocol_version.clone()),
+                        failures: 0,
+                        last_error: None,
+                        unsupported_tools: conn
+                            .tools
+                            .iter()
+                            .filter(|t| ConnectorToolName::new(t.name.as_ref()).is_err())
+                            .map(|t| t.name.to_string())
+                            .collect(),
+                        stderr: vec![],
+                    };
+                    slot.live = Some(Live {
+                        conn: conn.clone(),
+                        install: source_install,
+                        manifest: Arc::new(manifest),
+                    });
+                }
+                if let Some(exited) = conn.exited() {
+                    let me = self.me.clone();
+                    let name = name.clone();
+                    self.handle.spawn(async move {
+                        if exited.await.is_ok()
+                            && let Some(rt) = me.upgrade()
+                        {
+                            rt.failed(&name, generation, "The connector process exited.")
+                                .await;
+                        }
+                    });
+                }
+                let current = self.d.host.get(id)?;
+                if current.state == Degraded {
+                    let id = id.clone();
+                    return self.blocking(move |h| h.recover(&id)).await;
+                }
+                Ok(current)
+            }
+            Err(e) => {
+                self.failed(&name, generation, e.message()).await;
+                self.d.host.get(id)
+            }
+        }
+    }
+
+    async fn connect(
+        &self,
+        id: &ConnectorInstallId,
+    ) -> PortResult<(Connection, ConnectorInstall, ConnectorManifest)> {
+        let id = id.clone();
+        let source = self.blocking(move |h| h.launch_inputs(&id)).await?;
+        for dir in [source.state_dir.clone(), source.state_dir.join("tmp")] {
+            std::fs::create_dir_all(&dir)
+                .and_then(|_| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)))
+                .map_err(|_| internal("The connector's state directory could not be prepared."))?;
+        }
+        let plan: LaunchPlan = launch_plan(LaunchInputs {
+            manifest: &source.manifest,
+            config: &source.install.config,
+            secrets: &source.secrets,
+            auth: source.auth.clone(),
+            package_dir: &source.package_dir,
+            state_dir: &source.state_dir,
+            path: self.d.path.clone(),
+        })?;
+        let conn = connect(&plan, self.d.connect_timeout, self.d.call_timeout).await?;
+        Ok((conn, source.install, source.manifest))
+    }
+
+    /// Handle a failure of the given connection generation once: drop the connection, mark the
+    /// connector `degraded`, and schedule a retry with backoff.
+    fn failed<'a>(&'a self, name: &'a str, generation: u64, error: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(self.failed_inner(name, generation, error))
+    }
+
+    async fn failed_inner(&self, name: &str, generation: u64, error: &str) {
+        let retry_generation;
+        let delay;
+        {
+            let mut slots = self.slots();
+            let Some(slot) = slots.get_mut(name) else {
+                return;
+            };
+            if slot.generation != generation {
+                return;
+            }
+            slot.generation += 1;
+            retry_generation = slot.generation;
+            if let Some(live) = slot.live.take() {
+                slot.status.stderr = live.conn.stderr_tail();
+                live.conn.shutdown();
+            }
+            slot.status.connected = false;
+            slot.status.failures += 1;
+            slot.status.last_error = Some(openchums_util::redact(error));
+            let doublings = slot.status.failures.saturating_sub(1).min(30);
+            delay = self
+                .d
+                .backoff_initial_ms
+                .saturating_mul(1i64 << doublings)
+                .min(self.d.backoff_max_ms);
+            let me = self.me.clone();
+            let handle = self.handle.clone();
+            let name = name.to_owned();
+            let at = EpochMs::new(self.d.clock.now().get().saturating_add(delay))
+                .unwrap_or_else(|_| self.d.clock.now());
+            slot.retry = Some(self.d.timers.at(
+                at,
+                Box::new(move || {
+                    handle.spawn(async move {
+                        if let Some(rt) = me.upgrade() {
+                            rt.retry(&name, retry_generation).await;
+                        }
+                    });
+                }),
+            ));
+        }
+        let _ = delay;
+        let install = self
+            .d
+            .host
+            .list()
+            .ok()
+            .and_then(|all| all.into_iter().find(|i| i.connector.as_str() == name));
+        if let Some(i) = install
+            && i.state == Enabled
+        {
+            let id = i.id.clone();
+            let _ = self.blocking(move |h| h.degrade(&id)).await;
+        }
+    }
+
+    /// Boxed: a retry starts the connector again, and a start can schedule a retry.
+    fn retry<'a>(&'a self, name: &'a str, generation: u64) -> BoxFuture<'a, ()> {
+        Box::pin(self.retry_inner(name, generation))
+    }
+
+    async fn retry_inner(&self, name: &str, generation: u64) {
+        let current = self.slots().get(name).map(|s| s.generation);
+        if current != Some(generation) {
+            return;
+        }
+        let install = self
+            .d
+            .host
+            .list()
+            .ok()
+            .and_then(|all| all.into_iter().find(|i| i.connector.as_str() == name));
+        if let Some(i) = install
+            && matches!(i.state, Enabled | Degraded)
+        {
+            let _ = self.start(&i.id).await;
+        }
+    }
+
+    pub fn status(&self, connector: &str) -> Option<ConnectorStatus> {
+        self.slots().get(connector).map(|s| {
+            let mut status = s.status.clone();
+            if let Some(live) = &s.live {
+                status.stderr = live.conn.stderr_tail();
+            }
+            status
+        })
+    }
+
+    /// The tools of connected connectors that are enabled and served, in name order. Effects, destination
+    /// parameters and output trust come from the manifest; undeclared tools take the user's
+    /// classification or none, which the gateway treats as `external.irreversible` (§10.1).
+    pub fn tools(&self) -> Vec<ToolDescriptor> {
+        let slots = self.slots();
+        let mut out = vec![];
+        for live in slots.values().filter_map(|s| s.live.as_ref()) {
+            for tool in &live.conn.tools {
+                let Ok(local) = ConnectorToolName::new(tool.name.as_ref()) else {
+                    continue;
+                };
+                let name = local.qualified(&live.manifest.id);
+                if !live.install.enabled_tools.contains(&name) {
+                    continue;
+                }
+                let declared = live.manifest.tools.iter().find(|t| t.name == local);
+                out.push(ToolDescriptor {
+                    description: tool.description.as_deref().unwrap_or_default().to_owned(),
+                    input_schema: Value::Object((*tool.input_schema).clone()),
+                    effect: declared
+                        .map(|d| d.effect)
+                        .or_else(|| live.install.tool_effects.get(&name).copied()),
+                    destination_params: declared.filter(|d| !d.destination_params.is_empty()).map(|d| {
+                        d.destination_params
+                            .iter()
+                            .map(|p| p.as_str().to_owned())
+                            .collect()
+                    }),
+                    account: None,
+                    output_trust: declared.and_then(|d| d.output_trust),
+                    name,
+                });
+            }
+        }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        out
+    }
+
+    /// The client for a connected connector, by namespace; `None` when it is not connected.
+    pub fn client(&self, namespace: &str) -> Option<Arc<dyn ConnectorClient>> {
+        let slots = self.slots();
+        let slot = slots.get(namespace)?;
+        let live = slot.live.as_ref()?;
+        Some(Arc::new(LiveClient {
+            conn: live.conn.clone(),
+            manifest: live.manifest.clone(),
+            name: namespace.to_owned(),
+            generation: slot.generation,
+            runtime: self.me.clone(),
+        }))
+    }
+}
+
+struct LiveClient {
+    conn: Arc<Connection>,
+    manifest: Arc<ConnectorManifest>,
+    name: String,
+    generation: u64,
+    runtime: Weak<ConnectorRuntime>,
+}
+
+fn text_result(text: String) -> ToolCallResult {
+    ToolCallResult {
+        content: vec![json!({"type": "text", "text": text})],
+        is_error: true,
+        structured_content: None,
+    }
+}
+
+impl ConnectorClient for LiveClient {
+    fn call_tool(&self, call: ConnectorToolCall) -> BoxFuture<'_, PortResult<ToolCallResult>> {
+        Box::pin(async move {
+            if !self.conn.tools.iter().any(|t| t.name == call.tool) {
+                return Ok(text_result(format!(
+                    "{}.{} is not served by this connector; nothing was done.",
+                    self.name, call.tool
+                )));
+            }
+            let declares_key = self
+                .manifest
+                .tools
+                .iter()
+                .any(|t| t.name.as_str() == call.tool && t.idempotency_key);
+            let meta = declares_key.then(|| {
+                let mut m = JsonObject::new();
+                m.insert("openchums/idempotencyKey".into(), json!(call.idempotency_key));
+                m
+            });
+            match self.conn.call(&call.tool, call.arguments, meta).await {
+                Ok(result) => {
+                    let v = serde_json::to_value(&result)
+                        .map_err(|_| internal("A connector result could not be read."))?;
+                    Ok(ToolCallResult {
+                        content: v["content"].as_array().cloned().unwrap_or_default(),
+                        is_error: v["isError"].as_bool().unwrap_or(false),
+                        structured_content: v.get("structuredContent").filter(|x| !x.is_null()).cloned(),
+                    })
+                }
+                Err(CallFailure::Rejected(message)) => Ok(text_result(format!(
+                    "The connector rejected the call: {}",
+                    openchums_util::redact(&message)
+                ))),
+                Err(CallFailure::Unavailable) => {
+                    if self.conn.is_closed()
+                        && let Some(rt) = self.runtime.upgrade()
+                    {
+                        rt.failed(
+                            &self.name,
+                            self.generation,
+                            "The connection to the connector closed.",
+                        )
+                        .await;
+                    }
+                    Err(envelope(
+                        ErrorCode::Unavailable,
+                        format!(
+                            "Connector {} is unavailable; the outcome of this call is unknown.",
+                            self.name
+                        ),
+                    ))
+                }
+            }
+        })
+    }
+
+    /// MCP has no reconcile operation; the user resolves `in_doubt` actions (ADR-0018, INV-08).
+    fn reconcile(&self, _: ConnectorToolCall) -> BoxFuture<'_, PortResult<ReconcileOutcome>> {
+        Box::pin(async { Ok(ReconcileOutcome::Unknown) })
+    }
+}

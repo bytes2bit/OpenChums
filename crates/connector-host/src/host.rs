@@ -22,6 +22,25 @@ pub fn config_secret_ref(connector: &ConnectorName) -> String {
     format!("connector:{connector}:config")
 }
 
+/// Runtime-side configuration of an MCP server without an OpenChums manifest (ADR-0018).
+#[derive(Clone, Debug)]
+pub struct ServerSpec {
+    pub id: ConnectorName,
+    pub name: Text<1, 80>,
+    pub launch: ManifestLaunch,
+    /// Configuration fields; a stdio server receives each value as an upper-cased environment variable.
+    pub config: Vec<ManifestConfigField>,
+}
+
+pub(crate) struct LaunchSource {
+    pub install: ConnectorInstall,
+    pub manifest: ConnectorManifest,
+    pub secrets: JsonObject,
+    pub auth: Option<String>,
+    pub package_dir: PathBuf,
+    pub state_dir: PathBuf,
+}
+
 #[derive(Clone)]
 pub struct ConnectorHostDeps {
     pub clock: Arc<dyn Clock>,
@@ -93,7 +112,17 @@ impl ConnectorHost {
             .find(|c| &c.connector == connector))
     }
 
-    fn package_dir(&self, install: &ConnectorInstall) -> PathBuf {
+    /// The connector's writable state directory: its process's working directory, `HOME` and
+    /// `TMPDIR` (ADR-0018). Deleted on removal.
+    pub fn state_dir(&self, connector: &ConnectorName) -> PathBuf {
+        self.d.packages.join(connector.as_str()).join("state")
+    }
+
+    pub fn list(&self) -> PortResult<Vec<ConnectorInstall>> {
+        self.d.connectors.list()
+    }
+
+    pub(crate) fn package_dir(&self, install: &ConnectorInstall) -> PathBuf {
         installed_package_dir(
             &self.d.packages,
             install.connector.as_str(),
@@ -413,6 +442,7 @@ impl ConnectorHost {
                 ConnectorTransitionEffect::DeletePackage => {
                     let dir = self.package_dir(&install);
                     remove_package_dir(&dir)?;
+                    remove_package_dir(&self.state_dir(&install.connector))?;
                     if let Some(parent) = dir.parent() {
                         // Only succeeds when no other version directory remains.
                         let _ = std::fs::remove_dir(parent);
@@ -421,5 +451,197 @@ impl ConnectorHost {
             }
         }
         out.ok_or_else(|| internal("A connector removal did not complete."))
+    }
+
+    /// What the runtime needs to launch a connector: its record, verified manifest, secret
+    /// configuration and stored credential.
+    pub(crate) fn launch_inputs(&self, id: &ConnectorInstallId) -> PortResult<LaunchSource> {
+        let install = self.get(id)?;
+        let (manifest, _) = self.installed(&install)?;
+        let secrets = self.read_secrets(&install.connector)?;
+        let auth = match self.d.secrets.get(&auth_secret_ref(&install.connector))? {
+            Some(bytes) => {
+                let token = String::from_utf8(bytes)
+                    .map_err(|_| internal("A stored connector credential could not be read."))?;
+                openchums_util::register_secret(&token);
+                Some(token)
+            }
+            None => None,
+        };
+        Ok(LaunchSource {
+            package_dir: self.package_dir(&install),
+            state_dir: self.state_dir(&install.connector),
+            install,
+            manifest,
+            secrets,
+            auth,
+        })
+    }
+
+    fn live(&self, id: &ConnectorInstallId) -> PortResult<ConnectorInstall> {
+        let install = self.get(id)?;
+        if install.state == Removed {
+            return Err(envelope(
+                ErrorCode::FailedPrecondition,
+                format!("Connector {} is removed.", install.connector),
+            ));
+        }
+        Ok(install)
+    }
+
+    /// Change the record without a state transition, in one transaction, audited with refs only.
+    fn amend(
+        &self,
+        id: &ConnectorInstallId,
+        actor: &AuditActor,
+        verb: &str,
+        extra: BTreeMap<String, Text<0, 512>>,
+        change: impl Fn(&mut ConnectorInstall),
+    ) -> PortResult<ConnectorInstall> {
+        let mut out = None;
+        self.d.tx.transaction(&mut || {
+            let mut next = self.live(id)?;
+            change(&mut next);
+            next.validate()
+                .map_err(|_| internal("A connector install record is inconsistent."))?;
+            self.d.connectors.update(&next)?;
+            let mut refs = self.install_refs(&next, None)?;
+            refs.remove("to");
+            refs.extend(extra.clone());
+            self.audit(actor, verb, refs, vec![])?;
+            out = Some(next);
+            Ok(())
+        })?;
+        out.ok_or_else(|| internal("A connector change did not complete."))
+    }
+
+    /// Set (or, with `None`, clear) the user's effect class for a tool its manifest does not declare
+    /// (§10.1, ADR-0018). Tools without one are `external.irreversible`.
+    pub fn classify_tool(
+        &self,
+        id: &ConnectorInstallId,
+        tool: &ToolName,
+        effect: Option<EffectClass>,
+        actor: &AuditActor,
+    ) -> PortResult<ConnectorInstall> {
+        let _serial = self.serialized();
+        let install = self.live(id)?;
+        let local = tool
+            .as_str()
+            .strip_prefix(install.connector.as_str())
+            .and_then(|r| r.strip_prefix('.'))
+            .ok_or_else(|| {
+                envelope(
+                    ErrorCode::InvalidArgument,
+                    format!("{tool} is not a tool of connector {}.", install.connector),
+                )
+            })?;
+        let (manifest, _) = self.installed(&install)?;
+        if manifest.tools.iter().any(|t| t.name.as_str() == local) {
+            return Err(envelope(
+                ErrorCode::FailedPrecondition,
+                format!("{tool} is declared by its connector's manifest, which sets its effect class."),
+            ));
+        }
+        let effect_name = effect
+            .map(|e| {
+                serde_json::to_value(e)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned))
+            })
+            .unwrap_or(Some("unclassified".into()))
+            .unwrap_or_default();
+        let extra = BTreeMap::from([
+            ("tool".into(), text(tool.as_str())?),
+            ("effect".into(), text(effect_name)?),
+        ]);
+        self.amend(id, actor, "connector.classify", extra, |r| match effect {
+            Some(e) => {
+                r.tool_effects.insert(tool.clone(), e);
+            }
+            None => {
+                r.tool_effects.remove(tool);
+            }
+        })
+    }
+
+    /// Store (or, with `None`, clear) the credential sent to a Streamable HTTP connector as a bearer
+    /// token. It is kept only in the secret store and registered for redaction (INV-05).
+    pub fn set_auth_token(
+        &self,
+        id: &ConnectorInstallId,
+        token: Option<&str>,
+        actor: &AuditActor,
+    ) -> PortResult<ConnectorInstall> {
+        let _serial = self.serialized();
+        let install = self.live(id)?;
+        let key = auth_secret_ref(&install.connector);
+        match token {
+            Some("") => {
+                return Err(envelope(
+                    ErrorCode::InvalidArgument,
+                    "A credential cannot be empty.",
+                ));
+            }
+            Some(t) => {
+                openchums_util::register_secret(t);
+                self.d.secrets.set(&key, t.as_bytes())?;
+            }
+            None => self.d.secrets.delete(&key)?,
+        }
+        let change = if token.is_some() { "set" } else { "cleared" };
+        self.amend(
+            id,
+            actor,
+            "connector.credential",
+            BTreeMap::from([("change".into(), text(change)?)]),
+            |_| {},
+        )
+    }
+
+    /// Install an MCP server that has no OpenChums manifest, from runtime-side configuration
+    /// (§11.4, ADR-0018). The runtime writes a manifest declaring no tools, so every tool is
+    /// `external.irreversible` until the user classifies it, and installs it like any package.
+    pub fn install_server(
+        &self,
+        spec: &ServerSpec,
+        trust_tier: TrustTier,
+        actor: &AuditActor,
+    ) -> PortResult<ConnectorInstall> {
+        let fixed = |e: PrimitiveError| internal(&format!("A generated manifest value is invalid: {e}"));
+        let manifest = ConnectorManifest {
+            manifest_version: PositiveInt::new(MANIFEST_FORMAT_VERSION).map_err(fixed)?,
+            id: spec.id.clone(),
+            name: spec.name.clone(),
+            publisher: Text::new("Added by the user").map_err(fixed)?,
+            version: SemVer::new("0.0.0").map_err(fixed)?,
+            runtime: VersionRange::new(">=0.0.0").map_err(fixed)?,
+            description: None,
+            roles: vec![ConnectorRole::Capability],
+            launch: Some(spec.launch.clone()),
+            tools: vec![],
+            events: vec![],
+            poll_tool: None,
+            auth: None,
+            config: spec.config.clone(),
+            skills: vec![],
+            templates: vec![],
+            setup: None,
+            failure_behavior: None,
+            limitations: vec![],
+        };
+        let source = self.d.packages.join(format!(".incoming-{}", spec.id));
+        remove_package_dir(&source)?;
+        let written = (|| -> std::io::Result<()> {
+            std::fs::create_dir_all(&source)?;
+            let bytes = serde_json::to_vec_pretty(&manifest).map_err(std::io::Error::other)?;
+            std::fs::write(source.join(MANIFEST_FILE_NAME), bytes)
+        })();
+        let result = match written {
+            Ok(()) => self.install(&source, trust_tier, actor),
+            Err(_) => Err(internal("A generated connector manifest could not be written.")),
+        };
+        let _ = remove_package_dir(&source);
+        result
     }
 }

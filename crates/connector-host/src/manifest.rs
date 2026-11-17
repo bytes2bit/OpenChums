@@ -242,6 +242,12 @@ fn check_rules(m: &ConnectorManifest, r: &mut Report) {
         "configuration key",
     );
     for (i, c) in m.config.iter().enumerate() {
+        if crate::launch::RESERVED_CONFIG_KEYS.contains(&c.key.as_str()) {
+            r.err(
+                format!("/config/{i}/key"),
+                format!("`{}` is reserved for the launch environment", c.key),
+            );
+        }
         match (&c.default, c.r#type) {
             (Some(_), ConfigFieldType::Secret) => r.err(
                 format!("/config/{i}/default"),

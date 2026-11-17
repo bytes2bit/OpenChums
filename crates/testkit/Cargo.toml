@@ -7,7 +7,9 @@ publish = false
 [dependencies]
 openchums-protocol = { path = "../protocol" }
 openchums-util = { path = "../util" }
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-std"] }
+rmcp.workspace = true
+axum.workspace = true
 tempfile.workspace = true
 jiff.workspace = true
 serde_json.workspace = true
@@ -18,5 +20,9 @@ openchums-engine = { path = "../engine" }
 serde.workspace = true
 openchums-gateway = { path = "../gateway" }
 openchums-connector-host = { path = "../connector-host" }
+[[bin]]
+name = "plain-mcp-server"
+path = "src/bin/plain-mcp-server.rs"
+
 [lints]
 workspace = true

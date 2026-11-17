@@ -968,11 +968,14 @@ dependencies = [
  "openchums-core",
  "openchums-protocol",
  "openchums-util",
+ "reqwest",
+ "rmcp",
  "serde",
  "serde_json",
  "serde_path_to_error",
  "sha2 0.10.9",
  "tempfile",
+ "tokio",
  "url",
 ]
 
@@ -1057,6 +1060,7 @@ dependencies = [
 name = "openchums-testkit"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "jiff",
  "openchums-connector-host",
  "openchums-core",
@@ -1065,6 +1069,7 @@ dependencies = [
  "openchums-protocol",
  "openchums-store",
  "openchums-util",
+ "rmcp",
  "serde",
  "serde_json",
  "tempfile",

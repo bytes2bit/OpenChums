@@ -11,6 +11,8 @@ SQLite uses the bundled `rusqlite` build, WAL, synchronous NORMAL, foreign keys 
 `src/lib.rs` exports `Database`, home layouts/initializers, the migration runner, concrete implementations of
 every synchronous repository port in `openchums-core`, skill/artifact file stores, secret stores and
 `recover_on_open`. Factory functions accept `&Database`; returned repositories share its connection.
+`repositories(&db, &home, ids)` builds the whole `Repositories` bundle (every port as `Arc<dyn …>`), as the
+daemon's composition root and testkit scenarios use it.
 `lease_repository` additionally takes an `Arc<dyn IdGen>`. `MessageRepository::append` overwrites the validated
 placeholder sequence with the atomic per-Chum sequence. `GrantRepository::revoke_namespace` revokes every
 unrevoked grant in a tool namespace, for every Chum, in one transaction; it compares a literal prefix, so `_`

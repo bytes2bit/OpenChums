@@ -264,6 +264,17 @@ impl ConnectorRuntime {
         Ok(install)
     }
 
+    /// Stop every connection, cancel retries and polls and revoke emit tokens, without changing any install
+    /// record: the next `boot` starts enabled and degraded connectors again (daemon shutdown).
+    pub fn shutdown(&self) {
+        let mut slots = self.slots();
+        for slot in slots.values_mut() {
+            slot.generation += 1;
+            slot.retire(self.d.events.as_ref());
+            slot.status.connected = false;
+        }
+    }
+
     fn stop(&self, connector: &str) {
         let mut slots = self.slots();
         let slot = slots.entry(connector.to_owned()).or_default();

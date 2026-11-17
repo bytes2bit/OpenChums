@@ -63,6 +63,8 @@ Public API:
   hashes and deletes the old files. `ConnectorRuntime::enable_with` and `update` do the same for live
   connectors: the decision is checked before stopping, and the connector is started again afterwards.
   Launch re-verifies the pinned package hash; a mismatch marks the connector `degraded` without retries.
+- `ConnectorRuntime::shutdown()` stops every connection, cancels retries and polls and revokes emit tokens
+  without changing install records, so the next `boot` starts enabled connectors again.
 
 Behaviour:
 

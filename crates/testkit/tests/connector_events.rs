@@ -405,3 +405,37 @@ fn emit_tokens_are_redacted() {
         assert!(!openchums_util::redact(&line).contains(&cred.token));
     });
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn shutdown_stops_connections_and_polls_but_keeps_records_for_the_next_boot() {
+    let r = Rig::new(DEFAULT_POLL_INTERVAL_MS).await;
+    let c = r.install(true, json!({"poll_events": "[]", "emit_token_file": "token"}));
+    r.rt.enable(&c.id, &user()).await.unwrap();
+    eventually("the first poll", || r.polls() == 1).await;
+    eventually("the token file", || r.state_file("token").exists()).await;
+    let token = std::fs::read_to_string(r.state_file("token")).unwrap();
+    r.rt.shutdown();
+    let status = r.rt.status("inbox").unwrap();
+    assert!(!status.connected);
+    assert!(r.rt.client("inbox").is_none());
+    assert_eq!(
+        r.sc.clock.pending_timers(),
+        0,
+        "no poll or retry is left scheduled"
+    );
+    assert_eq!(r.host.get(&c.id).unwrap().state, ConnectorState::Enabled);
+    let refused = reqwest::Client::new()
+        .post(r.intake.url())
+        .bearer_auth(&token)
+        .json(&json!({"events": [mail("m-1")]}))
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(refused, 401);
+    std::fs::remove_file(r.state_file("token")).unwrap();
+    r.rt.boot().await.unwrap();
+    assert!(r.rt.status("inbox").unwrap().connected);
+    eventually("a new token file", || r.state_file("token").exists()).await;
+    r.rt.disable(&c.id, &user()).await.unwrap();
+}

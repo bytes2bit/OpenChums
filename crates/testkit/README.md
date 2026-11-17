@@ -9,7 +9,7 @@ async scheduler. `SequentialIds` counts independently by ID kind and uses the pr
 `TempHome` creates a private temporary directory and restores write permissions before cleaning immutable
 skill trees.
 
-`start_scenario(ScenarioOptions)` creates a fresh private home, opens SQLite, applies all migrations and
+`Repositories`/`repositories` are re-exported from the store. `start_scenario(ScenarioOptions)` creates a fresh private home, opens SQLite, applies all migrations and
 provides repositories, fake clock, sequential IDs and a scripted `FakeEngine`. `Scenario::add_chum` and
 `add_chum_with` create validated Chums and private directories. Dropping/closing a scenario releases all owned
 resources. No network or credentials are needed; scenario boot is checked to take under one second.

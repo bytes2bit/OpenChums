@@ -26,3 +26,5 @@ mod secrets;
 pub use secrets::*;
 mod recovery;
 pub use recovery::*;
+mod repositories;
+pub use repositories::*;

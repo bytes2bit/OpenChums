@@ -263,7 +263,7 @@ JSON boundaries MUST reject malformed Unicode, including unpaired UTF-16 surroga
 | Action | id, task_id, session_id, tool, effect class, account, destination, payload hash, idempotency key, state | |
 | Grant | id, chum_id, tool, constraints, effect ceiling, expires_at, daily limit, allow_tainted, created by client id | Created only through the Client API. |
 | Alert | id, chum_id, kind, action_id?, state (`unread` `seen` `resolved`) | |
-| ConnectorInstall | id, version, package hash, trust tier, state, enabled tools, account refs, configuration | Configuration holds non-secret values only; secret values live in the secret store (INV-05). |
+| ConnectorInstall | id, version, package hash, trust tier, state, enabled tools, account refs, configuration, tool effects | Configuration holds non-secret values only; secret values live in the secret store (INV-05). Tool effects are the user's classifications of tools the manifest does not declare. |
 | AuditEntry | append-only: who, what, when, refs | Never stores payload content, only hashes and refs. |
 
 ---
@@ -470,7 +470,7 @@ A standing correction to a `verified` skill creates a new draft. Running tasks k
 
 `egress` exists because "read-only" is not harmless: a fetch with data in the URL is a disclosure. Sessions have no direct network; web access is a connector tool with a domain allowlist.
 
-Classification uses the connector manifest, but the gateway also checks account, destination and affected resource itself. Tools from an MCP server with no OpenChums manifest are treated as `external.irreversible` until the user classifies them.
+Classification uses the connector manifest, but the gateway also checks account, destination and affected resource itself. Tools from an MCP server with no OpenChums manifest are treated as `external.irreversible` until the user classifies them. The same holds for any tool a manifest does not declare; the user's classifications are stored with the install (ADR-0018).
 
 ### 10.2 Policy `[DEFAULT]` (D-11)
 
@@ -568,6 +568,7 @@ Clients (mobile, desktop, web, CLI) are not MCP servers. They speak the Client A
 - **Pin and negotiate.** S-055 records the supported published protocol revision, compatible SDK versions, transports and negotiated capabilities. Do not assume a draft's release date establishes current support or hard-code unverified protocol behavior.
 - **Keep runtime metadata separate.** OpenChums manifests supply policy, event, lifecycle and packaging metadata around standard MCP tools/resources; they MUST NOT change MCP messages, handshake or tool schemas into a private protocol. Event delivery and runtime lifecycle hooks use a separate documented OpenChums interface. Where a notification/device capability uses MCP, its calls remain standard MCP calls.
 - **Reuse existing servers.** A normal MCP server works as a capability connector without source changes, using runtime-side configuration for authentication and effect classification (§10.1). Rich OpenChums roles are optional additions. Compatibility tests include a server built with the official SDK and no OpenChums SDK.
+- **Pinned** `[DEFAULT]` (ADR-0018, verified 2026-11-17): MCP 2026-07-28, the current revision, preferred through `server/discover`, with the `initialize` handshake as fallback for servers on 2025-11-25 and earlier. The official Rust SDK is `rmcp` 3.5.1. Transports are stdio, over a process the runtime spawns with a cleared environment, and Streamable HTTP. A stdio connector receives its configuration as environment variables, outside MCP.
 
 ### 11.5 Trust `[DEFAULT]` (D-17)
 
@@ -831,6 +832,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — MCP pin and runtime-side configuration (2026-11-17, S-055a)
+
+S-055 pinned MCP 2026-07-28 with handshake fallback, and the official `rmcp` 3.5.1 SDK, as §11.4 asked (ADR-0018). Connectors are launched with a cleared environment and receive configuration as environment variables. ConnectorInstall gains `toolEffects`: the user's classifications of tools that no manifest declares, which are otherwise `external.irreversible`.
 
 ### v0.6 clarification — connector manifest and lifecycle (2026-11-17, S-054a)
 

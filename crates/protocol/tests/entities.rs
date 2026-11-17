@@ -775,3 +775,28 @@ fn json_boundary_rejects_invalid_utf8_bytes_without_replacement() {
     bytes[name_position] = 0xff;
     assert!(serde_json::from_slice::<Chum>(&bytes).is_err());
 }
+
+#[test]
+fn connector_installs_keep_tools_in_their_own_namespace() {
+    // ADR-0018: enabled tools and user classifications belong to the install's connector.
+    let valid = fixtures()["ConnectorInstall"]["valid"].clone();
+    let install: ConnectorInstall = serde_json::from_value(valid.clone()).unwrap();
+    assert_eq!(
+        install.tool_effects.get(&ToolName::new("files.stat").unwrap()),
+        Some(&EffectClass::Read)
+    );
+    for (field, value) in [
+        ("enabledTools", json!(["mail.send"])),
+        ("enabledTools", json!(["filesx.read"])),
+        ("toolEffects", json!({"mail.send": "read"})),
+        ("toolEffects", json!({"files.stat": "unknown"})),
+        ("toolEffects", json!({"files": "read"})),
+    ] {
+        let mut v = valid.clone();
+        v[field] = value;
+        assert!(serde_json::from_value::<ConnectorInstall>(v).is_err(), "{field}");
+    }
+    let mut v = valid;
+    v.as_object_mut().unwrap().remove("toolEffects");
+    assert!(serde_json::from_value::<ConnectorInstall>(v).is_err());
+}

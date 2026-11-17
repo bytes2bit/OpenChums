@@ -34,6 +34,7 @@ JSON numbers such as `1.0`. Pattern-bearing strings are validated newtypes. Opti
 null, absent fields remain omitted on serialization, and archived defaults are materialized during parsing.
 
 Deserialization checks task/session ownership references, blocked reasons, irreversible grant destinations,
+connector-install tool namespaces (enabled tools and `toolEffects` keys, ADR-0018),
 action alert references, and lease timestamp ordering. `ModelRoute` rejects Astra identifiers case
 insensitively; the archive permits arbitrary historical model IDs in usage and continuation records. Public
 record fields support pure domain transformations; call that record's `validate()` after changing its own

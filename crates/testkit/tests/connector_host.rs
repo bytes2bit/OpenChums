@@ -569,7 +569,7 @@ fn removal_from_installed_and_a_tampered_package_are_handled() {
     copy_package(&src, &scanned.index, &f.installed_dir()).unwrap();
     let record: ConnectorInstall = serde_json::from_value(json!({"id": "conn_000042", "connector": "files",
         "version": "0.1.0", "packageHash": scanned.index.hash(), "trustTier": "pinned", "state": "installed",
-        "enabledTools": [], "accountRefs": [], "config": {}, "installedAt": 0}))
+        "enabledTools": [], "accountRefs": [], "config": {}, "toolEffects": {}, "installedAt": 0}))
     .unwrap();
     f.sc.repos.connectors.insert(&record).unwrap();
     assert_eq!(

@@ -1022,7 +1022,15 @@ record!(Alert, AlertWire, |v:&Alert| check(!matches!(v.kind,AlertKind::ApprovalR
     created_at:EpochMs,
 });
 
-record!(ConnectorInstall, ConnectorInstallWire, |_:&ConnectorInstall| Ok(()), {
+fn in_namespace(connector: &ConnectorName, tool: &ToolName) -> bool {
+    tool.as_str()
+        .strip_prefix(connector.as_str())
+        .is_some_and(|rest| rest.starts_with('.'))
+}
+
+record!(ConnectorInstall, ConnectorInstallWire, |v:&ConnectorInstall| check(
+    v.enabled_tools.iter().chain(v.tool_effects.keys()).all(|t| in_namespace(&v.connector, t))
+), {
     id:ConnectorInstallId,
     connector:ConnectorName,
     version:Text<1,64>,
@@ -1034,6 +1042,9 @@ record!(ConnectorInstall, ConnectorInstallWire, |_:&ConnectorInstall| Ok(()), {
     /// Non-secret configuration values keyed by manifest field; secret values live only in the secret
     /// store (INV-05, ADR-0017).
     config:JsonObject,
+    /// The user's effect classes for tools the manifest does not declare; any other undeclared tool is
+    /// `external.irreversible` (§10.1, ADR-0018).
+    tool_effects:BTreeMap<ToolName,EffectClass>,
     installed_at:EpochMs,
 });
 

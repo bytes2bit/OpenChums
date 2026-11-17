@@ -326,7 +326,7 @@ fn alerts_and_connector_installs_roundtrip() {
     );
     assert_eq!(r.list_by_chum(&id(A), None).unwrap().len(), 1);
     let mut c: ConnectorInstall = parse(
-        json!({"id":"conn_000001","connector":"files","version":"0.1.0","packageHash":"a".repeat(64),"trustTier":"builtin","state":"installed","enabledTools":[],"accountRefs":[],"config":{},"installedAt":T0}),
+        json!({"id":"conn_000001","connector":"files","version":"0.1.0","packageHash":"a".repeat(64),"trustTier":"builtin","state":"installed","enabledTools":[],"accountRefs":[],"config":{},"toolEffects":{},"installedAt":T0}),
     );
     let r = connector_repository(&f.db);
     r.insert(&c).unwrap();

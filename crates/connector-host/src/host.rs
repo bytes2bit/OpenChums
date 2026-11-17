@@ -243,6 +243,7 @@ impl ConnectorHost {
             enabled_tools: vec![],
             account_refs: vec![],
             config: JsonObject::new(),
+            tool_effects: Default::default(),
             installed_at: self.d.clock.now(),
         };
         let dir = self.package_dir(&record);

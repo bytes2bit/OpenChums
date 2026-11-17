@@ -86,6 +86,7 @@ String length constraints retain UTF-16 code-unit bounds (`x-length-unit`); stan
 | `installedAt` | integer | yes |
 | `packageHash` | string (`^[0-9a-f]{64}$`) | yes |
 | `state` | `installed` \| `validated` \| `configured` \| `enabled` \| `degraded` \| `disabled` \| `removed` | yes |
+| `toolEffects` | object | yes |
 | `trustTier` | `builtin` \| `pinned` \| `untrusted` | yes |
 | `version` | string | yes |
 

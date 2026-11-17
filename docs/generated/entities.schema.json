@@ -465,6 +465,20 @@
           ],
           "type": "string"
         },
+        "toolEffects": {
+          "additionalProperties": {
+            "enum": [
+              "read",
+              "internal",
+              "egress",
+              "external.reversible",
+              "external.irreversible"
+            ],
+            "type": "string"
+          },
+          "description": "The user's effect classes for tools the manifest does not declare; any other undeclared tool is `external.irreversible` (§10.1, ADR-0018).",
+          "type": "object"
+        },
         "trustTier": {
           "enum": [
             "builtin",
@@ -489,6 +503,7 @@
         "installedAt",
         "packageHash",
         "state",
+        "toolEffects",
         "trustTier",
         "version"
       ],

@@ -104,7 +104,7 @@ fn inv_05_credentials_absent_from_every_home_byte_and_logs() {
     let f = Fixture::new();
     let secrets = EncryptedFileSecretStore::open(&f.home.secrets, "correct horse battery staple").unwrap();
     secrets.set("acct:mail:work", SECRET.as_bytes()).unwrap();
-    connector_repository(&f.db).insert(&parse(serde_json::json!({"id":"conn_000001","connector":"mail","version":"1.0.0","packageHash":"a".repeat(64),"trustTier":"builtin","state":"configured","enabledTools":["mail.send"],"accountRefs":["acct:mail:work"],"config":{},"installedAt":0}))).unwrap();
+    connector_repository(&f.db).insert(&parse(serde_json::json!({"id":"conn_000001","connector":"mail","version":"1.0.0","packageHash":"a".repeat(64),"trustTier":"builtin","state":"configured","enabledTools":["mail.send"],"accountRefs":["acct:mail:work"],"config":{},"toolEffects":{},"installedAt":0}))).unwrap();
     f.db.execute_batch("PRAGMA wal_checkpoint(PASSIVE)").unwrap();
     let bytes = all_bytes(&f.home.root);
     assert!(!bytes.windows(SECRET.len()).any(|b| b == SECRET.as_bytes()));

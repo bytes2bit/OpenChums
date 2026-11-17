@@ -502,6 +502,9 @@
           "/home/user/Documents"
         ]
       },
+      "toolEffects": {
+        "files.stat": "read"
+      },
       "installedAt": 1763337600000
     },
     "invalid": {
@@ -514,6 +517,7 @@
       "enabledTools": [],
       "accountRefs": [],
       "config": {},
+      "toolEffects": {},
       "installedAt": 1763337600000
     },
     "why": "trust tier is builtin | pinned | untrusted"

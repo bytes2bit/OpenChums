@@ -88,7 +88,7 @@ mod tests {
     fn install(state: ConnectorState) -> ConnectorInstall {
         serde_json::from_value(json!({"id":"conn_000001","connector":"files","version":"0.1.0",
             "packageHash":"a".repeat(64),"trustTier":"builtin","state":state,"enabledTools":[],
-            "accountRefs":[],"config":{},"installedAt":1}))
+            "accountRefs":[],"config":{},"toolEffects":{},"installedAt":1}))
         .unwrap()
     }
 

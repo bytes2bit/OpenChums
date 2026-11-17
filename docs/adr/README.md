@@ -23,3 +23,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0015](0015-standard-url-validation.md) Standard URL parser at the engine boundary | D-36 / S-023 | Default |
 | [0016](0016-session-taint-tracking.md) Session taint tracking | §10.5 / S-053 | Default |
 | [0017](0017-connector-manifest-and-lifecycle.md) Connector manifest and lifecycle | §11.3, §11.6 / S-054 | Default |
+| [0018](0018-standard-mcp-client-and-supervision.md) Standard MCP client and supervision | D-05, D-06, §11.4 / S-055 | Default |

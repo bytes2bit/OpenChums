@@ -1,0 +1,81 @@
+{
+  "source": "Exact archived cron.ts functions with equivalent protocol wrappers; Node26 Temporal",
+  "cases": [
+    {
+      "method": "nextFireTime",
+      "cron": "0 0 * * *",
+      "zone": "UTC",
+      "after": 8640000000000000,
+      "ok": false,
+      "errorName": "RangeError",
+      "message": "Temporal error: Date is not within ISO date time limits."
+    },
+    {
+      "method": "nextFireTime",
+      "cron": "0 0 31 2 *",
+      "zone": "UTC",
+      "after": 8640000000000000,
+      "ok": false,
+      "errorName": "RangeError",
+      "message": "Temporal error: Date is not within ISO date time limits."
+    },
+    {
+      "method": "fireTimesBetween",
+      "cron": "0 23 * * *",
+      "zone": "UTC",
+      "after": 8639999913600000,
+      "until": 8640000000000000,
+      "ok": false,
+      "errorName": "RangeError",
+      "message": "Temporal error: Instant nanoseconds are not within a valid epoch range."
+    },
+    {
+      "method": "fireTimesBetween",
+      "cron": "0 0 * * *",
+      "zone": "UTC",
+      "after": 8639999913600000,
+      "until": 8640000000000000,
+      "ok": false,
+      "errorName": "RangeError",
+      "message": "Temporal error: Date is not within ISO date time limits."
+    },
+    {
+      "method": "fireTimesBetween",
+      "cron": "0 0 * * *",
+      "zone": "UTC",
+      "after": 8640000000000000,
+      "until": 8640000000000000,
+      "ok": true,
+      "result": []
+    },
+    {
+      "method": "fireTimesBetween",
+      "cron": "0 0 * * *",
+      "zone": "UTC",
+      "after": 8640000000000000,
+      "until": 8640000000000001,
+      "ok": false,
+      "errorName": "RangeError",
+      "message": "Temporal error: Instant nanoseconds are not within a valid epoch range."
+    },
+    {
+      "method": "nextFireTime",
+      "cron": "0 0 * * *",
+      "zone": "Europe/Paris",
+      "after": 8640000000000000,
+      "ok": false,
+      "errorName": "RangeError",
+      "message": "Temporal error: Date is not within ISO date time limits."
+    },
+    {
+      "method": "fireTimesBetween",
+      "cron": "0 23 * * *",
+      "zone": "America/New_York",
+      "after": 8639999913600000,
+      "until": 8640000000000000,
+      "ok": false,
+      "errorName": "RangeError",
+      "message": "Temporal error: Instant nanoseconds are not within a valid epoch range."
+    }
+  ]
+}

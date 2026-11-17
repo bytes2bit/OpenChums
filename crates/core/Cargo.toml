@@ -7,6 +7,10 @@ publish = false
 
 [dependencies]
 openchums-protocol = { path = "../protocol" }
+jiff.workspace = true
+sha2.workspace = true
+hex.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

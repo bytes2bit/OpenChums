@@ -1,0 +1,120 @@
+{
+  "source": "Exact archived cron.ts functions, type-only import replaced by equivalent ok/err/epochMs wrappers, evaluated with Node26 Temporal",
+  "cases": [
+    {
+      "cron": "0 0 * * *",
+      "zone": "UTC",
+      "after": "9999-12-31T23:00:00Z",
+      "until": "+010000-01-02T00:00:00Z",
+      "fireMilliseconds": [
+        253402300800000,
+        253402387200000
+      ],
+      "fires": [
+        "+010000-01-01T00:00:00.000Z",
+        "+010000-01-02T00:00:00.000Z"
+      ],
+      "next": "+010000-01-01T00:00:00.000Z",
+      "afterMilliseconds": 253402297200000,
+      "untilMilliseconds": 253402387200000
+    },
+    {
+      "cron": "30 2 * * *",
+      "zone": "Europe/Paris",
+      "after": "+020000-03-25T12:00:00Z",
+      "until": "+020000-03-27T12:00:00Z",
+      "fireMilliseconds": [
+        568979170200000,
+        568979253000000
+      ],
+      "fires": [
+        "+020000-03-26T01:30:00.000Z",
+        "+020000-03-27T00:30:00.000Z"
+      ],
+      "next": "+020000-03-26T01:30:00.000Z",
+      "afterMilliseconds": 568979121600000,
+      "untilMilliseconds": 568979294400000
+    },
+    {
+      "cron": "30 2 * * *",
+      "zone": "Europe/Paris",
+      "after": "+020000-10-28T12:00:00Z",
+      "until": "+020000-10-30T12:00:00Z",
+      "fireMilliseconds": [
+        568997915400000,
+        568998005400000
+      ],
+      "fires": [
+        "+020000-10-29T00:30:00.000Z",
+        "+020000-10-30T01:30:00.000Z"
+      ],
+      "next": "+020000-10-29T00:30:00.000Z",
+      "afterMilliseconds": 568997870400000,
+      "untilMilliseconds": 568998043200000
+    },
+    {
+      "cron": "0 2 * * *",
+      "zone": "America/New_York",
+      "after": "+020000-03-11T12:00:00Z",
+      "until": "+020000-03-13T12:00:00Z",
+      "fireMilliseconds": [
+        568977980400000,
+        568978063200000
+      ],
+      "fires": [
+        "+020000-03-12T07:00:00.000Z",
+        "+020000-03-13T06:00:00.000Z"
+      ],
+      "next": "+020000-03-12T07:00:00.000Z",
+      "afterMilliseconds": 568977912000000,
+      "untilMilliseconds": 568978084800000
+    },
+    {
+      "cron": "0 0 29 2 *",
+      "zone": "UTC",
+      "after": "+020001-03-01T00:00:00Z",
+      "until": "+020004-03-01T00:00:00Z",
+      "fireMilliseconds": [
+        569103148800000
+      ],
+      "fires": [
+        "+020004-02-29T00:00:00.000Z"
+      ],
+      "next": "+020004-02-29T00:00:00.000Z",
+      "afterMilliseconds": 569008540800000,
+      "untilMilliseconds": 569103235200000
+    },
+    {
+      "cron": "0 0 * * *",
+      "zone": "+01:00",
+      "after": "+010000-01-01T00:00:00Z",
+      "until": "+010000-01-03T00:00:00Z",
+      "fireMilliseconds": [
+        253402383600000,
+        253402470000000
+      ],
+      "fires": [
+        "+010000-01-01T23:00:00.000Z",
+        "+010000-01-02T23:00:00.000Z"
+      ],
+      "next": "+010000-01-01T23:00:00.000Z",
+      "afterMilliseconds": 253402300800000,
+      "untilMilliseconds": 253402473600000
+    },
+    {
+      "cron": "0 0 * * *",
+      "zone": "UTC",
+      "after": "+275760-09-11T00:00:00Z",
+      "until": "+275760-09-12T00:00:00Z",
+      "fireMilliseconds": [
+        8639999913600000
+      ],
+      "fires": [
+        "+275760-09-12T00:00:00.000Z"
+      ],
+      "next": "+275760-09-12T00:00:00.000Z",
+      "afterMilliseconds": 8639999827200000,
+      "untilMilliseconds": 8639999913600000
+    }
+  ]
+}

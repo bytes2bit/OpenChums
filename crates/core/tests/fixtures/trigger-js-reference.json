@@ -1,0 +1,220 @@
+{
+  "source": "ts-daemon-archive packages/core/src/trigger.ts; exact function bodies stripped with node:module",
+  "node": "v26.13.1",
+  "globCases": [
+    {
+      "pattern": "a/?",
+      "path": "a/😀",
+      "matches": false
+    },
+    {
+      "pattern": "a/??",
+      "path": "a/😀",
+      "matches": true
+    },
+    {
+      "pattern": "a/*",
+      "path": "a/😀",
+      "matches": true
+    },
+    {
+      "pattern": "a/**",
+      "path": "a/😀",
+      "matches": true
+    },
+    {
+      "pattern": "a/**",
+      "path": "a/b\nc",
+      "matches": false
+    },
+    {
+      "pattern": "a/*",
+      "path": "a/b\nc",
+      "matches": true
+    },
+    {
+      "pattern": "a/?",
+      "path": "a/\n",
+      "matches": true
+    },
+    {
+      "pattern": "a/**",
+      "path": "a/b\r",
+      "matches": false
+    },
+    {
+      "pattern": "a/x",
+      "path": "a/x\n",
+      "matches": false
+    },
+    {
+      "pattern": "a/x",
+      "path": "a/x\r",
+      "matches": false
+    },
+    {
+      "pattern": "a/x",
+      "path": "a/x\r\n",
+      "matches": false
+    },
+    {
+      "pattern": "a/x",
+      "path": "a/x ",
+      "matches": false
+    },
+    {
+      "pattern": "a/x",
+      "path": "a/x ",
+      "matches": false
+    },
+    {
+      "pattern": "inbox/**/*.xlsx",
+      "path": "inbox/q.xlsx",
+      "matches": true
+    },
+    {
+      "pattern": "inbox/**/*.xlsx",
+      "path": "inbox/sub/q.xlsx",
+      "matches": true
+    },
+    {
+      "pattern": "a/**/b",
+      "path": "a/b",
+      "matches": true
+    },
+    {
+      "pattern": "a/**/b",
+      "path": "a/xb",
+      "matches": true
+    },
+    {
+      "pattern": "a/**/b",
+      "path": "a/x/b",
+      "matches": true
+    },
+    {
+      "pattern": "a/**/b",
+      "path": "a/x\nb",
+      "matches": false
+    },
+    {
+      "pattern": "a/[x].txt",
+      "path": "a/[x].txt",
+      "matches": true
+    },
+    {
+      "pattern": "a/***",
+      "path": "a/x\ny",
+      "matches": true
+    }
+  ],
+  "numbers": [
+    {
+      "input": "0",
+      "jsString": "0",
+      "key": "manual:scope:0"
+    },
+    {
+      "input": "0",
+      "jsString": "0",
+      "key": "manual:scope:0"
+    },
+    {
+      "input": "1",
+      "jsString": "1",
+      "key": "manual:scope:1"
+    },
+    {
+      "input": "1.5",
+      "jsString": "1.5",
+      "key": "manual:scope:1.5"
+    },
+    {
+      "input": "1e-7",
+      "jsString": "1e-7",
+      "key": "manual:scope:1e-7"
+    },
+    {
+      "input": "0.000001",
+      "jsString": "0.000001",
+      "key": "manual:scope:0.000001"
+    },
+    {
+      "input": "100000000000000000000",
+      "jsString": "100000000000000000000",
+      "key": "manual:scope:100000000000000000000"
+    },
+    {
+      "input": "1e+21",
+      "jsString": "1e+21",
+      "key": "manual:scope:h241c4643fa70b1dcde1205b71be4e3bebb17e9f880c8e1a33d0ead6c27271d3c"
+    },
+    {
+      "input": "1e+23",
+      "jsString": "1e+23",
+      "key": "manual:scope:h0b1af6b73e932475817f8eb620deecf21ad7570df3400a23db5c79a9001597f7"
+    },
+    {
+      "input": "9007199254740991",
+      "jsString": "9007199254740991",
+      "key": "manual:scope:9007199254740991"
+    },
+    {
+      "input": "9007199254740992",
+      "jsString": "9007199254740992",
+      "key": "manual:scope:9007199254740992"
+    },
+    {
+      "input": "1000000000000000100",
+      "jsString": "1000000000000000100",
+      "key": "manual:scope:1000000000000000100"
+    },
+    {
+      "input": "0.0000012345",
+      "jsString": "0.0000012345",
+      "key": "manual:scope:0.0000012345"
+    },
+    {
+      "input": "1.2345678901234568e+21",
+      "jsString": "1.2345678901234568e+21",
+      "key": "manual:scope:h79cb074f3927257d64db72b09bc66f1326f2d5e28c5120c9e31cbb9181730def"
+    }
+  ],
+  "stringCases": [
+    {
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "utf16Length": 128,
+      "keyPart": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "utf16Length": 129,
+      "keyPart": "hc12cb024a2e5551cca0e08fce8f1c5e314555cc3fef6329ee994a3db752166ae"
+    },
+    {
+      "value": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "utf16Length": 128,
+      "keyPart": "hddcaf348bb60ef25aa1e14c087a1638892e78b88d278d3c15381e41d93ea6876"
+    },
+    {
+      "value": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "utf16Length": 130,
+      "keyPart": "h792100ef2a034ccc6b775d5440c45b7f54c032ffa049e263c7bc8912ee3b01b9"
+    },
+    {
+      "value": "bad/value",
+      "utf16Length": 9,
+      "keyPart": "h2aece3c9c31732cfcc636978d1f38efb1e84898d31060a65c1c30bac63f20ef9"
+    },
+    {
+      "value": "",
+      "utf16Length": 0,
+      "keyPart": "he3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "value": "a\nb",
+      "utf16Length": 3,
+      "keyPart": "h7e18f737311b2dc3b2f269dd78396b0351f14fb66efa879f768cb23181883c78"
+    }
+  ]
+}

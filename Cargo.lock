@@ -1080,6 +1080,7 @@ version = "0.1.0"
 dependencies = [
  "openchums-core",
  "openchums-protocol",
+ "openchums-util",
  "serde_json",
 ]
 

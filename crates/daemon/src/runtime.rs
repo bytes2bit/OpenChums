@@ -175,6 +175,7 @@ pub struct Daemon {
     pub connectors: Arc<ConnectorRuntime>,
     pub events: Arc<EventIntake>,
     pub router: Arc<EventRouter>,
+    pub scheduler: Arc<Scheduler>,
     pub control: Arc<DaemonControl>,
     pub pipeline: Arc<ActionPipeline>,
     pub gateway: Gateway,
@@ -384,6 +385,20 @@ impl Daemon {
         .map_err(store)?;
 
         connectors.boot().await.map_err(store)?;
+
+        // Schedule and deadline triggers become tasks in plain code (§6.2, INV-15).
+        let scheduler_log = log.clone();
+        let scheduler = Scheduler::new(SchedulerDeps {
+            tx: Arc::new(db.clone()),
+            triggers: repos.triggers.clone(),
+            tasks: repos.tasks.clone(),
+            chums: repos.chums.clone(),
+            ids: ids.clone(),
+            clock: clock.clone(),
+            timers: timers.clone(),
+            observer: Some(Arc::new(move |r: &TickReport| log_tick(&scheduler_log, r))),
+        });
+        scheduler.start().map_err(store)?;
         let daemon = Daemon {
             home,
             config,
@@ -398,6 +413,7 @@ impl Daemon {
             connectors,
             events,
             router,
+            scheduler,
             control,
             pipeline,
             gateway,
@@ -417,17 +433,30 @@ impl Daemon {
         Ok(daemon)
     }
 
-    /// Graceful shutdown: stop the gateway so no session can start new calls, stop every connector
+    /// Graceful shutdown: stop the scheduler so no new task is created, stop the gateway so no session can start new calls, stop every connector
     /// without changing its record, stop the event endpoint, then release the store and the home lock.
     /// Durable state needs no flushing: every change was committed when it was made (INV-07).
     pub async fn shutdown(self) {
         self.log.info("daemon.stopping", json!({}));
+        self.scheduler.stop();
         self.gateway.stop().await;
         self.connectors.shutdown();
         self.events.stop();
         let log = self.log.clone();
         drop(self);
         log.info("daemon.stopped", json!({}));
+    }
+}
+
+fn log_tick(log: &Logger, r: &TickReport) {
+    if !r.created.is_empty() {
+        log.info("scheduler.tasks_created", json!({ "tasks": r.created }));
+    }
+    for (trigger, e) in &r.failed {
+        log.warn(
+            "scheduler.trigger_failed",
+            json!({ "trigger": trigger, "code": e.code(), "message": e.message() }),
+        );
     }
 }
 

@@ -14,12 +14,21 @@ Public API:
   task with the trigger's idempotency key, or adds the event to that key's still-queued task.
   `IngestOutcome` reports duplicates, created and joined tasks. Any failure rolls the event back.
 
-The scheduler (S-061), session manager (S-062) and coordinator (S-063) arrive later.
+- `Scheduler::new(SchedulerDeps)` is the source and create stages for `schedule` and `deadline` triggers
+  (§6.2, [ADR-0022](../../docs/adr/0022-scheduler-cursor-and-catch-up.md)). `tick()` evaluates each enabled
+  trigger's window `(evaluated_until, now]` in the Chum's time zone and, in one transaction per trigger,
+  creates a `queued` task per due fire (key `sched:`/`deadline:` + trigger + occurrence) and moves the
+  cursor. A trigger seen for the first time starts now; after downtime only the latest missed occurrence
+  fires. `start()` ticks and re-arms on the injected `Timers` at the next fire or within
+  `SCHEDULER_RESCAN_MS`; `stop()` cancels the timer. `TickReport` lists created tasks, failed triggers
+  (cursor unchanged, retried) and the next fire; an optional observer receives every report.
 
-Dependencies: `openchums-protocol`, `openchums-core`, `serde_json`. Never another subsystem crate (AGENTS.md
+The session manager (S-062) and coordinator (S-063) arrive later.
+
+Dependencies: `openchums-protocol`, `openchums-core`, `openchums-util` (`Timers`), `serde_json`. Never another subsystem crate (AGENTS.md
 rule 4); tests that need the real store live in `crates/testkit/tests/`.
 
-Invariants/scenarios: INV-08 (one task per event and key), INV-15 (no model call), §10.5 / ADR-0016
+Invariants/scenarios: INV-08 (one task per event, key and occurrence), INV-15 (no model call), §10.5 / ADR-0016
 (event payloads are tainted, event tasks untrusted); SC-03 at M1.
 
-Validation: `cargo test -p openchums-testkit --test event_router`.
+Validation: `cargo test -p openchums-testkit --test event_router --test scheduler`; `cargo test -p openchums-core schedule`.

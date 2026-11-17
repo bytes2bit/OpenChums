@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 openchums-protocol = { path = "../protocol" }
 openchums-core = { path = "../core" }
+openchums-util = { path = "../util" }
 serde_json.workspace = true
 
 [lints]

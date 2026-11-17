@@ -288,6 +288,8 @@ queued → ready → running ⇄ waiting_input | waiting_approval | blocked
 
 All stages are plain code (INV-15). The task idempotency key is derived from trigger id, batch window and dedupe key, so a redelivered event or a restarted scheduler cannot create duplicate work (INV-08).
 
+**Schedules** `[DEFAULT]` (ADR-0022): each schedule and deadline trigger has a cursor. A scheduler tick evaluates the occurrences between the cursor and now, creates their `queued` tasks and moves the cursor, in one transaction. A trigger the scheduler has not seen before starts at that moment, with no backfill. After downtime only the most recent missed occurrence runs. The scheduler wakes at the next occurrence and at least once a minute.
+
 **Connector events** `[DEFAULT]` (ADR-0019): normalizing sets an event's source to the connector id and its identity to the value at the manifest event's dedupe key. One transaction per event records it unless (source, external_id) exists. It then creates a `queued` task for each matching trigger, or adds the event to the trigger's queued task with the same key. A batched task waits for its window to close. Payloads are stored as tainted artifacts and the task input is marked untrusted, so the task's sessions start tainted (§10.5).
 
 ### 6.3 Leases
@@ -838,6 +840,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — scheduler cursor and catch-up (2026-11-17, S-061)
+
+§6.2 required that a restarted scheduler not duplicate work, but did not fix the window a tick evaluates, how a newly seen trigger starts, or how many missed occurrences run after downtime. ADR-0022 decides: a cursor per trigger moved in the same transaction as the tasks; first sight starts now, with no backfill; only the most recent missed occurrence runs; the scheduler wakes at the next occurrence and at least every 60 seconds.
 
 ### v0.6 clarification — staging connector files (2026-11-17, S-059a)
 

@@ -1,5 +1,5 @@
 //! Pure trigger pipeline (SPEC §6.2, INV-08, INV-15).
-use crate::{cron::invalid, fire_times_between, next_fire_time, parse_cron};
+use crate::{fire_times_between, next_fire_time, parse_cron};
 use openchums_protocol::{
     DurationMs, EpochMs, ErrorEnvelope, Event, MatchValue, TimeZone, Trigger, TriggerId, TriggerSpec,
 };
@@ -120,20 +120,19 @@ pub fn dedupe_value(trigger: &Trigger, event: &Event) -> Option<String> {
         _ => None,
     }
 }
-pub fn batch_window_start(at: EpochMs, window: DurationMs) -> Result<EpochMs, ErrorEnvelope> {
-    if window.get() == 0 {
-        return Err(invalid("batch window must be positive"));
-    }
-    Ok(EpochMs::new(at.get() - at.get() % window.get()).expect("nonnegative bounded window start"))
+/// Epoch-aligned window start as a JS-compatible number: a zero window produces NaN.
+/// Numeric output keeps NaN out of validated EpochMs values without turning it into an error.
+pub fn batch_window_start(at: EpochMs, window: DurationMs) -> f64 {
+    let at = at.get() as f64;
+    at - at % (window.get() as f64)
 }
+
 pub fn event_idempotency_key(trigger: &Trigger, event: &Event) -> String {
     if trigger.batch_window_ms.get() > 0 {
         return format!(
             "evt:{}:batch:{}",
             trigger.id,
-            batch_window_start(event.received_at, trigger.batch_window_ms)
-                .expect("positive window")
-                .get()
+            js_number_string(batch_window_start(event.received_at, trigger.batch_window_ms))
         );
     }
     let dedupe = dedupe_value(trigger, event).unwrap_or_else(|| event.external_id.as_str().into());

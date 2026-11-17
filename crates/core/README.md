@@ -33,7 +33,8 @@ Public API: exported from `src/lib.rs`:
   `manual_idempotency_key(scope, request_id)` and `event_idempotency_key(&trigger, &event)` retain the archived
   key strings. Unsafe or over-128-UTF-16-unit key parts use lowercase SHA-256. Event keys use a configured
   payload primitive or external ID; batching uses epoch-aligned windows. `batch_window_start(at, duration)`
-  rejects zero windows; event batching calls it only for positive windows.
+  returns an `f64`: the epoch-aligned safe integer for positive windows and numeric `NaN` for zero, preserving
+  the archived arithmetic. Event batching calls it only for positive windows and retains exact key formatting.
 - `dedupe_value(&trigger, &event)` traverses dotted payload object fields and array indexes/length, including
   the inherited Array prototype length, retaining JavaScript scalar number/boolean formatting. The pinned JSON formatter selects even shortest-decimal
   midpoints; `serde_json`'s `float_roundtrip` feature preserves the parsed numeric value.

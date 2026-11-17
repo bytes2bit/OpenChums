@@ -387,16 +387,34 @@ fn inv_08_filter_scalars_are_strict_and_file_source_path_are_required() {
     assert!(!event_matches_trigger(&trigger(json!({})), &event(json!({}))));
 }
 #[test]
-fn inv_08_batch_window_uses_integer_boundary_and_rejects_zero() {
+fn inv_08_batch_window_preserves_zero_nan_and_safe_integer_boundaries() {
+    // Literal results from the exact archived helper evaluated with Node26.
+    for (received, window, want) in [
+        (899_999, 900_000, 0.0),
+        (900_000, 900_000, 900_000.0),
+        (9_007_199_254_740_991, 1, 9_007_199_254_740_991.0),
+        (
+            9_007_199_254_740_991,
+            9_007_199_254_740_991,
+            9_007_199_254_740_991.0,
+        ),
+        (9_007_199_254_740_991, 900_000, 9_007_199_253_900_000.0),
+        (9_007_199_254_740_990, 9_007_199_254_740_991, 0.0),
+    ] {
+        assert_eq!(
+            batch_window_start(at(received), DurationMs::new(window).unwrap()),
+            want
+        );
+    }
+    for received in [0, 1, 9_007_199_254_740_991] {
+        assert!(batch_window_start(at(received), DurationMs::new(0).unwrap()).is_nan());
+    }
+    let mut t = et();
+    t.batch_window_ms = DurationMs::new(1).unwrap();
     assert_eq!(
-        batch_window_start(at(899_999), DurationMs::new(900_000).unwrap()).unwrap(),
-        at(0)
+        event_idempotency_key(&t, &event(json!({"receivedAt":9_007_199_254_740_991_i64}))),
+        "evt:trg_000001:batch:9007199254740991"
     );
-    assert_eq!(
-        batch_window_start(at(900_000), DurationMs::new(900_000).unwrap()).unwrap(),
-        at(900_000)
-    );
-    assert!(batch_window_start(at(1), DurationMs::new(0).unwrap()).is_err());
     assert_eq!(
         schedule_idempotency_key(&trigger(json!({})).id, at(1)),
         "sched:trg_000001:1"
@@ -406,6 +424,7 @@ fn inv_08_batch_window_uses_integer_boundary_and_rejects_zero() {
         "deadline:trg_000001:1"
     );
 }
+
 #[test]
 fn inv_08_decimal_payload_json_keeps_js_roundtrip_number_value() {
     let t = trigger(json!({"dedupeKey":"payload.value"}));

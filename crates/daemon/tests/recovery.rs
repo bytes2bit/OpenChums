@@ -4,22 +4,14 @@
 //!
 //! The production binary has no engine until M3, so the child process is this test binary itself, running
 //! `child_daemon_process` with the fake engine; the parent kills it like any other process.
+mod common;
+use common::*;
 use openchums_core::*;
 use openchums_daemon::*;
 use openchums_engine::*;
 use openchums_protocol::*;
-use serde_json::{Value, json};
-use std::{
-    io::{BufRead, BufReader},
-    path::Path,
-    process::{Child, Command, Stdio},
-    sync::{Arc, mpsc},
-    time::{Duration, Instant},
-};
-
-const CHILD_HOME: &str = "OPENCHUMS_TEST_CHILD_HOME";
-const CHILD_PHASE: &str = "OPENCHUMS_TEST_CHILD_PHASE";
-const PASSPHRASE: &str = "recovery-test-passphrase-not-real";
+use serde_json::json;
+use std::{path::Path, sync::Arc, time::Duration};
 
 /// The child daemon. Does nothing unless the parent test set its environment.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -63,84 +55,19 @@ async fn child_daemon_process() {
     }
 }
 
-struct Proc {
-    child: Child,
-    lines: mpsc::Receiver<String>,
-    seen: Vec<Value>,
-}
-
-impl Proc {
-    fn spawn(home: &Path, phase: &str) -> Self {
-        let mut child = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "child_daemon_process",
-                "--exact",
-                "--nocapture",
-                "--test-threads=1",
-            ])
-            .env(CHILD_HOME, home)
-            .env(CHILD_PHASE, phase)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let stderr = child.stderr.take().unwrap();
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                if tx.send(line).is_err() {
-                    return;
-                }
-            }
-        });
-        Self {
-            child,
-            lines: rx,
-            seen: vec![],
-        }
-    }
-
-    /// Wait for a log line with this event whose fields include `with`.
-    fn wait_for(&mut self, event: &str, with: Value) -> Value {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while Instant::now() < deadline {
-            if let Ok(line) = self.lines.recv_timeout(Duration::from_millis(100))
-                && let Ok(v) = serde_json::from_str::<Value>(&line)
-            {
-                self.seen.push(v.clone());
-                let matches = with.as_object().unwrap().iter().all(|(k, want)| &v[k] == want);
-                if v["event"] == event && matches {
-                    return v;
-                }
-            }
-        }
-        panic!("no {event} line; saw {:#?}", self.seen);
-    }
-
-    fn kill(mut self) {
-        // SIGKILL: no shutdown, no flushing, nothing the process could clean up.
-        self.child.kill().unwrap();
-        self.child.wait().unwrap();
-    }
-}
-
 #[test]
 fn inv_07_killing_the_process_mid_task_and_restarting_loses_nothing() {
-    let temp = tempfile::tempdir().unwrap();
-    let home = temp.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("config.toml"), "[secrets]\nstore = \"file\"\n").unwrap();
+    let (_temp, home) = temp_home();
 
     // The first process starts the task and is killed while its turn is still running.
-    let mut first = Proc::spawn(&home, "1");
+    let mut first = Proc::spawn("child_daemon_process", &home, "1");
     let started = first.wait_for("task.started", json!({"task": "task_000001"}));
     let session = started["session"].clone();
     std::thread::sleep(Duration::from_millis(300));
     first.kill();
 
     // The second process continues it in the same session and finishes it.
-    let mut second = Proc::spawn(&home, "2");
+    let mut second = Proc::spawn("child_daemon_process", &home, "2");
     second.wait_for("store.recovered", json!({}));
     second.wait_for("task.recovered", json!({"task": "task_000001"}));
     let resumed = second.wait_for("task.started", json!({"task": "task_000001"}));

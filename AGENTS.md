@@ -106,7 +106,8 @@ Extend this table in the same commit that introduces a path.
    `core`, `util` and their declared third-party crates — never on each other. They cooperate through the port
    traits in `core`. Only `openchums-daemon` (the composition root) depends on several subsystem crates.
 5. `connectors/*` never depend on `openchums-core` or any subsystem/daemon crate; they are ordinary MCP servers.
-6. `openchums-testkit` appears only under `[dev-dependencies]`. Cross-crate and scenario tests live in
+6. `openchums-testkit` appears only under `[dev-dependencies]`. Scenario tests that need the composed daemon live in
+   `crates/daemon/tests/` (testkit cannot depend on the composition root). Other cross-crate and scenario tests live in
    `crates/testkit/tests/`.
 7. Every OpenChums crate starts with `#![forbid(unsafe_code)]`.
 8. Repository tooling (`xtask`) may depend on `openchums-protocol` to generate schema documentation, but

@@ -20,8 +20,9 @@ config/usage/secrets, 3 locked, 1 other.
 
 Binary: `openchumsd [--home DIR] [--builtin-connectors DIR]`; SIGTERM/SIGINT shut down gracefully (exit 0).
 
-Dependencies: every OpenChums crate except testkit (dev only); `toml` 0.9.12 for `config.toml`; `jiff`
-for log timestamps; `rand` for IDs; `tokio` with `signal`.
+Dependencies: `protocol`, `core`, `util`, `store`, `gateway`, `connector-host`, `services`; `toml` 0.9.12 for
+`config.toml`; `jiff` for log timestamps; `rand` for IDs; `tokio` with `signal`. Dev-only: `testkit`,
+`engine` (the fake engine), `reqwest` (the emit endpoint in SC-03), `tempfile`.
 
 Invariants: INV-05 (logs redacted, passphrase registered), INV-07 (recovery on open), INV-15 (scheduling is
 plain code), §13 (one host per home).
@@ -29,4 +30,8 @@ plain code), §13 (one host per home).
 Validation: `cargo test -p openchums-daemon` (config, logging, IDs; `tests/openchumsd.rs` runs the binary
 against temporary homes; `tests/daemon.rs` runs `Daemon` in process on a fake clock; `tests/recovery.rs`
 kills a daemon process mid-turn with SIGKILL and restarts it, re-running its own test binary as the daemon
-with the fake engine).
+with the fake engine; `tests/scenarios.rs` holds the M1 acceptance scenarios `sc_01_…` to `sc_03_…`;
+`tests/common` is the shared kill-and-restart process helper).
+
+Scenarios: SC-01 (scheduled work runs with no client), SC-02 (killed mid-task, restarted, nothing lost),
+SC-03 (a duplicate event yields one task).

@@ -1,0 +1,83 @@
+//! A daemon run as a separate process that the test can kill (SPEC §15.1). The production binary has no
+//! engine until M3, so the child is the calling test binary itself, re-run on one named test function that
+//! starts a `Daemon` with the fake engine when the parent sets its environment.
+#![allow(dead_code)]
+use serde_json::Value;
+use std::{
+    io::{BufRead, BufReader},
+    path::Path,
+    process::{Child, Command, Stdio},
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+
+pub const CHILD_HOME: &str = "OPENCHUMS_TEST_CHILD_HOME";
+pub const CHILD_PHASE: &str = "OPENCHUMS_TEST_CHILD_PHASE";
+pub const PASSPHRASE: &str = "process-test-passphrase-not-real";
+
+/// A temporary home whose secrets live in the encrypted file.
+pub fn temp_home() -> (tempfile::TempDir, std::path::PathBuf) {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("config.toml"), "[secrets]\nstore = \"file\"\n").unwrap();
+    (temp, home)
+}
+
+pub struct Proc {
+    child: Child,
+    lines: mpsc::Receiver<String>,
+    pub seen: Vec<Value>,
+}
+
+impl Proc {
+    /// Run `entry` (a test function of the calling binary) as a daemon process on `home`.
+    pub fn spawn(entry: &str, home: &Path, phase: &str) -> Self {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([entry, "--exact", "--nocapture", "--test-threads=1"])
+            .env(CHILD_HOME, home)
+            .env(CHILD_PHASE, phase)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stderr = child.stderr.take().unwrap();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        Self {
+            child,
+            lines: rx,
+            seen: vec![],
+        }
+    }
+
+    /// Wait for a log line with this event whose fields include those of `with`.
+    pub fn wait_for(&mut self, event: &str, with: Value) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline {
+            if let Ok(line) = self.lines.recv_timeout(Duration::from_millis(100))
+                && let Ok(v) = serde_json::from_str::<Value>(&line)
+            {
+                self.seen.push(v.clone());
+                let matches = with.as_object().unwrap().iter().all(|(k, want)| &v[k] == want);
+                if v["event"] == event && matches {
+                    return v;
+                }
+            }
+        }
+        panic!("no {event} line; saw {:#?}", self.seen);
+    }
+
+    /// SIGKILL: no shutdown, no flushing, nothing the process could clean up.
+    pub fn kill(mut self) {
+        self.child.kill().unwrap();
+        self.child.wait().unwrap();
+    }
+}

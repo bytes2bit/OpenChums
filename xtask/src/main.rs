@@ -8,11 +8,14 @@ use std::{
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args().skip(1).collect();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    if args.first().is_some_and(|arg| arg == "check-commits") {
+        return xtask::commits::check_args(root, &args[1..]);
+    }
     if args == ["deps"] {
         return xtask::deps::check_workspace(root);
     }
     if args != ["check"] {
-        return Err("usage: cargo xtask <check|deps>".into());
+        return Err("usage: cargo xtask <check|deps|check-commits>".into());
     }
     xtask::deps::check_workspace(root)?;
     for args in [

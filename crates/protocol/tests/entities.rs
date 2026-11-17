@@ -688,3 +688,70 @@ fn inv_18_selectable_model_schema_records_the_same_string_constraints() {
     assert_eq!(schema["minLength"], json!(1));
     assert_eq!(schema["not"]["pattern"], json!("[aA][sS][tT][rR][aA]"));
 }
+
+fn chum_json_with_name(name_json: &str, extra_fields: &str) -> String {
+    format!(
+        r#"{{"id":"chum_000001","name":{name_json},"timezone":"Europe/Paris","locale":"fr-FR","paused":false,"createdAt":1763337600000{extra_fields}}}"#
+    )
+}
+
+#[test]
+fn json_boundary_rejects_lone_high_surrogate_escapes() {
+    for name in [r#""\ud800""#, r#""\udbff""#] {
+        assert!(serde_json::from_str::<Chum>(&chum_json_with_name(name, "")).is_err());
+    }
+}
+
+#[test]
+fn json_boundary_rejects_lone_low_surrogate_escapes() {
+    for name in [r#""\udc00""#, r#""\udfff""#] {
+        assert!(serde_json::from_str::<Chum>(&chum_json_with_name(name, "")).is_err());
+    }
+}
+
+#[test]
+fn json_boundary_rejects_malformed_surrogate_pairs() {
+    for name in [
+        r#""\ud800\ud800""#,
+        r#""\udc00\ud800""#,
+        r#""\ud800\u0041""#,
+        r#""\ud800x""#,
+        r#""\ud83d\ude00\ud800""#,
+    ] {
+        assert!(serde_json::from_str::<Chum>(&chum_json_with_name(name, "")).is_err());
+    }
+}
+
+#[test]
+fn json_boundary_rejects_malformed_unicode_in_arbitrary_nested_values_and_keys() {
+    for extra in [
+        r#", "appearance":{"nested":{"text":"\ud800"}}"#,
+        r#", "appearance":{"nested":{"\udc00":"text"}}"#,
+    ] {
+        assert!(serde_json::from_str::<Chum>(&chum_json_with_name(r#""Ledger""#, extra)).is_err());
+    }
+}
+
+#[test]
+fn json_boundary_valid_surrogate_pairs_decode_and_roundtrip_losslessly() {
+    let json = chum_json_with_name(
+        r#""a\ud83d\ude00z""#,
+        r#", "appearance":{"nested":{"\ud83d\ude00":"\ud834\udd1e"}}"#,
+    );
+    let chum: Chum = serde_json::from_str(&json).unwrap();
+    assert_eq!(chum.name.as_str(), "a😀z");
+    assert_eq!(chum.appearance.as_ref().unwrap()["nested"]["😀"], json!("𝄞"));
+    let persisted_json = serde_json::to_vec(&chum).unwrap();
+    let restored: Chum = serde_json::from_slice(&persisted_json).unwrap();
+    assert_eq!(restored.name.as_str(), "a😀z");
+    assert_eq!(restored.appearance.as_ref().unwrap()["nested"]["😀"], json!("𝄞"));
+    assert_eq!(restored, chum);
+}
+
+#[test]
+fn json_boundary_rejects_invalid_utf8_bytes_without_replacement() {
+    let mut bytes = chum_json_with_name(r#""x""#, "").into_bytes();
+    let name_position = bytes.windows(3).position(|part| part == b"\"x\"").unwrap() + 1;
+    bytes[name_position] = 0xff;
+    assert!(serde_json::from_slice::<Chum>(&bytes).is_err());
+}

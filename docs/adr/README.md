@@ -19,3 +19,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0011](0011-gateway-action-pipeline.md) Gateway action pipeline | D-11, D-12 | Default |
 | [0012](0012-rust-daemon.md) Rust daemon | D-10 | Settled (owner) |
 | [0013](0013-sqlite-driver-rusqlite.md) SQLite driver: `rusqlite` (bundled) | D-09 | Default |
+| [0014](0014-reject-malformed-unicode-json.md) Reject malformed Unicode at JSON boundaries | D-37 | Settled (owner) |

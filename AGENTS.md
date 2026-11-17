@@ -172,6 +172,9 @@ record under **Blocked** in the progress log with evidence and move to independe
 - **JSON shapes are fixed by the entity schemas** (`docs/generated/entities.schema.json`): serde
   `rename_all = "camelCase"`, enum strings exactly as specified (`external.reversible`, `waiting_approval`, …),
   `deny_unknown_fields` on every entity (strict). Changing a stored or wire shape is a spec change.
+- JSON boundaries reject malformed Unicode (unpaired surrogate escapes, malformed pairs, invalid UTF-8),
+  including nested values and keys, without replacement or silent repair (D-37, ADR-0014). Keep valid-Unicode
+  UTF-16 code-unit length accounting; no custom lossless UTF-16 layer.
 - Validate at boundaries. IDs are newtypes with validated constructors (`<prefix>_<6–48 lowercase alnum>`);
   `EpochMs(i64)`; entities are validated after deserialisation (store reads, bridge, Client API).
 - Errors: `thiserror` in libraries; `ErrorEnvelope` carries plain-language messages and never secrets or payload

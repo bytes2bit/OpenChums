@@ -231,6 +231,8 @@ Rust, built with Cargo on a pinned toolchain, for everything OpenChums writes: t
 
 Stored and wire formats are language-neutral JSON (entities, the Client API, MCP), so clients and third-party connectors may use any language. For example, a Tauri desktop client speaks the Client API and may run the daemon as a sidecar. Skill scripts remain subprocesses in any language.
 
+JSON boundaries MUST reject malformed Unicode, including unpaired UTF-16 surrogate escapes, malformed surrogate pairs and invalid UTF-8 input bytes, in values and object keys (D-37, ADR-0014). They MUST NOT replace or silently repair malformed input. Valid escaped surrogate pairs decode losslessly; existing entity shapes and UTF-16 code-unit string-length limits remain unchanged. Rejecting the archived TypeScript implementation's accepted lone surrogates is an explicit owner-approved compatibility exception.
+
 ### 4.7 Provider and subscription access `[OWNER]` (D-33)
 
 - Initial inference MUST use the retained Codex ChatGPT sign-in flow and OpenAI transport with an eligible subscription. Onboarding, refresh, sign-out and account/workspace selection belong to OpenChums; the upstream CLI is not a prerequisite.
@@ -773,6 +775,7 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 | D-35 | OpenAI-tuned caching and bounded per-model continuations are required to reduce routine subscription usage. Measure actual behavior; never assume cross-model cache transfer or API discounts equal subscription quota savings. |
 | D-10 | The daemon, domain logic, store, gateway, connector host, builtin connectors and repository tooling are Rust (pinned toolchain, Cargo), like the extracted harness and headless bridge, which runs as a separate process over a versioned IPC contract using shared Rust types. Replaces the v0.5 TypeScript default (v0.6). |
 | D-36 | The agent that begins implementation chooses the repository structure after inspecting the harness, records the actual layout, dependency rules and commands in root `AGENTS.md`, and keeps them current. No fixed folder tree, package list or mandatory documentation move is prescribed. Routine layout decisions need no further owner approval. |
+| D-37 | Reject malformed Unicode at JSON boundaries, including unpaired surrogate escapes and invalid UTF-8, without replacement or silent repair. Retain valid Unicode shapes and UTF-16 code-unit length accounting; no custom lossless UTF-16 layer (ADR-0014). |
 
 ### Implementation defaults retained or updated in this revision
 
@@ -818,6 +821,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — Unicode JSON boundary (2026-11-17, S-011)
+
+The owner settled D-37: malformed Unicode is rejected at JSON boundaries without replacement or repair. ADR-0014 records the intentional compatibility exception for lone surrogate escapes accepted by the archived TypeScript implementation. Valid Unicode shapes and UTF-16 code-unit bounds remain unchanged.
 
 ### v0.6 — Rust daemon (owner decision)
 

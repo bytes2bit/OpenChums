@@ -16,6 +16,8 @@ implement. Deterministic and I/O-free: time and identifiers arrive through `Cloc
 - `canonical.ts` — `canonicalJson` (sorted keys, JSON-only), `sha256Hex`, `hashCanonical`.
 - `action.ts` — action lifecycle (`ACTION_TRANSITIONS`, `transitionAction`), `payloadHash` over
   tool+account+destination+payload, `approveAction`, `checkApproval`, `markInDoubt`, `actionIdempotencyKey`.
+- `policy.ts` — `classifyEffect` (unmanifested → irreversible; observations only raise), `checkScope`, deny rules,
+  `evaluatePolicy` implementing the §10.2 order with alert timing (INV-02).
 
 **Dependencies.** `@openchums/protocol` only. No Node I/O built-ins; `node:crypto` for hashing only (rule 2 in
 `AGENTS.md`).

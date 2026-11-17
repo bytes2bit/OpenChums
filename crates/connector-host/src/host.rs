@@ -32,6 +32,59 @@ pub struct ServerSpec {
     pub config: Vec<ManifestConfigField>,
 }
 
+/// Options for enabling a connector (§11.5, ADR-0020).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EnableOptions {
+    /// The user's explicit decision to run an `untrusted` connector; only a client actor can make it.
+    pub allow_untrusted: bool,
+}
+
+/// The user's decision to update a connector to exactly one package (§11.5, ADR-0020).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UpdateDecision {
+    pub package_hash: Sha256,
+}
+
+/// What an update would change, for the user's decision card.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UpdatePlan {
+    pub connector: ConnectorName,
+    pub from_version: String,
+    pub to_version: String,
+    pub from_hash: Sha256,
+    pub to_hash: Sha256,
+    pub changes: Vec<ConnectorUpdateChange>,
+}
+
+impl UpdatePlan {
+    /// Whether this decision, by this actor, approves exactly this update.
+    pub fn decided_by(&self, decision: Option<&UpdateDecision>, actor: &AuditActor) -> bool {
+        actor.kind == AuditActorKind::Client && decision.is_some_and(|d| d.package_hash == self.to_hash)
+    }
+
+    /// The refusal for an update without a matching decision: the plain-language changes, with the
+    /// package hash and machine-readable changes in `details` for the decision card.
+    pub fn decision_needed(&self) -> ErrorEnvelope {
+        let mut message = format!(
+            "Updating connector {} from {} to {} needs your decision for package {}.",
+            self.connector, self.from_version, self.to_version, self.to_hash
+        );
+        if !self.changes.is_empty() {
+            let clauses: Vec<String> = self.changes.iter().map(ConnectorUpdateChange::describe).collect();
+            message.push_str(&format!(" It {}.", clauses.join("; ")));
+        }
+        let mut details = JsonObject::new();
+        details.insert("packageHash".into(), self.to_hash.as_str().into());
+        details.insert("fromVersion".into(), self.from_version.clone().into());
+        details.insert("toVersion".into(), self.to_version.clone().into());
+        details.insert(
+            "changes".into(),
+            serde_json::to_value(&self.changes).unwrap_or_default(),
+        );
+        envelope(ErrorCode::FailedPrecondition, message).with_details(details)
+    }
+}
+
 pub(crate) struct LaunchSource {
     pub install: ConnectorInstall,
     pub manifest: ConnectorManifest,
@@ -205,6 +258,21 @@ impl ConnectorHost {
         hashes: Vec<Sha256>,
         change: impl FnOnce(&mut ConnectorInstall),
     ) -> PortResult<ConnectorInstall> {
+        self.transition_with(id, to, actor, verb, hashes, BTreeMap::new(), change)
+    }
+
+    /// [`Self::transition`] with extra audit refs.
+    #[allow(clippy::too_many_arguments)]
+    fn transition_with(
+        &self,
+        id: &ConnectorInstallId,
+        to: ConnectorState,
+        actor: &AuditActor,
+        verb: &str,
+        hashes: Vec<Sha256>,
+        extra: BTreeMap<String, Text<0, 512>>,
+        change: impl FnOnce(&mut ConnectorInstall),
+    ) -> PortResult<ConnectorInstall> {
         let mut change = Some(change);
         let mut out = None;
         self.d.tx.transaction(&mut || {
@@ -216,12 +284,9 @@ impl ConnectorHost {
             next.validate()
                 .map_err(|_| internal("A connector install record is inconsistent."))?;
             self.d.connectors.update(&next)?;
-            self.audit(
-                actor,
-                verb,
-                self.install_refs(&next, Some(current.state))?,
-                hashes.clone(),
-            )?;
+            let mut refs = self.install_refs(&next, Some(current.state))?;
+            refs.extend(extra.clone());
+            self.audit(actor, verb, refs, hashes.clone())?;
             out = Some(next);
             Ok(())
         })?;
@@ -373,10 +438,189 @@ impl ConnectorHost {
         Ok(secrets)
     }
 
-    /// `configured | disabled → enabled`. Starting the connector's process arrives with S-055.
+    /// `configured | disabled → enabled`. The runtime starts the process (`ConnectorRuntime`).
     pub fn enable(&self, id: &ConnectorInstallId, actor: &AuditActor) -> PortResult<ConnectorInstall> {
+        self.enable_with(id, EnableOptions::default(), actor)
+    }
+
+    /// `enable`, with the user's explicit decision for an `untrusted` connector (§11.5, ADR-0020). An
+    /// untrusted connector is refused unless a client actor allows it; the decision is audited.
+    pub fn enable_with(
+        &self,
+        id: &ConnectorInstallId,
+        options: EnableOptions,
+        actor: &AuditActor,
+    ) -> PortResult<ConnectorInstall> {
         let _serial = self.serialized();
-        self.transition(id, Enabled, actor, "connector.enable", vec![], |_| {})
+        let install = self.get(id)?;
+        let mut extra = BTreeMap::new();
+        if install.trust_tier == TrustTier::Untrusted {
+            if !(options.allow_untrusted && actor.kind == AuditActorKind::Client) {
+                return Err(envelope(
+                    ErrorCode::FailedPrecondition,
+                    format!(
+                        "Connector {} is untrusted: it runs only if you explicitly allow it.",
+                        install.connector
+                    ),
+                ));
+            }
+            extra.insert("allowUntrusted".into(), text("true")?);
+        }
+        self.transition_with(id, Enabled, actor, "connector.enable", vec![], extra, |_| {})
+    }
+
+    /// What updating to the package at `source` would change. Nothing is copied or recorded.
+    pub fn plan_update(&self, id: &ConnectorInstallId, source: &Path) -> PortResult<UpdatePlan> {
+        Ok(self.prepare_update(id, source)?.0)
+    }
+
+    fn prepare_update(
+        &self,
+        id: &ConnectorInstallId,
+        source: &Path,
+    ) -> PortResult<(UpdatePlan, crate::package::ScannedPackage, ConnectorManifest)> {
+        let install = self.live(id)?;
+        let scanned = scan_package(source)?;
+        let new = validate_manifest(&scanned.manifest, &scanned.index, &self.d.runtime_version)
+            .map_err(|e| e.into_envelope("connector manifest"))?;
+        if new.id != install.connector {
+            return Err(envelope(
+                ErrorCode::InvalidArgument,
+                format!("The package is connector {}, not {}.", new.id, install.connector),
+            ));
+        }
+        if new.version.as_str() == install.version.as_str() {
+            return Err(envelope(
+                ErrorCode::FailedPrecondition,
+                format!(
+                    "Connector {} is already at version {}; an update needs a new version.",
+                    install.connector, install.version
+                ),
+            ));
+        }
+        let (old, _) = self.installed(&install)?;
+        let plan = UpdatePlan {
+            connector: install.connector.clone(),
+            from_version: install.version.as_str().to_owned(),
+            to_version: new.version.as_str().to_owned(),
+            from_hash: install.package_hash.clone(),
+            to_hash: scanned.index.hash(),
+            changes: connector_update_changes(&old, &new, &install.tool_effects),
+        };
+        Ok((plan, scanned, new))
+    }
+
+    /// Update a stopped connector (`validated`, `configured` or `disabled`) to the package at `source`.
+    /// It needs the user's decision for exactly that package (§11.5, ADR-0020). Configuration is planned
+    /// again against the new manifest, with `change` supplying any new values; enabled tools keep only
+    /// tools still declared, and classifications of newly declared tools are dropped. The record and
+    /// audit entry are written in one transaction, then the old package files are deleted.
+    pub fn update(
+        &self,
+        id: &ConnectorInstallId,
+        source: &Path,
+        decision: Option<&UpdateDecision>,
+        change: &ConnectorConfiguration,
+        actor: &AuditActor,
+    ) -> PortResult<ConnectorInstall> {
+        let _serial = self.serialized();
+        let (plan, scanned, new) = self.prepare_update(id, source)?;
+        if !plan.decided_by(decision, actor) {
+            return Err(plan.decision_needed());
+        }
+        let install = self.get(id)?;
+        if !matches!(install.state, Validated | Configured | Disabled) {
+            return Err(envelope(
+                ErrorCode::FailedPrecondition,
+                format!(
+                    "Connector {} is {}; it can be updated only while stopped.",
+                    install.connector,
+                    state_name(install.state)
+                ),
+            ));
+        }
+        let mut next = install.clone();
+        let declared = new.tool_names();
+        let namespace = format!("{}.", new.id);
+        next.enabled_tools.retain(|t| {
+            if new.tools.is_empty() {
+                t.as_str().starts_with(&namespace)
+            } else {
+                declared.contains(t)
+            }
+        });
+        next.tool_effects.retain(|t, _| !declared.contains(t));
+        let stored = self.read_secrets(&install.connector)?;
+        let configured = if install.state == Validated {
+            if !change.values.is_empty() || change.enabled_tools.is_some() {
+                return Err(envelope(
+                    ErrorCode::InvalidArgument,
+                    format!(
+                        "Connector {} is not configured yet; configure it after the update.",
+                        install.connector
+                    ),
+                ));
+            }
+            None
+        } else {
+            Some(
+                plan_configuration(&new, &next, &stored, change)
+                    .map_err(|e| e.into_envelope("connector configuration"))?,
+            )
+        };
+        next.version = text(new.version.as_str())?;
+        next.package_hash = plan.to_hash.clone();
+        let (old_dir, new_dir) = (self.package_dir(&install), self.package_dir(&next));
+        remove_package_dir(&new_dir)?;
+        copy_package(source, &scanned.index, &new_dir)?;
+        if let Some(c) = &configured {
+            for v in c.secrets.values() {
+                if let Some(s) = v.as_str() {
+                    openchums_util::register_secret(s);
+                }
+            }
+            if c.secrets != stored {
+                let key = config_secret_ref(&install.connector);
+                let written = if c.secrets.is_empty() {
+                    self.d.secrets.delete(&key)
+                } else {
+                    serde_json::to_vec(&c.secrets)
+                        .map_err(|_| internal("Connector secrets could not be encoded."))
+                        .and_then(|bytes| self.d.secrets.set(&key, &bytes))
+                };
+                if let Err(e) = written {
+                    let _ = remove_package_dir(&new_dir);
+                    return Err(e);
+                }
+            }
+        }
+        if let Some(c) = configured {
+            next.config = c.config;
+            next.enabled_tools = c.enabled_tools;
+        }
+        let mut refs = self.install_refs(&next, None)?;
+        refs.remove("to");
+        refs.insert("fromVersion".into(), text(install.version.as_str())?);
+        let hashes = vec![install.package_hash.clone(), next.package_hash.clone()];
+        let recorded = self.d.tx.transaction(&mut || {
+            let current = self.get(id)?;
+            if current.state != install.state || current.package_hash != install.package_hash {
+                return Err(envelope(
+                    ErrorCode::Conflict,
+                    format!("Connector {} changed during the update.", install.connector),
+                ));
+            }
+            next.validate()
+                .map_err(|_| internal("A connector install record is inconsistent."))?;
+            self.d.connectors.update(&next)?;
+            self.audit(actor, "connector.update", refs.clone(), hashes.clone())
+        });
+        if let Err(e) = recorded {
+            let _ = remove_package_dir(&new_dir);
+            return Err(e);
+        }
+        let _ = remove_package_dir(&old_dir);
+        Ok(next)
     }
 
     /// `enabled | degraded → disabled`.

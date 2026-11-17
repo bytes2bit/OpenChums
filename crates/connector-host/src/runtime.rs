@@ -3,9 +3,10 @@
 //! Enabling starts a connection; a failed start or an unexpected exit marks the connector `degraded`
 //! and retries with backoff; a successful start recovers it. Only connected connectors have a client,
 //! so calls to any other connector are reported as `connector_unavailable` by the gateway.
+use crate::config::ConnectorConfiguration;
 use crate::errors::envelope;
 use crate::events::EventIntake;
-use crate::host::ConnectorHost;
+use crate::host::{ConnectorHost, EnableOptions, UpdateDecision};
 use crate::launch::{EmitCredential, LaunchInputs, LaunchPlan, launch_plan};
 use crate::mcp::{CallFailure, Connection, connect};
 use ConnectorState::*;
@@ -170,9 +171,58 @@ impl ConnectorRuntime {
     /// Record `enabled` and start the connection. A failed start leaves the connector `degraded`,
     /// retrying; the returned record says which.
     pub async fn enable(&self, id: &ConnectorInstallId, actor: &AuditActor) -> PortResult<ConnectorInstall> {
+        self.enable_with(id, EnableOptions::default(), actor).await
+    }
+
+    /// `enable` with the user's options, such as the explicit decision to run an untrusted connector.
+    pub async fn enable_with(
+        &self,
+        id: &ConnectorInstallId,
+        options: EnableOptions,
+        actor: &AuditActor,
+    ) -> PortResult<ConnectorInstall> {
         let (id, actor) = (id.clone(), actor.clone());
-        let install = self.blocking(move |h| h.enable(&id, &actor)).await?;
+        let install = self
+            .blocking(move |h| h.enable_with(&id, options, &actor))
+            .await?;
         self.start(&install.id).await
+    }
+
+    /// Update a connector to the package at `source` (ADR-0020). The decision is checked first, so a
+    /// refused update leaves a running connector running. A running connector is stopped, updated and
+    /// started again; if the update fails, the previous version is started again.
+    pub async fn update(
+        &self,
+        id: &ConnectorInstallId,
+        source: std::path::PathBuf,
+        decision: Option<UpdateDecision>,
+        change: ConnectorConfiguration,
+        actor: &AuditActor,
+    ) -> PortResult<ConnectorInstall> {
+        let install = self.d.host.get(id)?;
+        let running = matches!(install.state, Enabled | Degraded);
+        if running {
+            let (id, source) = (id.clone(), source.clone());
+            let plan = self.blocking(move |h| h.plan_update(&id, &source)).await?;
+            if !plan.decided_by(decision.as_ref(), actor) {
+                return Err(plan.decision_needed());
+            }
+            self.disable(&install.id, actor).await?;
+        }
+        let (uid, uactor) = (id.clone(), actor.clone());
+        let updated = self
+            .blocking(move |h| h.update(&uid, &source, decision.as_ref(), &change, &uactor))
+            .await;
+        if running {
+            let options = EnableOptions {
+                allow_untrusted: install.trust_tier == TrustTier::Untrusted,
+            };
+            let restarted = self.enable_with(id, options, actor).await;
+            if updated.is_ok() {
+                return restarted;
+            }
+        }
+        updated
     }
 
     /// Stop the connection, then record `disabled`.
@@ -302,7 +352,10 @@ impl ConnectorRuntime {
                 Ok(current)
             }
             Err(e) => {
-                self.failed(&name, generation, e.message()).await;
+                // A package that no longer matches its pinned hash, or a launch that cannot be built,
+                // is not repaired by retrying (ADR-0020).
+                let retry = e.code() != ErrorCode::FailedPrecondition;
+                self.failed_with(&name, generation, e.message(), retry).await;
                 self.d.host.get(id)
             }
         }
@@ -446,10 +499,20 @@ impl ConnectorRuntime {
     /// Handle a failure of the given connection generation once: drop the connection, mark the
     /// connector `degraded`, and schedule a retry with backoff.
     fn failed<'a>(&'a self, name: &'a str, generation: u64, error: &'a str) -> BoxFuture<'a, ()> {
-        Box::pin(self.failed_inner(name, generation, error))
+        self.failed_with(name, generation, error, true)
     }
 
-    async fn failed_inner(&self, name: &str, generation: u64, error: &str) {
+    fn failed_with<'a>(
+        &'a self,
+        name: &'a str,
+        generation: u64,
+        error: &'a str,
+        retry: bool,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(self.failed_inner(name, generation, error, retry))
+    }
+
+    async fn failed_inner(&self, name: &str, generation: u64, error: &str, retry: bool) {
         let retry_generation;
         let delay;
         {
@@ -479,16 +542,18 @@ impl ConnectorRuntime {
             let name = name.to_owned();
             let at = EpochMs::new(self.d.clock.now().get().saturating_add(delay))
                 .unwrap_or_else(|_| self.d.clock.now());
-            slot.retry = Some(self.d.timers.at(
-                at,
-                Box::new(move || {
-                    handle.spawn(async move {
-                        if let Some(rt) = me.upgrade() {
-                            rt.retry(&name, retry_generation).await;
-                        }
-                    });
-                }),
-            ));
+            if retry {
+                slot.retry = Some(self.d.timers.at(
+                    at,
+                    Box::new(move || {
+                        handle.spawn(async move {
+                            if let Some(rt) = me.upgrade() {
+                                rt.retry(&name, retry_generation).await;
+                            }
+                        });
+                    }),
+                ));
+            }
         }
         let _ = delay;
         let install = self

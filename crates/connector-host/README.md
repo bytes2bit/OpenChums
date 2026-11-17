@@ -5,7 +5,8 @@ manifests, copies packages into the runtime home, applies the install lifecycle 
 [ADR-0017](../../docs/adr/0017-connector-manifest-and-lifecycle.md)), and runs each connector as a standard
 MCP server under supervision (§11.4, [ADR-0018](../../docs/adr/0018-standard-mcp-client-and-supervision.md)).
 Event sources emit to a loopback endpoint or are polled, and their events feed the trigger pipeline (§11.2,
-[ADR-0019](../../docs/adr/0019-connector-event-ingestion.md)). Trust checks (S-057) arrive later.
+[ADR-0019](../../docs/adr/0019-connector-event-ingestion.md)). Trust tiers, hash pinning and update
+decisions follow §11.5 ([ADR-0020](../../docs/adr/0020-connector-trust-and-updates.md)).
 
 Public API:
 
@@ -52,6 +53,16 @@ Public API:
   `pollTool` is polled on connect and then every `poll_interval_ms` (default `DEFAULT_POLL_INTERVAL_MS`,
   5 min, never under `MIN_POLL_INTERVAL_MS`, 1 min, on the injected `Timers`); the cursor of one result is
   passed to the next poll. `ConnectorStatus.polls` and `last_poll_error` report polling.
+- Trust and updates (ADR-0020): `enable_with(id, EnableOptions { allow_untrusted }, actor)` refuses an
+  `untrusted` connector unless a client actor allows it, auditing `allowUntrusted`. `plan_update(id, source)`
+  returns an `UpdatePlan` (versions, hashes, `ConnectorUpdateChange` list); `update(id, source, decision,
+  change, actor)` applies it to a stopped connector only with an `UpdateDecision { package_hash }` from a
+  client for exactly the new package, otherwise `UpdatePlan::decision_needed()` refuses with the changes in
+  the message and `details`. The update re-plans configuration (new values via `change`), keeps enabled
+  tools still declared, drops classifications of newly declared tools, records `connector.update` with both
+  hashes and deletes the old files. `ConnectorRuntime::enable_with` and `update` do the same for live
+  connectors: the decision is checked before stopping, and the connector is started again afterwards.
+  Launch re-verifies the pinned package hash; a mismatch marks the connector `degraded` without retries.
 
 Behaviour:
 
@@ -79,8 +90,8 @@ checks Streamable HTTP endpoints. `tokio`, `rmcp` 3.5.1 (official SDK, client) a
 client) run connections. `axum` serves the emit endpoint; `base64`, `rand` and `subtle` make and compare its
 tokens, as in the gateway. `tempfile` is a test dependency.
 
-Invariants: INV-04 installing creates no grant and enables no tool, removal revokes grants, and only the
-user classifies undeclared tools; INV-05 manifests carry no credentials, secret configuration stays out of
+Invariants: INV-04 installing creates no grant and enables no tool, removal revokes grants, only the
+user classifies undeclared tools, enables an untrusted connector or decides an update; INV-05 manifests carry no credentials, secret configuration stays out of
 records and errors, the stored values are registered for redaction, and a connector process sees only its
 own configuration, and emit tokens live only in memory for one connection; INV-08 a call whose outcome is
 unknown is never retried, and a redelivered event yields one task; INV-13 connectors are data to
@@ -90,4 +101,5 @@ Validation: `cargo test -p openchums-connector-host` covers the validator, packa
 plans. `crates/testkit/tests/connector_host.rs` runs the lifecycle against the real store, an encrypted secret
 vault and the filesystem; `crates/testkit/tests/connector_mcp.rs` runs testkit's `plain-mcp-server` through
 the runtime and the gateway; `crates/testkit/tests/connector_events.rs` runs `event-mcp-server` through the
-emit endpoint, polling and the event router. `cargo xtask check` runs the full offline gate.
+emit endpoint, polling and the event router; `crates/testkit/tests/connector_trust.rs` covers trust tiers,
+tampered packages and update decisions. `cargo xtask check` runs the full offline gate.

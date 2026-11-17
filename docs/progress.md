@@ -1,6 +1,6 @@
 # Progress
 
-Next step: finish the Rust port verification and documentation handoff; S-015…S-052 implementation is ported.
+Next step: **S-053** (taint tracking). The Rust port through S-052 is complete and ready for owner-arranged Opus 5.5 review.
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -55,8 +55,9 @@ The table above records the **TypeScript** implementation, kept on the local bra
 ## Rust port (ADR-0012)
 
 Work happens on the local branch `rust-port`; `main` stays at `ed40fbc` until the owner reviews and merges.
-Each port commit cites the original step ID (`refactor(<scope>): port … to Rust [S-nnn]`), carries over that
-step's tests with the same INV/SC IDs, and fills its row here. Rows read `pending` until ported.
+Early port commits cite their original step IDs and retain INV/SC tests. At the owner's request, remaining
+S-015…S-052 implementations share batch commit `3da8d79`; the archived approval-wait hang is corrected
+separately in `dbb9e0a` (S-041). Every port row is complete. Final documentation is recorded below.
 
 | Step | Port commit | Rust location | Tests (TS → Rust) | Note |
 | --- | --- | --- | --- | --- |
@@ -93,11 +94,11 @@ step's tests with the same INV/SC IDs, and fills its row here. Rows read `pendin
 | S-038 | 3da8d79 | `crates/store recovery` | 2 → 2 (+1 child helper) | Real SIGKILL during a transaction, executing→in_doubt, lease expiry and idempotent recovery. |
 | S-039 | 3da8d79 | `crates/store repos_routing` | 1 → 1 | Persistent routes/prefix versions/continuations/usage; clean restart and token exclusion. |
 | S-040 | 3da8d79 | `crates/engine turn + contract` | 6 expanded (3 grouped) → 7 | Validated runner, reusable E1–E6 checks and four defective-engine cases. |
-| S-041 | (this) | `crates/engine fake` | 4 → 6 | Scripted tools/approval/usage/failure/waits and buffered early approval answers; separate fix unblocks pending approvals on interrupt/close (E5/INV-07). |
+| S-041 | dbb9e0a | `crates/engine fake` | 4 → 6 | Scripted tools/approval/usage/failure/waits and buffered early approval answers; separate fix unblocks pending approvals on interrupt/close (E5/INV-07). |
 | S-042 | 3da8d79 | `crates/testkit; crates/util Timers` | 4 → 4 | Deterministic ordered timers/IDs and private migrated scenario boot under one second. |
 | S-050 | 3da8d79 | `crates/gateway server; crates/core tools; crates/engine MCP client` | 11 + 9 → 12 + 13 | Official rmcp 3.5.1; real dotted-name MCP, token/Host/session controls and capability pinning. |
 | S-051 | 3da8d79 | `crates/gateway pipeline; crates/testkit tests` | 25 → 25 | ADR-0011 durable payload outbox, policy, grant/approval alerts, one-shot execution and reconsideration. |
-| S-052 | 3da8d79 | `crates/gateway runtime_tools; crates/testkit tests` | 12 → 12 + 3 codec/schema | Six strict chum.* tools with owner/isolation/authority/secret tests and integral-number JSON parsing. |
+| S-052 | (this) | `crates/gateway runtime_tools; crates/testkit tests` | 12 → 12 + 3 codec/schema | Six strict chum.* tools with owner/isolation/authority/secret tests and integral-number JSON parsing. |
 
 Commit-check correction (S-007): the archived checker counted distinct IDs, allowing the same step twice. A separate fix counts occurrences and preserves ASCII digit matching.
 
@@ -114,8 +115,16 @@ Commit-check correction (S-007): the archived checker counted distinct IDs, allo
 | 0012 | S-008 | Owner decision: the daemon and all OpenChums code are Rust; harness stays a separate workspace. Supersedes 0005. |
 | 0013 | S-030 | SQLite driver is `rusqlite` (bundled). Supersedes 0010. |
 | 0014 | S-011 | D-37 (owner): reject malformed Unicode at JSON boundaries without replacement/repair; closes the lone-surrogate compatibility question as an approved exception. |
+| 0015 | S-023 | Permit pure `url` parsing in protocol for archived WHATWG engine-endpoint validation; core's allowlist remains unchanged. |
 
 ## Notes for the next session
-- The implementation through S-052 is ported in an owner-requested integrated batch. Final gate, commit checks and documentation closure are being recorded before handoff; S-053 is not started.
-- The owner requested one continuous run with parallel implementation and external Opus 5.5 review afterward. Remaining rows share the integrated implementation commit instead of one commit/review round per step.
-- See the component READMEs and the final review handoff for APIs, dependency pins, test inventory and compatibility notes.
+- **Rust port complete through S-052. Next: S-053**, then S-054…S-059 and S-060…S-065 for M1. No daemon composition root, connector host, harness, client or S-053 tracking has been implemented early.
+- Owner requested completion in one efficient run with parallel implementation and external Opus 5.5 review afterward. `3da8d79` groups the remaining implementation steps; `dbb9e0a` separately fixes FakeEngine interrupt/close while waiting for approval. This replaces individual step commits and repeated reviewer rounds for this batch only. No independent approval is claimed.
+- Final `cargo xtask check`: **581 tests + 1 compile-fail doctest**, no failures/ignored tests; dependencies, generated schemas, format and all-target Clippy pass offline. `cargo xtask check-commits 4938233..HEAD` passes. All 455 expanded archived cases are mapped to retained Rust assertions; the seven SQL bodies are unchanged. See [the review handoff](rust-port-review.md) for the inventory, full port log, dependency versions and deviations.
+- Key pins: `rusqlite` **0.41.1** with bundled SQLite/FTS5 (ADR-0013); `rmcp` **3.5.1**, the published version matching upstream `d32c2ba608b18f82c92cb266ab51060d4059212c` / rmcp revision `98a54789b80110ad210495c4ad845c89e1980471`; `tokio` **1.54.1**, `axum` **0.8.9**, `reqwest` **0.13.2**, `url` **2.5.8**. SDK source and loopback tests verify `legacy_session_mode(false)`, `json_response(true)`, dotted names and standard streamable HTTP. The formal MCP ADR remains S-055. Every one of 214 locked registry releases satisfies the seven-day cutoff, including transitive pins.
+- Repo ports are synchronous `Result` APIs; nested database transactions join the outer transaction through a scoped thread-local connection, with rollback and connection restoration on errors/panic. Async engine/connector/notifier ports use boxed futures. Testkit may compose subsystem crates; production subsystems remain independent. Its integration tests exercise the real store and gateway with a recording external connector.
+- `ActionPipeline` exposes `handle`, `approve`, `deny`, `reconsider`; executor selection receives namespace and session. Outbox artifacts hash to the approval payload hash. `in_doubt` actions never re-execute. `RuntimeToolsDeps` exposes no secret/grant/policy repository. Actual taint tracking is S-053; current taint is injected as in the archive.
+- `local_day_start` returns a signed SQL cutoff (midnight can precede epoch zero); stored/wire `EpochMs` remains nonnegative. Bundled zones and exact Gregorian cycles retain far-future calendar behavior. `TimeZone::to_jiff()` also accepts fixed offsets. Canonical JSON uses UTF-16 key ordering and JS number formatting; `serde_json` enables `float_roundtrip`. The reusable finite-number formatter is `trigger::js_number_string`.
+- Compatibility notes: D-37 malformed-Unicode rejection remains approved; truncation keeps valid Unicode scalars and can retain one fewer UTF-16 unit at a split surrogate boundary. Vault format changed as expressly allowed by the rewrite brief; values remain AES-256-GCM/scrypt encrypted. Native typed APIs cannot carry JS undefined/exotic/non-finite values. Transport/file errors use content-free/redacted Rust diagnostics. The archived custom context-total limitation (only changing sections shrink) remains; defaults pass. No live model, entitlement, cache-hit or OS sandbox claim is made.
+- Config specialist IDs `gpt-6.1-terra`/`gpt-6.1-sol` remain archived placeholders until S-084/S-085 resolve transport IDs; unavailable configured models block rather than substitute. Live inference remains opt-in and is absent from the default gate. Never Astra or API-key billing fallback.
+- TypeScript behavioral reference remains on protected local `ts-daemon-archive` at `ed40fbc1506ab1c95ff7ba286519c8ca7d764034`; its detached reference worktree was removed after verification. `main` stays at that same commit. Nothing was pushed, published, merged or installed at system level.

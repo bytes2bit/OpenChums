@@ -2,11 +2,6 @@
 
 Read this first, every session. Then read [docs/progress.md](docs/progress.md) for the next step and blockers.
 
-> **Rust port in progress (ADR-0012).** The daemon is moving from TypeScript to Rust. Until `docs/progress.md`
-> marks the port complete, paths and commands marked *port* may not exist yet. The TypeScript implementation of
-> S-003…S-052 is kept on the local branch `ts-daemon-archive` as the behavioural reference. The commit that
-> completes the port removes this note.
-
 ## Machine rules (CachyOS / Arch) — preserve verbatim
 
 This machine runs CachyOS (Arch). Installing packages the wrong way breaks it.
@@ -52,24 +47,24 @@ Settled owner decisions (do not reopen; see SPEC §18):
 
 ## Repository layout
 
-Status: *present* exists now; *port* exists once the Rust port reaches it; *planned* arrives with the named step.
+Status: *present* exists now; *planned* arrives with the named step.
 Extend this table in the same commit that introduces a path.
 
 | Path | Status | Logical components (PLAN names) |
 | --- | --- | --- |
 | `SPEC.md`, `PLAN.md`, `README.md` | present | contract, plan |
 | `docs/` | present | progress log, ADRs, generated docs, upstream provenance |
-| `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, `rustfmt.toml` | port | root workspace, pinned toolchain (1.99.1), `cargo xtask` alias |
-| `xtask/` | port | repository tooling: `check`, `deps`, `gen`, `check-commits` |
-| `.github/workflows/ci.yml` | port | CI: `cargo xtask check` and the commit-message check |
-| `.githooks/` | port | local `commit-msg` hook (`cargo xtask check-commits --file`) |
-| `crates/protocol` (`openchums-protocol`) | port | `protocol`: primitives, entity types, engine bridge messages, JSON Schema |
-| `crates/core` (`openchums-core`) | port | `core`: pure domain logic and port traits |
-| `crates/util` (`openchums-util`) | port | redaction registry, `Timers`, system clock |
-| `crates/store` (`openchums-store`) | port | `store`: SQLite + files, migrations, repositories, secret stores, recovery |
-| `crates/engine` (`openchums-engine`) | port | `engine`, `engine-fake`: turn runner, E1–E6 contract suite, fake engine, gateway MCP client |
-| `crates/gateway` (`openchums-gateway`) | port | `gateway`: session MCP endpoint, tool surfaces, action pipeline, `chum.*` tools |
-| `crates/testkit` (`openchums-testkit`) | port | `testkit`: fake clock/IDs, temp home, scenario harness; cross-crate and scenario tests in `tests/` |
+| `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, `rustfmt.toml` | present | root workspace, pinned toolchain (1.99.1), `cargo xtask` alias |
+| `xtask/` | present | repository tooling: `check`, `deps`, `gen`, `check-commits` |
+| `.github/workflows/ci.yml` | present | CI: `cargo xtask check` and the commit-message check |
+| `.githooks/` | present | local `commit-msg` hook (`cargo xtask check-commits --file`) |
+| `crates/protocol` (`openchums-protocol`) | present | `protocol`: primitives, entity types, engine bridge messages, JSON Schema |
+| `crates/core` (`openchums-core`) | present | `core`: pure domain logic and port traits |
+| `crates/util` (`openchums-util`) | present | redaction registry, `Timers`, system clock |
+| `crates/store` (`openchums-store`) | present | `store`: SQLite + files, migrations, repositories, secret stores, recovery |
+| `crates/engine` (`openchums-engine`) | present | `engine`, `engine-fake`: turn runner, E1–E6 contract suite, fake engine, gateway MCP client |
+| `crates/gateway` (`openchums-gateway`) | present | `gateway`: session MCP endpoint, tool surfaces, action pipeline, `chum.*` tools |
+| `crates/testkit` (`openchums-testkit`) | present | `testkit`: fake clock/IDs, temp home, scenario harness; cross-crate and scenario tests in `tests/` |
 | `crates/connector-host` | planned (S-054) | `connector-host`: manifests, lifecycle, supervision, MCP clients, events, trust |
 | `crates/services` | planned (S-061) | scheduler + event router, coordinator, session manager |
 | `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | planned (S-060) | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
@@ -121,21 +116,21 @@ Extend this table in the same commit that introduces a path.
 
 ## Commands
 
-Only commands listed here work (*port*: once the port lands). Add one in the same commit that makes it work.
+Only commands listed here work. Add one in the same commit that makes it work.
 
 Toolchain: Rust 1.99.1 via rustup (pinned in `rust-toolchain.toml`, with `clippy` and `rustfmt`; already
 installed on this machine). The repository has no Node or pnpm.
 
 | Command | Status | Does |
 | --- | --- | --- |
-| `cargo xtask check` | port | The gate for every commit: `deps` → `gen --check` → `fmt --check` → `clippy --workspace --all-targets -D warnings` → `test --workspace`. Offline once dependencies are fetched. |
-| `cargo xtask deps` | port | Enforces the dependency rules above (crate graph via `cargo metadata` + `core` source scan); its own tests show illegal dependencies fail. |
-| `cargo xtask gen [--root <directory>]` | port | Regenerates `docs/generated/` (entity JSON Schema + Markdown) from `openchums-protocol`. Commit the output. |
-| `cargo xtask gen --check` | port | Fails if generated files are stale (part of `check`). |
-| `cargo xtask check-commits [<range>]` | port | Validates commit messages (PLAN §1.3) over a git range (default: all of `HEAD`). |
-| `git config core.hooksPath .githooks` | port | Enables the local `commit-msg` hook (already set in this clone). |
-| `cargo fmt` | port | Applies formatting (`rustfmt.toml`). |
-| `cargo test -p <crate>` | port | One crate's tests. |
+| `cargo xtask check` | present | The gate for every commit: `deps` → `gen --check` → `fmt --check` → `clippy --workspace --all-targets -D warnings` → `test --workspace`. Offline once dependencies are fetched. |
+| `cargo xtask deps` | present | Enforces the dependency rules above (crate graph via `cargo metadata` + `core` source scan); its own tests show illegal dependencies fail. |
+| `cargo xtask gen [--root <directory>]` | present | Regenerates `docs/generated/` (entity JSON Schema + Markdown) from `openchums-protocol`. Commit the output. |
+| `cargo xtask gen --check` | present | Fails if generated files are stale (part of `check`). |
+| `cargo xtask check-commits [<range>]` | present | Validates commit messages (PLAN §1.3) over a git range (default: all of `HEAD`). |
+| `git config core.hooksPath .githooks` | present | Enables the local `commit-msg` hook (already set in this clone). |
+| `cargo fmt` | present | Applies formatting (`rustfmt.toml`). |
+| `cargo test -p <crate>` | present | One crate's tests. |
 
 Default checks are offline: no network, no credentials, fake engine. Live verification is opt-in only
 (`OPENCHUMS_LIVE_ENGINE=1`, from M3) and never runs inside `cargo xtask check`.

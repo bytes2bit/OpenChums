@@ -272,3 +272,14 @@ Refinements that JSON Schema cannot express (cross-field rules) are documented i
 | `what` | string (`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`) | yes |
 | `refs` | object | yes |
 | `hashes` | string (`^[0-9a-f]{64}$`)[] | no |
+
+## Lease
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `name` | string (`^[a-z][a-z0-9_-]*:.+$`) | yes |
+| `leaseId` | string (`^lease_[0-9a-z]{6,48}$`) | yes |
+| `holderTaskId` | string (`^task_[0-9a-z]{6,48}$`) | yes |
+| `acquiredAt` | integer | yes |
+| `heartbeatAt` | integer | yes |
+| `expiresAt` | integer | yes |

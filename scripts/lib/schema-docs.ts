@@ -1,7 +1,7 @@
 /**
  * Renders the protocol entity schemas to JSON Schema and Markdown (S-012). Pure: returns file contents.
  */
-import { ENTITY_SCHEMAS, PROTOCOL_VERSION } from "@openchums/protocol";
+import { ENTITY_SCHEMAS, PROTOCOL_VERSION, SUPPORTING_SCHEMAS } from "@openchums/protocol";
 import { z } from "zod";
 
 type JsonSchema = {
@@ -22,7 +22,7 @@ type JsonSchema = {
 
 export function entityJsonSchemas(): Record<string, JsonSchema> {
   const out: Record<string, JsonSchema> = {};
-  for (const [name, schema] of Object.entries(ENTITY_SCHEMAS)) {
+  for (const [name, schema] of Object.entries({ ...ENTITY_SCHEMAS, ...SUPPORTING_SCHEMAS })) {
     out[name] = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as JsonSchema;
   }
   return out;

@@ -11,6 +11,8 @@ implement. Deterministic and I/O-free: time and identifiers arrive through `Cloc
   occurrence only. `parseCron`, `fireTimesBetween`, `nextFireTime`.
 - `trigger.ts` — idempotency keys (schedule, deadline, manual, event with dedupe path and tumbling batch windows),
   event/file filters, `dueFires` (bounded catch-up), `nextWake`.
+- `lease.ts` — immutable `LeaseTable`: all-or-nothing `acquireLeases`, `heartbeatLeases`, `releaseLeases`,
+  `expireLeases`, `leaseHeldBlock` (plain-language `lease_held` reason).
 
 **Dependencies.** `@openchums/protocol` only. No Node I/O built-ins; `node:crypto` for hashing only (rule 2 in
 `AGENTS.md`).

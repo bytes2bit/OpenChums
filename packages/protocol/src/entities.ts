@@ -13,6 +13,7 @@ import {
   ConnectorInstallId,
   EventId,
   GrantId,
+  LeaseId,
   MemoryId,
   MessageId,
   PrefixVersionId,
@@ -666,6 +667,28 @@ export const AuditEntry = z
   })
   .strict();
 export type AuditEntry = z.infer<typeof AuditEntry>;
+
+// ── Supporting records (not rows of §5, but persisted) ───────────────────────────────────────────
+
+/** A held lease on a named contended resource (§6.3). Installation-wide: a desktop is shared by all Chums. */
+export const Lease = z
+  .object({
+    name: LeaseName,
+    leaseId: LeaseId,
+    holderTaskId: TaskId,
+    acquiredAt: EpochMs,
+    heartbeatAt: EpochMs,
+    expiresAt: EpochMs,
+  })
+  .strict()
+  .refine((l) => l.expiresAt > l.heartbeatAt && l.heartbeatAt >= l.acquiredAt, {
+    message: "acquiredAt <= heartbeatAt < expiresAt",
+  });
+export type Lease = z.infer<typeof Lease>;
+
+/** Persisted records that support §5 entities. */
+export const SUPPORTING_SCHEMAS = { Lease } as const;
+export type SupportingName = keyof typeof SUPPORTING_SCHEMAS;
 
 /** Every §5 entity schema by name: used by doc generation and fixture tests. */
 export const ENTITY_SCHEMAS = {

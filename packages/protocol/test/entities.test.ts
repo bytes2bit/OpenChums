@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENTITY_SCHEMAS, type EntityName } from "../src/index.ts";
+import { ENTITY_SCHEMAS, type EntityName, Lease } from "../src/index.ts";
 import { ENTITY_FIXTURES } from "./fixtures/entities.ts";
 
 describe("entity schemas (§5)", () => {
@@ -39,5 +39,17 @@ describe("entity schemas (§5)", () => {
         expect(f, `${name}.${f}`).not.toMatch(forbidden);
       }
     }
+  });
+
+  it("Lease: accepts a live lease and rejects one that expires before its heartbeat", () => {
+    const base = {
+      name: "device:laptop/desktop",
+      leaseId: "lease_000001",
+      holderTaskId: "task_000001",
+      acquiredAt: 10,
+      heartbeatAt: 20,
+    };
+    expect(Lease.safeParse({ ...base, expiresAt: 30 }).success).toBe(true);
+    expect(Lease.safeParse({ ...base, expiresAt: 20 }).success).toBe(false);
   });
 });

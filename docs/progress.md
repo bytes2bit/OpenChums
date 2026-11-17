@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-016
+Next step: S-017
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -21,7 +21,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-012 | 6180ee2 | 2026-11-17 | `pnpm gen` writes entity JSON Schema + Markdown to `docs/generated/`; `gen:check` in `pnpm check` fails on stale output. |
 | S-013 | 483c578 | 2026-11-17 | Task state machine, 81-pair table test, single-owner rules. Added implicit transitions (see `task.ts` header). |
 | S-014 | 9018325 | 2026-11-17 | Cron + trigger evaluation with DST tests (Paris, New York) and redelivery/batch idempotency. Catch-up after downtime defaults to the latest missed occurrence. |
-| S-015 | (this) | 2026-11-17 | Lease rules (all-or-nothing acquire, heartbeat, expiry, release) + `Lease` supporting schema; interleaved-contender test. |
+| S-015 | d2203f1 | 2026-11-17 | Lease rules (all-or-nothing acquire, heartbeat, expiry, release) + `Lease` supporting schema; interleaved-contender test. |
+| S-016 | (this) | 2026-11-17 | Action lifecycle + canonical-JSON payload hash; INV-03 tests for tool/account/destination/payload changes; in_doubt never re-executes. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

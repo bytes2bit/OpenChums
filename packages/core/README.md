@@ -13,6 +13,9 @@ implement. Deterministic and I/O-free: time and identifiers arrive through `Cloc
   event/file filters, `dueFires` (bounded catch-up), `nextWake`.
 - `lease.ts` — immutable `LeaseTable`: all-or-nothing `acquireLeases`, `heartbeatLeases`, `releaseLeases`,
   `expireLeases`, `leaseHeldBlock` (plain-language `lease_held` reason).
+- `canonical.ts` — `canonicalJson` (sorted keys, JSON-only), `sha256Hex`, `hashCanonical`.
+- `action.ts` — action lifecycle (`ACTION_TRANSITIONS`, `transitionAction`), `payloadHash` over
+  tool+account+destination+payload, `approveAction`, `checkApproval`, `markInDoubt`, `actionIdempotencyKey`.
 
 **Dependencies.** `@openchums/protocol` only. No Node I/O built-ins; `node:crypto` for hashing only (rule 2 in
 `AGENTS.md`).

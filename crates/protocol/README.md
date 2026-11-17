@@ -8,8 +8,11 @@ the injectable `Clock`, `IdGen` and typed `IdGenExt` ports (`ports.rs`). Constru
 validate boundary values; string primitives and milliseconds implement `JsonSchema` for later entity schemas.
 
 IDs retain the archived prefixes and 6–48 lowercase alphanumeric bodies. Milliseconds retain nonnegative
-JavaScript safe-integer bounds while using `i64` storage. `TimeZone` uses only jiff's bundled IANA data;
-system timezone lookup is disabled. `Locale` validates the Unicode locale identifier grammar used by
+JavaScript safe-integer bounds while using `i64` storage. `TimeZone` preserves the archived Intl validator's
+accepted named zones and fixed offsets (`+01`, `-0230`, `+01:00`, including Unicode minus), with original
+spelling. Named zones use only jiff's bundled IANA data and reject its `Factory` placeholder; system timezone
+lookup is disabled. `TimeZone::to_jiff()` converts every validated value for scheduling, including fixed
+offsets, without host lookup. `Locale` validates the Unicode locale identifier grammar used by
 `Intl.getCanonicalLocales` and preserves the input spelling, including accepted duplicate Unicode extension
 attributes/keys. Extlangs, duplicate variants/singletons and malformed extensions are rejected.
 
@@ -28,5 +31,5 @@ time of S-010 were too recent.
 
 Invariants: INV-05, INV-18 through validated boundary types.
 
-Validation: `cargo test -p openchums-protocol` (23 tests, including all nine archived tests, plus a compile-fail
+Validation: `cargo test -p openchums-protocol` (26 tests, including all nine archived tests, plus a compile-fail
 doctest proving ID kinds cannot be interchanged); `cargo xtask check` (offline once dependencies are fetched).

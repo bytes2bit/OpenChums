@@ -380,3 +380,64 @@ fn error_builders_preserve_recovery_metadata() {
         })
     );
 }
+
+#[test]
+fn timezone_validation_preserves_archived_fixed_offsets_and_spelling() {
+    for zone in [
+        "+01:00", "-0230", "+01", "−01:00", "+0100", "+00", "-00", "+23:59", "-23:59",
+    ] {
+        let parsed = TimeZone::new(zone).unwrap_or_else(|error| panic!("{zone}: {error}"));
+        assert_eq!(parsed.as_str(), zone);
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), zone);
+        assert_eq!(
+            serde_json::from_value::<TimeZone>(serde_json::json!(zone)).unwrap(),
+            parsed
+        );
+    }
+    for zone in [
+        "+24:00",
+        "-24",
+        "+01:02:03",
+        "+1",
+        "+001",
+        "+01:",
+        "+00:60",
+        " +01",
+        "+01\n",
+    ] {
+        assert!(TimeZone::new(zone).is_err(), "accepted {zone:?}");
+    }
+}
+
+#[test]
+fn timezone_validation_rejects_factory_while_preserving_intl_named_zones() {
+    for zone in ["Factory", "factory", "FACTORY"] {
+        assert!(TimeZone::new(zone).is_err(), "accepted {zone}");
+        assert!(serde_json::from_value::<TimeZone>(serde_json::json!(zone)).is_err());
+    }
+    for zone in ["GMT0", "EST", "CET", "US/Eastern", "europe/paris"] {
+        assert_eq!(TimeZone::new(zone).unwrap().as_str(), zone);
+    }
+}
+
+#[test]
+fn validated_timezones_convert_to_jiff_for_named_and_fixed_offset_schedules() {
+    for (zone, seconds) in [
+        ("Europe/Paris", 3600),
+        ("UTC", 0),
+        ("+01:00", 3600),
+        ("-0230", -9000),
+        ("+01", 3600),
+        ("−01:00", -3600),
+        ("-00", 0),
+        ("+23:59", 86340),
+        ("-23:59", -86340),
+    ] {
+        let converted = TimeZone::new(zone).unwrap().to_jiff();
+        assert_eq!(
+            converted.to_offset(jiff::Timestamp::UNIX_EPOCH).seconds(),
+            seconds,
+            "{zone}"
+        );
+    }
+}

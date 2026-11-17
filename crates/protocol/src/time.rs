@@ -92,16 +92,55 @@ fn deserialize_milliseconds<'de, D: serde::Deserializer<'de>>(deserializer: D) -
 }
 
 fn validate_timezone(value: &str) -> Result<(), PrimitiveError> {
+    parse_timezone(value).map(|_| ())
+}
+
+fn parse_timezone(value: &str) -> Result<jiff::tz::TimeZone, PrimitiveError> {
+    let invalid = || PrimitiveError("expected an Intl-compatible named time zone or fixed UTC offset");
+    let offset = value
+        .strip_prefix('+')
+        .map(|body| (1, body))
+        .or_else(|| value.strip_prefix('-').map(|body| (-1, body)))
+        .or_else(|| value.strip_prefix('−').map(|body| (-1, body)));
+    if let Some((sign, body)) = offset {
+        let pair = |a: u8, b: u8| -> Result<i32, PrimitiveError> {
+            if a.is_ascii_digit() && b.is_ascii_digit() {
+                Ok(i32::from(a - b'0') * 10 + i32::from(b - b'0'))
+            } else {
+                Err(invalid())
+            }
+        };
+        let (hour, minute) = match *body.as_bytes() {
+            [h0, h1] => (pair(h0, h1)?, 0),
+            [h0, h1, m0, m1] | [h0, h1, b':', m0, m1] => (pair(h0, h1)?, pair(m0, m1)?),
+            _ => return Err(invalid()),
+        };
+        if hour >= 24 || minute >= 60 {
+            return Err(invalid());
+        }
+        let seconds = sign * (hour * 3600 + minute * 60);
+        let offset = jiff::tz::Offset::from_seconds(seconds).map_err(|_| invalid())?;
+        return Ok(jiff::tz::TimeZone::fixed(offset));
+    }
+    // Intl rejects this tzdb placeholder; all other names in the pinned bundle passed the Node oracle.
+    if value.eq_ignore_ascii_case("Factory") {
+        return Err(invalid());
+    }
     jiff::tz::TimeZoneDatabase::bundled()
         .get(value)
-        .map(|_| ())
-        .map_err(|_| PrimitiveError("expected an IANA time zone"))
+        .map_err(|_| invalid())
 }
-validated_string!(
-    TimeZone,
-    validate_timezone,
-    string_schema(None, Some("iana-time-zone"))
-);
+validated_string!(TimeZone, validate_timezone, string_schema(None, None));
+
+impl TimeZone {
+    /// Convert a validated named zone or fixed offset without consulting host zoneinfo.
+    ///
+    /// The original wire spelling stays available through `as_str()`; scheduling uses this zone.
+    pub fn to_jiff(&self) -> jiff::tz::TimeZone {
+        parse_timezone(self.as_str())
+            .expect("validated time zone must remain convertible with the pinned bundle")
+    }
+}
 
 fn validate_locale(value: &str) -> Result<(), PrimitiveError> {
     if is_unicode_locale(value) {

@@ -250,7 +250,7 @@ JSON boundaries MUST reject malformed Unicode, including unpaired UTF-16 surroga
 | Chum | id, name, timezone, locale, paused, appearance (opaque to core) | Appearance is client-owned data the core stores but never interprets. |
 | Responsibility | id, chum_id, title, description, trigger ids, skill names | |
 | Trigger | id, kind (`schedule` `event` `file` `deadline` `manual`), spec, dedupe key, batch window, triage (`none` `model`) | Schedules evaluate in the Chum's timezone. |
-| Event | id, source, type, external_id, payload ref, received_at | Unique on (source, external_id). |
+| Event | id, source, type, external_id, payload ref, received_at | Unique on (source, external_id). A connector event's source is the connector id and its external_id the value at the manifest's dedupe key. |
 | Task | id, chum_id, trigger_id?, idempotency_key, state, skill pin?, owner session?, leases, budget, route policy, parent_id? | Unique on idempotency_key. |
 | Session | id, chum_id, kind, task_id?, state, tainted, engine ref, model continuation refs, prefix version, usage | Runtime history is canonical; provider continuation refs are disposable. |
 | ModelRoute | task_id, session_id, model role, resolved model id, effort, reason, budget, continuation ref? | Selection is constrained by account capabilities and the configured allowlist. |
@@ -287,6 +287,8 @@ queued → ready → running ⇄ waiting_input | waiting_approval | blocked
 `source → normalize → dedupe → filter → batch → create task`
 
 All stages are plain code (INV-15). The task idempotency key is derived from trigger id, batch window and dedupe key, so a redelivered event or a restarted scheduler cannot create duplicate work (INV-08).
+
+**Connector events** `[DEFAULT]` (ADR-0019): normalizing sets an event's source to the connector id and its identity to the value at the manifest event's dedupe key. One transaction per event records it unless (source, external_id) exists. It then creates a `queued` task for each matching trigger, or adds the event to the trigger's queued task with the same key. A batched task waits for its window to close. Payloads are stored as tainted artifacts and the task input is marked untrusted, so the task's sessions start tainted (§10.5).
 
 ### 6.3 Leases
 
@@ -544,6 +546,8 @@ One package MAY implement several roles. Roles describe behavior, not package fo
 | `notification` | Implements `notify.send` for alerts and approval requests |
 | `device` | Capability tools served from a device agent on a user machine |
 | `workflow-bundle` | Skills, scripts, templates and fixtures; no code running in the runtime |
+
+**Event interface** `[DEFAULT]` (ADR-0019): a stdio event source posts `{events: [{type, externalId, payload?}]}` to a loopback endpoint. The runtime passes its URL and a per-connection token in `OPENCHUMS_EVENTS_URL` and `OPENCHUMS_EVENTS_TOKEN`. A polled source's declared `read` tool returns `{events, cursor?}`. The runtime calls it every poll interval (default 5 minutes, at least 1 minute) and passes the cursor back. An event source on Streamable HTTP must be polled. Both formats are published as the generated `ConnectorEventBatch` and `PollResult` schemas.
 
 Clients (mobile, desktop, web, CLI) are not MCP servers. They speak the Client API (§12). v0.2 folded them into the connector concept; they are distributed alongside connectors, but the contract is different, and keeping the two contracts distinct is what makes each one implementable.
 
@@ -832,6 +836,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — connector event ingestion (2026-11-17, S-056a)
+
+§11.2 named the two ways an event source delivers events, and §11.4 asked for a documented interface beside MCP, but neither fixed a format, a channel or a polling schedule. ADR-0019 fills that gap: a loopback emit endpoint with a per-connection token for stdio connectors, a polled `read` tool returning events and a cursor, normalization from the manifest's dedupe key, and one transaction per event through dedupe, filter, batch and create. Event payloads are tainted artifacts and event tasks are marked untrusted (§10.5).
 
 ### v0.6 clarification — MCP pin and runtime-side configuration (2026-11-17, S-055a)
 

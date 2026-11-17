@@ -1115,11 +1115,17 @@ pub fn entity_schemas() -> BTreeMap<String, RootSchema> {
         ("AuditEntry".into(), schemars::schema_for!(AuditEntry)),
     ])
 }
-/// Persisted support records are documented separately from the eighteen entities. The connector
-/// manifest is stored with its installed package (§4.5, §11.3).
+/// Persisted support records and connector-facing formats are documented separately from the eighteen
+/// entities. The connector manifest is stored with its installed package (§4.5, §11.3); the event batch
+/// and poll result are the event interface of event-source connectors (§11.2, ADR-0019).
 pub fn supporting_schemas() -> BTreeMap<String, RootSchema> {
     BTreeMap::from([
         ("Lease".into(), schemars::schema_for!(Lease)),
+        (
+            "ConnectorEventBatch".into(),
+            schemars::schema_for!(ConnectorEventBatch),
+        ),
+        ("PollResult".into(), schemars::schema_for!(PollResult)),
         (
             "ConnectorManifest".into(),
             schemars::schema_for!(ConnectorManifest),

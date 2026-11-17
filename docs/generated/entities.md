@@ -74,6 +74,12 @@ String length constraints retain UTF-16 code-unit bounds (`x-length-unit`); stan
 | `paused` | boolean | yes |
 | `timezone` | string | yes |
 
+## ConnectorEventBatch
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `events` | { externalId, payload, type }[] | yes |
+
 ## ConnectorInstall
 
 | Field | Type | Required |
@@ -213,6 +219,13 @@ String length constraints retain UTF-16 code-unit bounds (`x-length-unit`); stan
 | `role` | `base` \| `specialist_code` \| `specialist_analysis` | yes |
 | `sessionId` | string (`^ses_[0-9a-z]{6,48}$`) | yes |
 | `taskId` | string (`^task_[0-9a-z]{6,48}$`) | no |
+
+## PollResult
+
+| Field | Type | Required |
+| --- | --- | --- |
+| `cursor` | string | no |
+| `events` | { externalId, payload, type }[] | yes |
 
 ## PromptPrefixVersion
 

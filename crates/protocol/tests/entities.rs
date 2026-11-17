@@ -566,7 +566,13 @@ fn supporting_continuation_and_lease_validate_all_fields() {
     }
     assert_eq!(
         supporting_schemas().into_keys().collect::<Vec<_>>(),
-        ["ConnectorManifest", "ContinuationState", "Lease"]
+        [
+            "ConnectorEventBatch",
+            "ConnectorManifest",
+            "ContinuationState",
+            "Lease",
+            "PollResult"
+        ]
     );
 }
 #[test]

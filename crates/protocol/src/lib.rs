@@ -11,6 +11,7 @@
 
 mod entities;
 mod errors;
+mod events;
 mod ids;
 mod manifest;
 mod ports;
@@ -20,6 +21,7 @@ mod validation;
 
 pub use entities::*;
 pub use errors::*;
+pub use events::*;
 pub use ids::*;
 pub use manifest::*;
 pub use ports::*;

@@ -11,6 +11,9 @@ pub use cron::*;
 mod trigger;
 pub use trigger::*;
 
+mod events;
+pub use events::*;
+
 mod canonical;
 pub use canonical::*;
 mod action;

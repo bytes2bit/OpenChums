@@ -42,6 +42,14 @@ Public API: exported from `src/lib.rs`:
 - `event_matches_trigger(&trigger, &event)` checks enabled state, source/type and strict scalar filters or
   file source/path. `glob_matches(pattern, path)` directly implements the archived minimal glob, including
   `**/` slash consumption, UTF-16 `?` matching and JS dot line-terminator exclusions, without a regex crate.
+- Connector events (`events.rs`, ADR-0019): `normalize_connector_event(&manifest, &event, id, now)` checks a
+  `ConnectorEvent` against the manifest (declared type, 64 KiB payload, dedupe value), sets the source to the
+  connector id and the external id to the value at the manifest's dedupe key (`dedupe_value_at`), hashing
+  identities over 512 UTF-16 units. `plan_event_task(&trigger, &event, ref, id, now)` makes the `queued`
+  task with the trigger's idempotency key and an `EventTaskInput` (`untrusted: true`, event refs, `notBefore`
+  for batches); `join_event_task` adds an event to a still-queued task (100 refs, then `omitted`).
+  `task_has_untrusted_input(&task)` tells session code to start tainted (ADR-0016). The `EventSink` port
+  (`ingest(&event) -> IngestOutcome`) is the pipeline after normalization.
 
 Operations borrow the input and return owned results using native Rust `Result<_, ErrorEnvelope>`. Inputs use
 validated protocol primitives and boundary-validated entities. Illegal transitions are reported before blocker

@@ -412,6 +412,59 @@
       "title": "Chum",
       "type": "object"
     },
+    "ConnectorEventBatch": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "events": {
+          "description": "The body of an emit request: 1 to 100 events.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "externalId": {
+                "allOf": [
+                  {
+                    "maxLength": 512,
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  }
+                ],
+                "description": "The connector's identifier for this occurrence. A redelivery carries the same identifier."
+              },
+              "payload": {
+                "additionalProperties": true,
+                "description": "Third-party content: untrusted, whatever the connector (§10.5). At most 64 KiB serialized.",
+                "type": "object"
+              },
+              "type": {
+                "allOf": [
+                  {
+                    "maxLength": 128,
+                    "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*$",
+                    "type": "string"
+                  }
+                ],
+                "description": "One of the event types the connector's manifest declares."
+              }
+            },
+            "required": [
+              "externalId",
+              "type"
+            ],
+            "type": "object"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "events"
+      ],
+      "title": "ConnectorEventBatch",
+      "type": "object"
+    },
     "ConnectorInstall": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
@@ -1511,6 +1564,69 @@
         "sessionId"
       ],
       "title": "ModelRoute",
+      "type": "object"
+    },
+    "PollResult": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "allOf": [
+            {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string",
+              "x-length-unit": "utf16"
+            }
+          ],
+          "description": "Passed back as the `cursor` argument of the next poll, when present."
+        },
+        "events": {
+          "description": "What a poll tool returns, as structured content or as JSON text: up to 100 events.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "externalId": {
+                "allOf": [
+                  {
+                    "maxLength": 512,
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  }
+                ],
+                "description": "The connector's identifier for this occurrence. A redelivery carries the same identifier."
+              },
+              "payload": {
+                "additionalProperties": true,
+                "description": "Third-party content: untrusted, whatever the connector (§10.5). At most 64 KiB serialized.",
+                "type": "object"
+              },
+              "type": {
+                "allOf": [
+                  {
+                    "maxLength": 128,
+                    "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)*$",
+                    "type": "string"
+                  }
+                ],
+                "description": "One of the event types the connector's manifest declares."
+              }
+            },
+            "required": [
+              "externalId",
+              "type"
+            ],
+            "type": "object"
+          },
+          "maxItems": 100,
+          "type": "array"
+        }
+      },
+      "required": [
+        "events"
+      ],
+      "title": "PollResult",
       "type": "object"
     },
     "PromptPrefixVersion": {

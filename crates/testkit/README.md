@@ -35,3 +35,6 @@ ownership, taint and per-Chum artifacts. Tests use a connector at the external b
 artifacts, gateway, policy and runtime tools. `tests/connector_host.rs` runs the connector install lifecycle
 against the real store and filesystem; `tests/connector_mcp.rs` runs the test server through the connector
 runtime and the gateway (stdio and Streamable HTTP, handshake fallback, crash recovery).
+`tests/event_router.rs` runs the services event router over the real store: redelivery and trigger dedupe
+keys yield one task, filters and file globs, batch windows, tainted payload artifacts and transaction
+rollback.

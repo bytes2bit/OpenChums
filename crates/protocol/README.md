@@ -86,3 +86,9 @@ Semantic Versioning 2.0.0. `VersionRange::admits` compares by precedence and, as
 pre-release only when a comparator names a pre-release of the same version. `ConnectorToolName::qualified`
 prefixes the connector id. These types fix the shape and value syntax only; rules across fields and package
 files are checked by the connector host.
+
+`events.rs` defines the event interface of event-source connectors (SPEC §11.2,
+[ADR-0019](../../docs/adr/0019-connector-event-ingestion.md)): `ConnectorEvent` (`type`, `externalId`,
+optional object `payload`), `ConnectorEventBatch` (an emit request, 1–100 events) and `PollResult` (up to
+100 events and an optional cursor), all strict and published as supporting schemas, plus the size limits and
+the `OPENCHUMS_EVENTS_URL` / `OPENCHUMS_EVENTS_TOKEN` variable names.

@@ -13,7 +13,7 @@ in [AGENTS.md](../AGENTS.md); keep both in sync.
 | engine | `crates/engine` | `AgentEngine` adapters, the E1–E6 contract suite, the scripted fake engine, the gateway MCP client; later the Codex bridge client | Fake: no | §4.3 |
 | gateway | `crates/gateway` | Per-session loopback MCP endpoint (`rmcp`), tool surfaces, action pipeline, `chum.*` tools, session taint tracking (ADR-0016) | No | INV-01–05 |
 | connector-host | `crates/connector-host` | Manifest validation, packages and install lifecycle (ADR-0017); standard MCP client, launch environment and supervision, runtime-side configuration (ADR-0018); later event ingestion (S-056), trust tiers (S-057) | No | §11, INV-04, INV-05, INV-08, INV-13 |
-| scheduler, coordinator, session manager | `crates/services` (S-061) | Triggers → tasks; task execution loop with leases and budgets; session lifecycle | No (INV-15) | §6, §7 |
+| services: event router, scheduler, coordinator, session manager | `crates/services` | Connector events → tasks (ADR-0019); later schedules → tasks (S-061), session lifecycle (S-062), task execution loop with leases and budgets (S-063) | No (INV-15) | §6, §7, INV-08 |
 | runtime (daemon) | `crates/daemon` (S-060) | `openchumsd` (thin binary over a library): config, logging, supervisor, composition root, restart recovery | No | §4.2, §15 |
 | testkit | `crates/testkit` | Fake clock and IDs, temp homes, scenario harness; test-only recording connector and `plain-mcp-server` (official SDK only); cross-crate and scenario tests | No | §16 |
 | repository tooling | `xtask/` | `check`, `deps`, `gen`, `check-commits` | No | PLAN §1 |

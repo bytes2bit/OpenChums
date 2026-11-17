@@ -1,7 +1,8 @@
 //! Pure trigger pipeline (SPEC §6.2, INV-08, INV-15).
 use crate::{fire_times_between, next_fire_time, parse_cron};
 use openchums_protocol::{
-    DurationMs, EpochMs, ErrorEnvelope, Event, MatchValue, TimeZone, Trigger, TriggerId, TriggerSpec,
+    DurationMs, EpochMs, ErrorEnvelope, Event, JsonObject, MatchValue, TimeZone, Trigger, TriggerId,
+    TriggerSpec,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -78,12 +79,19 @@ pub(crate) fn js_number_string(n: f64) -> String {
 }
 /// Read `externalId` or a dotted payload path, converting primitive values as JavaScript String does.
 pub fn dedupe_value(trigger: &Trigger, event: &Event) -> Option<String> {
-    let path = trigger.dedupe_key.as_str();
+    dedupe_value_at(
+        trigger.dedupe_key.as_str(),
+        event.external_id.as_str(),
+        event.payload.as_ref(),
+    )
+}
+/// [`dedupe_value`] for any dedupe key: `externalId`, or a dotted `payload.` path.
+pub fn dedupe_value_at(path: &str, external_id: &str, payload: Option<&JsonObject>) -> Option<String> {
     if path == "externalId" {
-        return Some(event.external_id.as_str().into());
+        return Some(external_id.into());
     }
     let mut parts = path.strip_prefix("payload.")?.split('.').peekable();
-    let mut cur = event.payload.as_ref()?.get(parts.next()?)?;
+    let mut cur = payload?.get(parts.next()?)?;
     while let Some(part) = parts.next() {
         cur = match cur {
             Value::Object(map) => map.get(part)?,

@@ -1037,6 +1037,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "openchums-services"
+version = "0.1.0"
+dependencies = [
+ "openchums-core",
+ "openchums-protocol",
+ "serde_json",
+]
+
+[[package]]
 name = "openchums-store"
 version = "0.1.0"
 dependencies = [
@@ -1067,6 +1076,7 @@ dependencies = [
  "openchums-engine",
  "openchums-gateway",
  "openchums-protocol",
+ "openchums-services",
  "openchums-store",
  "openchums-util",
  "rmcp",

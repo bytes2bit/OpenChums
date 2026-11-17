@@ -30,6 +30,23 @@ pub trait EventRepository: Send + Sync {
     fn insert_if_new(&self, v: &Event) -> PortResult<bool>;
     fn get_by_source_external_id(&self, source: &str, external_id: &str) -> PortResult<Option<Event>>;
 }
+/// What ingesting one event did (§6.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IngestOutcome {
+    /// The event was already known by `(source, externalId)`, so nothing was done (§15.1).
+    pub duplicate: bool,
+    /// The stored event: the earlier one for a duplicate.
+    pub event_id: EventId,
+    /// Tasks this event created.
+    pub created: Vec<TaskId>,
+    /// Queued tasks of the same trigger key that this event joined (batches, trigger dedupe keys).
+    pub joined: Vec<TaskId>,
+}
+/// The trigger pipeline after the normalize stage: dedupe, filter, batch and create task (§6.2, ADR-0019).
+/// Plain code (INV-15); ingesting the same event again changes nothing (INV-08).
+pub trait EventSink: Send + Sync {
+    fn ingest(&self, event: &Event) -> PortResult<IngestOutcome>;
+}
 #[derive(Clone, Debug)]
 pub struct TaskInsertResult {
     pub task: Task,

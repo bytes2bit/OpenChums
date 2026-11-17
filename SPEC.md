@@ -259,7 +259,7 @@ JSON boundaries MUST reject malformed Unicode, including unpaired UTF-16 surroga
 | Message | per-Chum sequence number, session_id, role, content ref, client id | The conversation log. Owned by the runtime (INV-07). |
 | MemoryRecord | id, chum_id, kind, subject_key, statement, epistemic label, provenance, scope, superseded_by?, last_used_at | At most one active record per (chum_id, subject_key). |
 | SkillVersion | name, version, content hash, status, metadata | Immutable once written. |
-| Artifact | sha256, media type, size, provenance (inputs, skill version, script hash) | |
+| Artifact | sha256, media type, size, provenance (inputs, skill version, script hash, tainted) | Tainted when a tainted session wrote it (§10.5). |
 | Action | id, task_id, session_id, tool, effect class, account, destination, payload hash, idempotency key, state | |
 | Grant | id, chum_id, tool, constraints, effect ceiling, expires_at, daily limit, allow_tainted, created by client id | Created only through the Client API. |
 | Alert | id, chum_id, kind, action_id?, state (`unread` `seen` `resolved`) | |
@@ -504,6 +504,12 @@ A session becomes **tainted** when content from an untrusted origin enters its c
 - Grants do not apply in a tainted session unless the grant sets `allow_tainted`. The action falls back to `ask`, and the card shows the flag.
 - Memory proposed from a tainted session is labelled `external_claim` at most.
 
+**Tracking** `[DEFAULT]` (ADR-0016):
+
+- A connector tool's output is untrusted unless its manifest declares it trusted, which is only for connector-authored status. Runtime `chum.*` output is trusted, except the content of a tainted artifact.
+- The gateway records the taint before the content reaches the session. If it cannot, the content is withheld. Taint lasts for the session's life.
+- An artifact written by a tainted session is tainted, and reading its content taints the reader. A session created for untrusted input starts tainted, and a rotated session inherits its predecessor's taint.
+
 Task isolation does most of the work here: the session that reads the inbox is not the session that sends the report.
 
 ### 10.6 Action lifecycle
@@ -547,7 +553,7 @@ Clients (mobile, desktop, web, CLI) are not MCP servers. They speak the Client A
 
 - identity, publisher, version, runtime compatibility range
 - roles
-- per tool: effect class, destination parameter names, idempotency support, `reconcile` support
+- per tool: effect class, output trust (untrusted unless declared; §10.5), destination parameter names, idempotency support, `reconcile` support
 - event types and their dedupe key
 - authentication method and requested scopes
 - how to launch (command, transport) or where the MCP server is
@@ -571,7 +577,7 @@ Connector code holds credentials, so a manifest alone proves nothing.
 | `pinned` | User installed a specific package hash | Child process with a minimal environment; only its own credentials |
 | `untrusted` | Anything else | Refused unless the user explicitly enables it; container isolation is `[OPEN]` (D-25) |
 
-An update that changes the package hash, requests new scopes or raises a tool's effect class requires a visible user decision. Installing never grants every requested permission.
+An update that changes the package hash, requests new scopes, raises a tool's effect class or declares a tool's output trusted requires a visible user decision. Installing never grants every requested permission.
 
 ### 11.6 Lifecycle
 
@@ -821,6 +827,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — taint tracking (2026-11-17, S-053a)
+
+§10.5 named taint's effects but not its sources or lifetime. ADR-0016 fills that gap. Connector output is untrusted unless its manifest declares otherwise. Taint is recorded before content is delivered and is never cleared. Artifacts carry taint between sessions. Artifact provenance gains `tainted`, and manifests gain per-tool output trust.
 
 ### v0.6 clarification — Unicode JSON boundary (2026-11-17, S-011)
 

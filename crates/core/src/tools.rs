@@ -1,6 +1,6 @@
 //! Pure capability surfaces and approval payload projections (§4.4, §7.6).
 use crate::{ActionContent, DenyRule, canonical_json, classify_effect, deny_rule_matches, hash_canonical};
-use openchums_protocol::{AccountRef, EffectClass, Sha256, ToolName};
+use openchums_protocol::{AccountRef, EffectClass, OutputTrust, Sha256, ToolName};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -17,6 +17,15 @@ pub struct ToolDescriptor {
     pub destination_params: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub account: Option<AccountRef>,
+    /// Whether the tool's output may carry third-party content (§10.5, ADR-0016); absent means untrusted.
+    /// Part of the tool's identity in a capability surface, never listed to the model.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub output_trust: Option<OutputTrust>,
+}
+/// Whether delivering this tool's output taints the receiving session (§10.5, ADR-0016). Only an explicit
+/// `trusted` declaration keeps the session clean; undeclared and unmanifested tools are untrusted.
+pub fn output_taints_session(t: &ToolDescriptor) -> bool {
+    t.output_trust != Some(OutputTrust::Trusted)
 }
 pub fn tool_namespace(name: &ToolName) -> &str {
     name.as_str().split('.').next().unwrap_or("")
@@ -161,7 +170,22 @@ mod tests {
             effect: Some(EffectClass::Read),
             destination_params: None,
             account: None,
+            output_trust: None,
         }
+    }
+    #[test]
+    fn output_trust_defaults_untrusted_and_is_part_of_tool_identity() {
+        let mut a = t("web.fetch");
+        assert!(output_taints_session(&a));
+        a.output_trust = Some(OutputTrust::Untrusted);
+        assert!(output_taints_session(&a));
+        let mut b = a.clone();
+        b.output_trust = Some(OutputTrust::Trusted);
+        assert!(!output_taints_session(&b));
+        assert!(listed_schema(&b).get("outputTrust").is_none());
+        let s = pin_surface(std::slice::from_ref(&a), 1).unwrap();
+        assert!(visible_tools(&s, std::slice::from_ref(&b)).is_empty());
+        assert_eq!(next_surface(&s, &[b]).version, 2);
     }
     #[test]
     fn equivalent_json_number_spellings_keep_tool_capabilities() {

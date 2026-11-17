@@ -21,3 +21,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0013](0013-sqlite-driver-rusqlite.md) SQLite driver: `rusqlite` (bundled) | D-09 | Default |
 | [0014](0014-reject-malformed-unicode-json.md) Reject malformed Unicode at JSON boundaries | D-37 | Settled (owner) |
 | [0015](0015-standard-url-validation.md) Standard URL parser at the engine boundary | D-36 / S-023 | Default |
+| [0016](0016-session-taint-tracking.md) Session taint tracking | §10.5 / S-053 | Default |

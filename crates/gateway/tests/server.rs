@@ -14,6 +14,7 @@ fn tool(name: &str) -> ToolDescriptor {
         effect: Some(EffectClass::Read),
         destination_params: None,
         account: None,
+        output_trust: None,
     }
 }
 fn session(n: u8) -> GatewaySession {

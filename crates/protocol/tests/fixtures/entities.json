@@ -381,7 +381,8 @@
           "name": "quantity-report",
           "version": 1
         },
-        "scriptHash": "1111111111111111111111111111111111111111111111111111111111111111"
+        "scriptHash": "1111111111111111111111111111111111111111111111111111111111111111",
+        "tainted": false
       },
       "createdAt": 1763337600000
     },
@@ -391,7 +392,8 @@
       "mediaType": "csv",
       "size": 1024,
       "provenance": {
-        "inputs": []
+        "inputs": [],
+        "tainted": false
       },
       "createdAt": 1763337600000
     },

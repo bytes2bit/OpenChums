@@ -1,6 +1,6 @@
 # Progress
 
-Next step: **S-053** (taint tracking). The Rust port through S-052 is complete, reviewed (Opus 5.5) and merged into `main`.
+Next step: **S-053** (gateway taint tracking; its groundwork S-053a is done). The Rust port through S-052 is complete, reviewed (Opus 5.5) and merged into `main`.
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -109,6 +109,11 @@ prior state and fails with `Conflict` unless the stored action is still in it (c
 transaction; the action graph is acyclic). A caller that loses the race reports the current action
 instead of acting. Four new INV-08 tests (one store, three multi-threaded pipeline races) fail without the check.
 
+## Done after the port
+| Step | Commit | Date | Note |
+| --- | --- | --- | --- |
+| S-053a | (this) | 2026-11-17 | Taint groundwork (ADR-0016): `ArtifactProvenance.tainted` (required; first writer's provenance stands on dedupe), `OutputTrust` + optional `ToolDescriptor.outputTrust` (undeclared = untrusted, part of tool identity), `SessionRepository::mark_tainted` (atomic) and sticky `update`. SPEC §5, §10.5, §11.3, §11.5 edited. |
+
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
 | --- | --- | --- | --- |
@@ -123,6 +128,7 @@ instead of acting. Four new INV-08 tests (one store, three multi-threaded pipeli
 | 0013 | S-030 | SQLite driver is `rusqlite` (bundled). Supersedes 0010. |
 | 0014 | S-011 | D-37 (owner): reject malformed Unicode at JSON boundaries without replacement/repair; closes the lone-surrogate compatibility question as an approved exception. |
 | 0015 | S-023 | Permit pure `url` parsing in protocol for archived WHATWG engine-endpoint validation; core's allowlist remains unchanged. |
+| 0016 | S-053a | Taint tracking: connector output untrusted unless declared, recorded before delivery, sticky, carried by artifacts. |
 
 ## Notes for the next session
 - **Rust port complete through S-052. Next: S-053**, then S-054…S-059 and S-060…S-065 for M1. No daemon composition root, connector host, harness, client or S-053 tracking has been implemented early.

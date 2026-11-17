@@ -120,14 +120,26 @@ fn artifacts_deduplicate_preserve_provenance_and_verify_bytes() {
     let s = artifact_store(&f.db, &f.home);
     let mut meta = ArtifactMetadata {
         media_type: MediaType::new("text/csv").unwrap(),
-        provenance: parse(serde_json::json!({"inputs":[],"skill":{"name":"quantity-report","version":1}})),
+        provenance: parse(
+            serde_json::json!({"inputs":[],"skill":{"name":"quantity-report","version":1},"tainted":false}),
+        ),
         created_at: at(T0),
     };
     let bytes = b"sku,qty\nA,12\n";
     let a = s.put(&id(A), bytes, &meta).unwrap();
-    meta.provenance = parse(serde_json::json!({"inputs":[]}));
+    // The first writer's provenance stands, taint included (ADR-0016): identical bytes from a clean
+    // writer were produced from trusted context.
+    meta.provenance = parse(serde_json::json!({"inputs":[],"tainted":true}));
     meta.created_at = at(T0 + 1);
     assert_eq!(s.put(&id(A), bytes, &meta).unwrap(), a);
+    assert!(
+        !s.get(&id(A), &a.sha256)
+            .unwrap()
+            .unwrap()
+            .artifact
+            .provenance
+            .tainted
+    );
     assert_eq!(a.size.get(), bytes.len() as u64);
     assert_eq!(s.get(&id(A), &a.sha256).unwrap().unwrap().bytes, bytes);
     let p = chum_layout(&f.home, &id(A)).artifacts.join(a.sha256.as_str());

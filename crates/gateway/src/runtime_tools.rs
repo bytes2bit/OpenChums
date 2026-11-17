@@ -140,6 +140,7 @@ pub fn runtime_tools() -> Vec<ToolDescriptor> {
         effect: Some(effect),
         destination_params: None,
         account: None,
+        output_trust: None,
     })
     .collect()
 }
@@ -211,7 +212,7 @@ impl RuntimeClient {
                 if bytes.len() > 8 * 1024 * 1024 {
                     return Ok(fail("Artifact too large."));
                 }
-                let mut provenance = json!({"inputs":a.inputs.unwrap_or_default()});
+                let mut provenance = json!({"inputs":a.inputs.unwrap_or_default(),"tainted":(self.d.session_tainted)(&self.s.session_id)});
                 if let Some(t) = &self.s.task_id {
                     provenance["taskId"] = json!(t);
                 }

@@ -195,6 +195,27 @@ fn sessions_roundtrip_foreground_pointer_and_task_lookup() {
     assert!(r.list_by_task(&id("task_000001")).unwrap().is_empty());
 }
 #[test]
+fn session_taint_mark_is_atomic_and_sticky() {
+    let f = Fixture::new();
+    sessions(&f);
+    let r = session_repository(&f.db);
+    let stale = r.get(&id("ses_00000a")).unwrap().unwrap();
+    assert!(r.mark_tainted(&stale.id).unwrap());
+    assert!(!r.mark_tainted(&stale.id).unwrap());
+    // A writer that read the session before the mark cannot clear it (§10.5, ADR-0016).
+    let mut s = stale;
+    s.turns = NonNegInt::new(3).unwrap();
+    r.update(&s).unwrap();
+    let got = r.get(&s.id).unwrap().unwrap();
+    assert!(got.tainted);
+    assert_eq!(got.turns.get(), 3);
+    assert!(!r.get(&id("ses_00000b")).unwrap().unwrap().tainted);
+    assert!(r.mark_tainted(&id("ses_00000c")).is_err());
+    let mut missing = got.clone();
+    missing.id = id("ses_00000c");
+    assert!(r.update(&missing).is_err());
+}
+#[test]
 fn inv_07_two_connections_assign_gap_free_per_chum_sequences() {
     let f = Fixture::new();
     sessions(&f);

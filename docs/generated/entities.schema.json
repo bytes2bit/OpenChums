@@ -261,13 +261,17 @@
               ],
               "type": "object"
             },
+            "tainted": {
+              "type": "boolean"
+            },
             "taskId": {
               "pattern": "^task_[0-9a-z]{6,48}$",
               "type": "string"
             }
           },
           "required": [
-            "inputs"
+            "inputs",
+            "tainted"
           ],
           "type": "object"
         },

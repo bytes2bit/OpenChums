@@ -357,7 +357,8 @@ impl ActionPipeline {
         let now = self.d.clock.now();
         let id = self.d.ids.next::<ActionId>().map_err(|_| fault("invalid id"))?;
         let hash = payload_hash(c);
-        let mut value = json!({"id":id,"chumId":s.chum_id,"taskId":s.task_id,"sessionId":s.session_id,"tool":t.name,"effectClass":effect,"payloadHash":hash,"idempotencyKey":action_idempotency_key(&id),"state":"proposed","tainted":self.d.control.session_tainted(&s.session_id),"createdAt":now,"updatedAt":now});
+        let tainted = self.d.control.session_tainted(&s.session_id);
+        let mut value = json!({"id":id,"chumId":s.chum_id,"taskId":s.task_id,"sessionId":s.session_id,"tool":t.name,"effectClass":effect,"payloadHash":hash,"idempotencyKey":action_idempotency_key(&id),"state":"proposed","tainted":tainted,"createdAt":now,"updatedAt":now});
         if let Some(a) = &c.account {
             value["account"] = json!(a);
         }
@@ -379,7 +380,7 @@ impl ActionPipeline {
                 &bytes,
                 &ArtifactMetadata {
                     media_type: MediaType::new("application/json").unwrap(),
-                    provenance: decode(json!({"inputs":[],"taskId":s.task_id}))?,
+                    provenance: decode(json!({"inputs":[],"taskId":s.task_id,"tainted":tainted}))?,
                     created_at: now,
                 },
             )?;
@@ -661,6 +662,7 @@ impl ActionPipeline {
             input_schema: json!({"type":"object"}),
             effect: Some(a.effect_class),
             account: a.account.clone(),
+            output_trust: None,
             destination_params: None,
         };
         Ok((c, t))

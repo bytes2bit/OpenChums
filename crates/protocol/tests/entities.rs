@@ -186,6 +186,23 @@ fn artifact_invalid_fixture() {
 }
 
 #[test]
+fn artifact_provenance_states_taint_explicitly() {
+    // ADR-0016: a stored artifact always says whether a tainted session wrote it; no default applies.
+    let mut v = fixtures()["Artifact"]["valid"].clone();
+    v["provenance"]["tainted"] = json!(true);
+    assert!(parse("Artifact", v.clone()).is_ok());
+    v["provenance"].as_object_mut().unwrap().remove("tainted");
+    assert!(parse("Artifact", v).is_err());
+}
+
+#[test]
+fn output_trust_spellings() {
+    assert_eq!(json!(OutputTrust::Trusted), json!("trusted"));
+    assert_eq!(json!(OutputTrust::Untrusted), json!("untrusted"));
+    assert!(serde_json::from_value::<OutputTrust>(json!("Trusted")).is_err());
+}
+
+#[test]
 fn action_valid_fixture() {
     assert!(parse("Action", fixtures()["Action"]["valid"].clone()).is_ok());
 }

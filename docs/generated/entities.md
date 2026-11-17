@@ -47,7 +47,7 @@ String length constraints retain UTF-16 code-unit bounds (`x-length-unit`); stan
 | `chumId` | string (`^chum_[0-9a-z]{6,48}$`) | yes |
 | `createdAt` | integer | yes |
 | `mediaType` | string (`^[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+$`) | yes |
-| `provenance` | { inputs, scriptHash, skill, taskId } | yes |
+| `provenance` | { inputs, scriptHash, skill, tainted, taskId } | yes |
 | `sha256` | string (`^[0-9a-f]{64}$`) | yes |
 | `size` | integer | yes |
 

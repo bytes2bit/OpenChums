@@ -57,7 +57,11 @@ pub trait LeaseRepository: Send + Sync {
 }
 pub trait SessionRepository: Send + Sync {
     fn insert(&self, v: &Session) -> PortResult<()>;
+    /// Taint is sticky (§10.5, ADR-0016): an update never clears a stored `tainted` flag, so a writer holding
+    /// an older copy cannot undo a concurrent mark.
     fn update(&self, v: &Session) -> PortResult<()>;
+    /// Atomically marks the session tainted. Returns whether it was clean before; fails if it does not exist.
+    fn mark_tainted(&self, id: &SessionId) -> PortResult<bool>;
     fn get(&self, id: &SessionId) -> PortResult<Option<Session>>;
     fn list_by_chum(&self, id: &ChumId) -> PortResult<Vec<Session>>;
     fn list_by_task(&self, id: &TaskId) -> PortResult<Vec<Session>>;

@@ -96,6 +96,7 @@ pub fn tool(name: &str, effect: Option<EffectClass>, dest: Option<&str>) -> Tool
         effect,
         destination_params: dest.map(|x| vec![x.into()]),
         account: None,
+        output_trust: None,
     }
 }
 pub fn write() -> ToolDescriptor {

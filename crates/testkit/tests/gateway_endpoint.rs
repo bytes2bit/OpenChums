@@ -16,6 +16,7 @@ async fn inv_01_e1_fake_engine_reaches_read_tool_only_through_gateway() {
         effect: Some(EffectClass::Read),
         destination_params: Some(vec!["path".into()]),
         account: None,
+        output_trust: None,
     };
     let gateway = Gateway::start(GatewayOptions::new(
         Arc::new(move |_| vec![tool.clone()]),

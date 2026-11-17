@@ -324,6 +324,15 @@ pub enum EffectClass {
     ExternalIrreversible,
 }
 
+/// Whether a tool's output may carry third-party content (§10.5, ADR-0016). Undeclared means untrusted.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputTrust {
+    /// Connector-authored status only (ids, "sent"), never third-party content.
+    Trusted,
+    Untrusted,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TriggerKind {
@@ -914,6 +923,7 @@ record!(ArtifactProvenance, ArtifactProvenanceWire, |_:&ArtifactProvenance| Ok((
     #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
     #[schemars(with="TaskId")]
     task_id:Option<TaskId>,
+    tainted:bool,
 });
 
 record!(Artifact, ArtifactWire, |_:&Artifact| Ok(()), {

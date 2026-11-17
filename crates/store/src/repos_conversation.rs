@@ -23,16 +23,37 @@ impl SessionRepository for SqliteSessionRepository {
         )
     }
     fn update(&self, v: &Session) -> StoreResult<()> {
-        changed(
-            &self.0,
-            "UPDATE sessions SET state=?,task_id=?,data=? WHERE id=?",
-            params![
-                enum_str(&v.state),
-                v.task_id.as_ref().map(|v| v.as_str()),
-                encode(v)?,
-                v.id.as_str()
-            ],
-        )
+        // Taint is sticky (§10.5, ADR-0016): a writer holding an older copy keeps a concurrent mark.
+        self.0.transaction(|| {
+            let prev = self.get(&v.id)?.ok_or_else(|| store_error("Entity not found."))?;
+            let mut v = v.clone();
+            v.tainted |= prev.tainted;
+            changed(
+                &self.0,
+                "UPDATE sessions SET state=?,task_id=?,data=? WHERE id=?",
+                params![
+                    enum_str(&v.state),
+                    v.task_id.as_ref().map(|v| v.as_str()),
+                    encode(&v)?,
+                    v.id.as_str()
+                ],
+            )
+        })
+    }
+    fn mark_tainted(&self, id: &SessionId) -> StoreResult<bool> {
+        self.0.transaction(|| {
+            let mut s = self.get(id)?.ok_or_else(|| store_error("Session not found."))?;
+            if s.tainted {
+                return Ok(false);
+            }
+            s.tainted = true;
+            changed(
+                &self.0,
+                "UPDATE sessions SET data=? WHERE id=?",
+                params![encode(&s)?, id.as_str()],
+            )?;
+            Ok(true)
+        })
     }
     fn get(&self, id: &SessionId) -> StoreResult<Option<Session>> {
         one(&self.0, "SELECT data FROM sessions WHERE id=?", [id.as_str()])

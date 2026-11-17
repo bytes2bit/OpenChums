@@ -16,10 +16,26 @@ pub type Spawner = Arc<dyn Fn(BoxFuture<'static, ()>) + Send + Sync>;
 /// What the coordinator did, for logs and activity.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CoordinatorEvent {
-    Started { task: TaskId, session: SessionId },
-    Waiting { task: TaskId, blocked: BlockedInfo },
-    Finished { task: TaskId, state: TaskState },
-    Error { task: TaskId, error: ErrorEnvelope },
+    /// A task left `running` by a run that no longer exists (a restart or a crash) is continued (§15.1).
+    Recovered {
+        task: TaskId,
+    },
+    Started {
+        task: TaskId,
+        session: SessionId,
+    },
+    Waiting {
+        task: TaskId,
+        blocked: BlockedInfo,
+    },
+    Finished {
+        task: TaskId,
+        state: TaskState,
+    },
+    Error {
+        task: TaskId,
+        error: ErrorEnvelope,
+    },
 }
 pub type CoordinatorObserver = Arc<dyn Fn(&CoordinatorEvent) + Send + Sync>;
 
@@ -117,6 +133,14 @@ impl Coordinator {
         }
 
         let running = self.d.tasks.list_by_state(&[TaskState::Running], None)?;
+        let mut started = vec![];
+        for task in &running {
+            if !self.is_running(&task.id) && self.recover(task, now)? {
+                self.spawn_run(task.id.clone());
+                started.push(task.id.clone());
+            }
+        }
+        let running = self.d.tasks.list_by_state(&[TaskState::Running], None)?;
         let mut total = running.len();
         let mut per_chum: HashMap<ChumId, usize> = HashMap::new();
         for t in &running {
@@ -130,7 +154,6 @@ impl Coordinator {
             .filter(is_startable)
             .collect();
         candidates.sort_by(|a, b| (a.created_at, a.id.as_str()).cmp(&(b.created_at, b.id.as_str())));
-        let mut started = vec![];
         for task in candidates {
             if total >= self.d.limits.max_running {
                 break;
@@ -144,18 +167,72 @@ impl Coordinator {
             if self.try_start(&task, now)? {
                 total += 1;
                 *per_chum.entry(task.chum_id.clone()).or_default() += 1;
-                self.state
-                    .lock()
-                    .expect("coordinator state")
-                    .in_flight
-                    .insert(task.id.clone());
+                self.spawn_run(task.id.clone());
                 started.push(task.id.clone());
-                let me = self.clone();
-                let id = task.id.clone();
-                (self.d.spawn)(Box::pin(async move { me.run(id).await }));
             }
         }
         Ok(started)
+    }
+
+    fn spawn_run(self: &Arc<Self>, id: TaskId) {
+        self.state
+            .lock()
+            .expect("coordinator state")
+            .in_flight
+            .insert(id.clone());
+        let me = self.clone();
+        (self.d.spawn)(Box::pin(async move { me.run(id).await }));
+    }
+
+    /// Continue a task whose run was lost: take the leases its input lists again (they may have expired,
+    /// or still be held by it) and keep it `running` in its own session, which the session manager rebuilds from the store
+    /// (INV-07). If another task took a lease meanwhile, it waits like any other task. Returns whether it
+    /// can run now.
+    fn recover(&self, task: &Task, now: EpochMs) -> PortResult<bool> {
+        if self.d.manager.is_none() {
+            self.block(task, no_engine_block(), now)?;
+            return Ok(false);
+        }
+        let names = match task_lease_names(task) {
+            Ok(n) => n,
+            Err(e) => {
+                let blocked = BlockedInfo {
+                    reason: BlockedReason::MissingInput,
+                    message: NonEmpty::new(e.message()).expect("non-empty message"),
+                };
+                self.block(task, blocked, now)?;
+                return Ok(false);
+            }
+        };
+        let mut resumed = false;
+        self.d.tx.transaction(&mut || {
+            resumed = false;
+            self.d.leases.release(&task.id)?;
+            if !names.is_empty()
+                && let AcquireResult::Conflicts(conflicts) =
+                    self.d
+                        .leases
+                        .acquire(&names, &task.id, now, self.d.limits.lease_ttl_ms)?
+            {
+                let first = &conflicts[0];
+                let holder = self.d.tasks.get(&first.holder_task_id)?;
+                let title = holder.as_ref().map(|h| h.title.to_string());
+                return self.block(task, lease_held_block(first, title.as_deref()), now);
+            }
+            if task.leases != names {
+                let mut next = task.clone();
+                next.leases = names.clone();
+                self.d.tasks.update(&next)?;
+            }
+            resumed = true;
+            Ok(())
+        })?;
+        if resumed {
+            self.emit(CoordinatorEvent::Recovered {
+                task: task.id.clone(),
+            });
+        }
+        Ok(resumed)
     }
 
     /// Put a task in `blocked` with this reason, unless it already waits for exactly that.

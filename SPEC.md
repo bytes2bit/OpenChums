@@ -697,7 +697,7 @@ v0.2 did not address this, and it gates the reference deployment. The reference 
 
 ### 15.1 Reliability
 
-- Task, action and lease state survive restart. Recovery never assumes an interrupted side effect failed (§10.6).
+- Task, action and lease state survive restart. Recovery never assumes an interrupted side effect failed (§10.6). `[DEFAULT]` (ADR-0025): a task left `running` by a dead process continues in its own session, rebuilt from the store, after its leases are taken again; if another task took a lease meanwhile, it waits with `lease_held`.
 - Connector events are deduplicated on (source, external_id).
 - Connectors receive the action's idempotency key and SHOULD pass it to the provider.
 - Missing inputs, offline devices, unavailable connectors and exhausted budgets are reported in plain language with the machine reason.
@@ -840,6 +840,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — restart recovery of running work (2026-11-17, S-064)
+
+§15.1 required that state survive a restart but not what becomes of a task that was `running` when the process died. ADR-0025 decides: every coordinator pass recovers `running` tasks with no run in the process; they continue in their own session (rebuilt from the store, with the continue prompt) after releasing and re-acquiring the leases their input lists, and wait with `lease_held` when another task took one; in-flight actions stay `in_doubt`.
 
 ### v0.6 clarification — coordinator, leases and turn outcomes (2026-11-17, S-063)
 

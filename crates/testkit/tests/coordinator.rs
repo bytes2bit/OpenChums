@@ -172,6 +172,7 @@ async fn inv_09_two_tasks_contending_for_a_lease_run_in_sequence() {
         .events()
         .iter()
         .map(|e| match e {
+            CoordinatorEvent::Recovered { task } => format!("recover {task}"),
             CoordinatorEvent::Started { task, .. } => format!("start {task}"),
             CoordinatorEvent::Finished { task, .. } => format!("finish {task}"),
             CoordinatorEvent::Waiting { task, .. } => format!("wait {task}"),
@@ -275,15 +276,18 @@ async fn paused_chums_and_open_batch_windows_keep_tasks_queued() {
 async fn without_an_engine_tasks_wait_with_a_plain_reason() {
     let r = Rig::new();
     let t = r.task("Monthly export", json!({}));
+    // Left running by a process that had an engine.
+    let orphan = r.task("Payroll export", json!({"state": "running"}));
     let c = r.coordinator(limits(4, 4), false);
     c.start().unwrap();
     let waiting = r.get(&t);
     assert_eq!(waiting.state, TaskState::Blocked);
     assert_eq!(waiting.blocked, Some(no_engine_block()));
-    // Later passes leave it as it is.
+    assert_eq!(r.get(&orphan).blocked, Some(no_engine_block()));
+    // Later passes leave them as they are.
     r.sc.clock.advance(60_000).await;
     assert_eq!(r.get(&t).updated_at, waiting.updated_at);
-    assert_eq!(r.events().len(), 1);
+    assert_eq!(r.events().len(), 2, "{:?}", r.events());
     c.stop();
 }
 
@@ -404,5 +408,85 @@ async fn a_running_task_keeps_its_leases_alive() {
     r.until("the export to finish", || r.get(&t).state == TaskState::Succeeded)
         .await;
     assert!(r.sc.repos.leases.list().unwrap().is_empty());
+    c.stop();
+}
+
+#[tokio::test]
+async fn a_task_left_running_by_a_lost_run_continues_in_its_own_session() {
+    let r = Rig::new();
+    // The first process's turn never ends.
+    r.behave(|_| vec![FakeStep::Wait(60_000)]);
+    let t = r.task("Monthly export", json!({"input": {"leases": ["sap:main"]}}));
+    let first = r.coordinator(limits(4, 4), true);
+    first.start().unwrap();
+    r.until("the task to run in a session", || {
+        r.get(&t).owner_session_id.is_some()
+    })
+    .await;
+    let session = r.get(&t).owner_session_id.unwrap();
+    first.stop();
+
+    // A new process: a fresh coordinator and session manager over the same store.
+    r.behave(|_| vec![FakeStep::Say("Exported after the restart.".into())]);
+    // The dead run also held a lease the task no longer lists; recovery lets it go.
+    let stale = LeaseName::new("report:old").unwrap();
+    r.sc.repos
+        .leases
+        .acquire(std::slice::from_ref(&stale), &t.id, r.sc.clock.now(), 60_000)
+        .unwrap();
+    let second = r.coordinator(limits(4, 4), true);
+    assert_eq!(second.start().unwrap(), std::slice::from_ref(&t.id));
+    let held: Vec<String> =
+        r.sc.repos
+            .leases
+            .list()
+            .unwrap()
+            .iter()
+            .map(|l| l.name.to_string())
+            .collect();
+    assert_eq!(held, ["sap:main"]);
+    r.until("the recovered task to finish", || {
+        r.get(&t).state == TaskState::Succeeded
+    })
+    .await;
+    let done = r.get(&t);
+    assert_eq!(done.outcome.unwrap().summary, "Exported after the restart.");
+    // Same task, same session, continued rather than started over.
+    let sessions = r.sc.repos.sessions.list_by_task(&t.id).unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].id, session);
+    let calls = r.engine.calls();
+    assert!(calls.last().unwrap().text.ends_with(TASK_CONTINUE_PROMPT));
+    assert!(
+        r.events()
+            .contains(&CoordinatorEvent::Recovered { task: t.id.clone() })
+    );
+    assert!(r.sc.repos.leases.list().unwrap().is_empty());
+    second.stop();
+}
+
+#[tokio::test]
+async fn a_recovered_task_whose_lease_was_taken_waits_for_it() {
+    let r = Rig::new();
+    let holder = r.task("Payroll export", json!({"state": "waiting_input"}));
+    let sap = LeaseName::new("sap:main").unwrap();
+    r.sc.repos
+        .leases
+        .acquire(std::slice::from_ref(&sap), &holder.id, r.sc.clock.now(), 60_000)
+        .unwrap();
+    // Left running by a dead process, holding a lease that has since gone to another task.
+    let orphan = r.task(
+        "Monthly export",
+        json!({"state": "running", "leases": ["sap:main"], "input": {"leases": ["sap:main"]}}),
+    );
+    let c = r.coordinator(limits(4, 4), true);
+    assert!(c.start().unwrap().is_empty());
+    let waiting = r.get(&orphan);
+    assert_eq!(waiting.state, TaskState::Blocked);
+    let blocked = waiting.blocked.unwrap();
+    assert_eq!(blocked.reason, BlockedReason::LeaseHeld);
+    assert!(blocked.message.as_str().contains("Payroll export"));
+    assert!(waiting.leases.is_empty());
+    assert!(r.engine.calls().is_empty());
     c.stop();
 }

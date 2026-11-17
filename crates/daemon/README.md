@@ -9,12 +9,14 @@ opens the secret store (`[secrets] store = auto | keychain | file`; the file pas
 `OPENCHUMS_SECRETS_PASSPHRASE`), composes `ConnectorHost` (re-validates `installed` records, installs shipped
 packages as `builtin`), `EventRouter` + `EventIntake`, `ConnectorRuntime` (own directory first in `PATH`),
 `ActionPipeline` (`chum.*` to runtime tools, other namespaces to live connectors) and the `Gateway`, then
-boots enabled connectors, composes the `SessionManager` when `DaemonOptions.engine` is set (sessions get
-`chums/<chum>/workspace/<session>` and their own gateway endpoint), starts the `Coordinator` (runs on the tokio runtime; logs `task.started`, `task.waiting`,
-`task.turn_finished`, `task.run_failed`) and the `Scheduler`, which kicks the coordinator (logs `scheduler.tasks_created` and
-`scheduler.trigger_failed`) and logs `daemon.ready`. `Daemon::shutdown` stops the scheduler, the coordinator, engine sessions, gateway,
-connectors and event endpoint and releases the lock. `Logger` writes one redacted JSON object per line. `RandomIds`
-makes time-ordered random IDs. `StartError::exit_code`: 2 config/usage/secrets, 3 locked, 1 other.
+boots enabled connectors. It composes the `SessionManager` when `DaemonOptions.engine` is set (sessions get
+`chums/<chum>/workspace/<session>` and their own gateway endpoint), starts the `Coordinator` on the tokio
+runtime (logs `task.recovered`, `task.started`, `task.waiting`, `task.turn_finished`, `task.run_failed`)
+and the `Scheduler`, which kicks the coordinator (logs `scheduler.tasks_created`,
+`scheduler.trigger_failed`), and logs `daemon.ready`. `Daemon::shutdown` stops the scheduler, the
+coordinator, engine sessions, gateway, connectors and event endpoint and releases the lock. `Logger` writes
+one redacted JSON object per line. `RandomIds` makes time-ordered random IDs. `StartError::exit_code`: 2
+config/usage/secrets, 3 locked, 1 other.
 
 Binary: `openchumsd [--home DIR] [--builtin-connectors DIR]`; SIGTERM/SIGINT shut down gracefully (exit 0).
 
@@ -25,4 +27,6 @@ Invariants: INV-05 (logs redacted, passphrase registered), INV-07 (recovery on o
 plain code), §13 (one host per home).
 
 Validation: `cargo test -p openchums-daemon` (config, logging, IDs; `tests/openchumsd.rs` runs the binary
-against temporary homes; `tests/daemon.rs` runs `Daemon` in process on a fake clock).
+against temporary homes; `tests/daemon.rs` runs `Daemon` in process on a fake clock; `tests/recovery.rs`
+kills a daemon process mid-turn with SIGKILL and restarts it, re-running its own test binary as the daemon
+with the fake engine).

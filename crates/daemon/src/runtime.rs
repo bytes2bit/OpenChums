@@ -569,6 +569,7 @@ impl SessionHost for GatewaySessionHost {
 
 fn log_coordinator(log: &Logger, e: &CoordinatorEvent) {
     match e {
+        CoordinatorEvent::Recovered { task } => log.info("task.recovered", json!({ "task": task })),
         CoordinatorEvent::Started { task, session } => {
             log.info("task.started", json!({ "task": task, "session": session }))
         }

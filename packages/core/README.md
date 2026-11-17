@@ -23,6 +23,9 @@ implement. Deterministic and I/O-free: time and identifiers arrive through `Cloc
 - `memory.ts` — `applyLabelCeiling`, `planMemoryWrite` (supersession by subject key), `phraseWithLabel` (INV-11).
 - `skill.ts` — `SKILL_TRANSITIONS`, `readiness` (D-14), `transitionSkill`, `mayRun` (§9.2), `selectVersion`,
   `repinTask` (INV-10).
+- `context.ts` — `assembleContext`: stable prefix (instructions, sorted tool schemas, identity, policy, skill index)
+  then changing suffix (task brief with date, memories, dialogue); per-section and total budgets (D-20);
+  `PrefixFingerprint` hashes; pluggable `TokenEstimator` (INV-06, INV-17).
 
 **Dependencies.** `@openchums/protocol` only. No Node I/O built-ins; `node:crypto` for hashing only (rule 2 in
 `AGENTS.md`).

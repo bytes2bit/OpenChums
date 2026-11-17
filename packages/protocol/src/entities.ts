@@ -137,7 +137,7 @@ export const Trigger = z
      * the scheduled fire time (§6.2).
      */
     dedupeKey: z.string().min(1).default("externalId"),
-    /** Events arriving within this window after the first are batched into one task. 0 = no batching. */
+    /** Events in the same tumbling window (aligned to the epoch) are batched into one task. 0 = no batching. */
     batchWindowMs: DurationMs.default(0),
     triage: Triage.default("none"),
     enabled: z.boolean().default(true),

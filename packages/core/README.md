@@ -7,6 +7,10 @@ implement. Deterministic and I/O-free: time and identifiers arrive through `Cloc
 **Public API.** `src/index.ts` re-exports:
 - `task.ts` — `TASK_TRANSITIONS`, `canTransition`, `transitionTask` (returns required side effects), `assignOwner`,
   `handOffOwner` (INV-09).
+- `cron.ts` — five-field cron in an IANA zone (Temporal), DST rules: gap → shifted forward once; overlap → first
+  occurrence only. `parseCron`, `fireTimesBetween`, `nextFireTime`.
+- `trigger.ts` — idempotency keys (schedule, deadline, manual, event with dedupe path and tumbling batch windows),
+  event/file filters, `dueFires` (bounded catch-up), `nextWake`.
 
 **Dependencies.** `@openchums/protocol` only. No Node I/O built-ins; `node:crypto` for hashing only (rule 2 in
 `AGENTS.md`).

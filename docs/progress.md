@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-014
+Next step: S-015
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -19,7 +19,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-010 | 8d16c45 | 2026-11-17 | Protocol primitives: branded IDs, `EpochMs`, `TimeZone`, error envelope with `BlockedReason`, `Result`, `Clock`/`IdGen`. |
 | S-011 | 8623892 | 2026-11-17 | 18 entity schemas (§5) with valid/invalid fixtures; INV-05 field-name test. |
 | S-012 | 6180ee2 | 2026-11-17 | `pnpm gen` writes entity JSON Schema + Markdown to `docs/generated/`; `gen:check` in `pnpm check` fails on stale output. |
-| S-013 | (this) | 2026-11-17 | Task state machine, 81-pair table test, single-owner rules. Added implicit transitions (see `task.ts` header). |
+| S-013 | 483c578 | 2026-11-17 | Task state machine, 81-pair table test, single-owner rules. Added implicit transitions (see `task.ts` header). |
+| S-014 | (this) | 2026-11-17 | Cron + trigger evaluation with DST tests (Paris, New York) and redelivery/batch idempotency. Catch-up after downtime defaults to the latest missed occurrence. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

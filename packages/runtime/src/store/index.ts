@@ -2,6 +2,7 @@ export * from "./db.ts";
 export * from "./home.ts";
 export * from "./migrate.ts";
 export { MIGRATIONS } from "./migrations/index.ts";
+export * from "./recovery.ts";
 export * from "./repos-chum.ts";
 export * from "./repos-content.ts";
 export * from "./repos-control.ts";

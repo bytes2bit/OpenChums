@@ -403,3 +403,54 @@ impl EngineSession for RawSession {
         Box::pin(async { Ok(()) })
     }
 }
+
+#[tokio::test]
+async fn inv_07_interrupt_and_close_unblock_pending_approval_without_external_steps() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    for close in [false, true] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let recorded = calls.clone();
+        let engine = FakeEngine::new(FakeEngineOptions {
+            script: constant_script(vec![FakeStep::Approve {
+                kind: EngineApprovalKind::Exec,
+                summary: "write report".into(),
+                on_approve: vec![FakeStep::Call {
+                    tool: "files.write".into(),
+                    args: JsonObject::new(),
+                }],
+            }]),
+            invoke_tool: Some(Arc::new(move |_, _, _| {
+                recorded.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async {
+                    InvocationResult {
+                        ok: true,
+                        result: json!("ran"),
+                    }
+                })
+            })),
+            ..Default::default()
+        });
+        let session = engine.start_session(spec()).await.unwrap();
+        let mut events = session.send(turn("approval"));
+        assert_eq!(events.next().await.unwrap().unwrap()["type"], "approval_request");
+        let waiting = tokio::spawn(async move { events.next().await });
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        assert!(!waiting.is_finished());
+        if close {
+            session.close().await.unwrap();
+        } else {
+            session.interrupt().await.unwrap();
+        }
+        let event = tokio::time::timeout(std::time::Duration::from_millis(100), waiting)
+            .await
+            .expect("approval waiter must stop after interruption or close")
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(event["type"], "turn_end");
+        assert_eq!(event["status"], "interrupted");
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+}

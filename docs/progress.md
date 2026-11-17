@@ -71,33 +71,33 @@ step's tests with the same INV/SC IDs, and fills its row here. Rows read `pendin
 | S-012 | b11742c | `xtask` schema_docs, `docs/generated` | 2 → 4 (+1 dependency boundary) | Schemars-derived independent schemas for 18 entities + Lease/ContinuationState, deterministic JSON/Markdown, exact safe-integer bounds, actual CLI missing/fresh/stale tests, `gen --check` before fmt/Clippy/tests; no new registry dependency. |
 | S-013 | 9c0543a | `crates/core` task | 87 expanded (7 grouped) → 103 | All 81 state pairs separately named + six archived cases and 16 cleanup/timestamp/error/ownership regressions; pure transition effects and INV-09 ownership/handoff, archived errors and ordering; no new dependency. |
 | S-014 | 536f78a | `crates/core` cron + trigger | 19 → 38 | Bundled DST-compatible cron, full Temporal future range via 400-year cycles, stable schedule/deadline/manual/event keys, dedupe/filter/batch/glob; all archived assertions plus JS UTF-16/number, calendar and branch regressions. `serde_json` float roundtrip preserves numeric dedupe keys. Port `ceae2e1` plus review fix: direct zero-window batch evaluation returns numeric NaN. |
-| S-015 | (this) | `crates/core lease` | 5 → 7 | Atomic acquisition, heartbeat, expiry and insertion-ordered results; interleaved contenders. |
-| S-016 | (this) | `crates/core canonical + action` | 92 expanded (7 grouped) → 104 | All 81 transition pairs and six approval-binding mutations; exact Node canonical/hash vectors. |
-| S-017 | (this) | `crates/core policy` | 9 → 9 | Six ordered rules; all 2,400 actual archived policy combinations retained. |
-| S-018 | (this) | `crates/core grant` | 19 expanded (6 grouped) → 21 | Exact multi-recipient grants and refusal reasons; bundled DST/far-future/signed local-day SQL bounds. |
-| S-019 | (this) | `crates/core memory` | 8 → 8 | Provenance/taint label ceilings, supersession planning and labelled phrasing. |
-| S-020 | (this) | `crates/core skill` | 10 → 10 | D-14 fixture gate, run restrictions and INV-10 explicit handoff. |
-| S-021 | (this) | `crates/core context` | 8 → 10 | Stable prefixes, budgets and hashes; UTF-16 estimator and scalar-safe truncation. |
-| S-022 | (this) | `crates/core status + budget` | 7 → 8 | Status priority, unavailable/provider/estimated counters, budgets and explicit inference blockers. |
-| S-023 | (this) | `crates/core ports; crates/protocol engine` | 4 → 9 (+1 dependency test) | Synchronous repositories and boxed async ports; strict engine types; standard URL parser (ADR-0015). |
-| S-024 | (this) | `crates/core routing` | 11 → 12 | Luna base, Terra/Sol escalation, no Astra, no unavailable-model substitution. |
-| S-025 | (this) | `crates/core cache_plan` | 6 → 6 | Opaque per-family continuations, measured capabilities and bounded rotation. |
-| S-030 | (this) | `crates/store; crates/util` | 5 → 8 | Bundled rusqlite, private home, verbatim SQL, nested transactions and panic-safe restoration. |
-| S-031 | (this) | `crates/store repos_chum` | 4 → 4 | Validated Chum/responsibility/trigger JSON and cursor persistence. |
-| S-032 | (this) | `crates/store repos_work` | 5 → 5 | Event/task dedupe; all-or-nothing leases across independent connections. |
-| S-033 | (this) | `crates/store repos_conversation` | 4 → 4 | Foreground pointers and gap-free message/event streams under concurrent SQLite writers. |
-| S-034 | (this) | `crates/store repos_memory` | 5 → 5 | One active memory, immutable history, FTS5 ordering/sanitizer/use/deletion. |
-| S-035 | (this) | `crates/store files + repos_content` | 6 → 7 | Immutable read-only skill files, verified content hashes and scoped artifact dedupe. |
-| S-036 | (this) | `crates/store repos_control` | 5 → 6 | Actions/grants/alerts/connectors, immutable outbox identity and append-only audit; signed SQL cutoff. |
-| S-037 | (this) | `crates/store secrets; crates/util redaction` | 3 → 3 + 2 util | AES-256-GCM/scrypt vault, stdin-only keychain values, home byte scan and redaction. |
-| S-038 | (this) | `crates/store recovery` | 2 → 2 (+1 child helper) | Real SIGKILL during a transaction, executing→in_doubt, lease expiry and idempotent recovery. |
-| S-039 | (this) | `crates/store repos_routing` | 1 → 1 | Persistent routes/prefix versions/continuations/usage; clean restart and token exclusion. |
-| S-040 | (this) | `crates/engine turn + contract` | 6 expanded (3 grouped) → 7 | Validated runner, reusable E1–E6 checks and four defective-engine cases. |
-| S-041 | (this) | `crates/engine fake` | 4 → 5 | Scripted tools/approval/usage/failure/waits and buffered early approval answers. |
-| S-042 | (this) | `crates/testkit; crates/util Timers` | 4 → 4 | Deterministic ordered timers/IDs and private migrated scenario boot under one second. |
-| S-050 | (this) | `crates/gateway server; crates/core tools; crates/engine MCP client` | 11 + 9 → 12 + 13 | Official rmcp 3.5.1; real dotted-name MCP, token/Host/session controls and capability pinning. |
-| S-051 | (this) | `crates/gateway pipeline; crates/testkit tests` | 25 → 25 | ADR-0011 durable payload outbox, policy, grant/approval alerts, one-shot execution and reconsideration. |
-| S-052 | (this) | `crates/gateway runtime_tools; crates/testkit tests` | 12 → 12 + 3 codec/schema | Six strict chum.* tools with owner/isolation/authority/secret tests and integral-number JSON parsing. |
+| S-015 | 3da8d79 | `crates/core lease` | 5 → 7 | Atomic acquisition, heartbeat, expiry and insertion-ordered results; interleaved contenders. |
+| S-016 | 3da8d79 | `crates/core canonical + action` | 92 expanded (7 grouped) → 104 | All 81 transition pairs and six approval-binding mutations; exact Node canonical/hash vectors. |
+| S-017 | 3da8d79 | `crates/core policy` | 9 → 9 | Six ordered rules; all 2,400 actual archived policy combinations retained. |
+| S-018 | 3da8d79 | `crates/core grant` | 19 expanded (6 grouped) → 21 | Exact multi-recipient grants and refusal reasons; bundled DST/far-future/signed local-day SQL bounds. |
+| S-019 | 3da8d79 | `crates/core memory` | 8 → 8 | Provenance/taint label ceilings, supersession planning and labelled phrasing. |
+| S-020 | 3da8d79 | `crates/core skill` | 10 → 10 | D-14 fixture gate, run restrictions and INV-10 explicit handoff. |
+| S-021 | 3da8d79 | `crates/core context` | 8 → 10 | Stable prefixes, budgets and hashes; UTF-16 estimator and scalar-safe truncation. |
+| S-022 | 3da8d79 | `crates/core status + budget` | 7 → 8 | Status priority, unavailable/provider/estimated counters, budgets and explicit inference blockers. |
+| S-023 | 3da8d79 | `crates/core ports; crates/protocol engine` | 4 → 9 (+1 dependency test) | Synchronous repositories and boxed async ports; strict engine types; standard URL parser (ADR-0015). |
+| S-024 | 3da8d79 | `crates/core routing` | 11 → 12 | Luna base, Terra/Sol escalation, no Astra, no unavailable-model substitution. |
+| S-025 | 3da8d79 | `crates/core cache_plan` | 6 → 6 | Opaque per-family continuations, measured capabilities and bounded rotation. |
+| S-030 | 3da8d79 | `crates/store; crates/util` | 5 → 8 | Bundled rusqlite, private home, verbatim SQL, nested transactions and panic-safe restoration. |
+| S-031 | 3da8d79 | `crates/store repos_chum` | 4 → 4 | Validated Chum/responsibility/trigger JSON and cursor persistence. |
+| S-032 | 3da8d79 | `crates/store repos_work` | 5 → 5 | Event/task dedupe; all-or-nothing leases across independent connections. |
+| S-033 | 3da8d79 | `crates/store repos_conversation` | 4 → 4 | Foreground pointers and gap-free message/event streams under concurrent SQLite writers. |
+| S-034 | 3da8d79 | `crates/store repos_memory` | 5 → 5 | One active memory, immutable history, FTS5 ordering/sanitizer/use/deletion. |
+| S-035 | 3da8d79 | `crates/store files + repos_content` | 6 → 7 | Immutable read-only skill files, verified content hashes and scoped artifact dedupe. |
+| S-036 | 3da8d79 | `crates/store repos_control` | 5 → 6 | Actions/grants/alerts/connectors, immutable outbox identity and append-only audit; signed SQL cutoff. |
+| S-037 | 3da8d79 | `crates/store secrets; crates/util redaction` | 3 → 3 + 2 util | AES-256-GCM/scrypt vault, stdin-only keychain values, home byte scan and redaction. |
+| S-038 | 3da8d79 | `crates/store recovery` | 2 → 2 (+1 child helper) | Real SIGKILL during a transaction, executing→in_doubt, lease expiry and idempotent recovery. |
+| S-039 | 3da8d79 | `crates/store repos_routing` | 1 → 1 | Persistent routes/prefix versions/continuations/usage; clean restart and token exclusion. |
+| S-040 | 3da8d79 | `crates/engine turn + contract` | 6 expanded (3 grouped) → 7 | Validated runner, reusable E1–E6 checks and four defective-engine cases. |
+| S-041 | (this) | `crates/engine fake` | 4 → 6 | Scripted tools/approval/usage/failure/waits and buffered early approval answers; separate fix unblocks pending approvals on interrupt/close (E5/INV-07). |
+| S-042 | 3da8d79 | `crates/testkit; crates/util Timers` | 4 → 4 | Deterministic ordered timers/IDs and private migrated scenario boot under one second. |
+| S-050 | 3da8d79 | `crates/gateway server; crates/core tools; crates/engine MCP client` | 11 + 9 → 12 + 13 | Official rmcp 3.5.1; real dotted-name MCP, token/Host/session controls and capability pinning. |
+| S-051 | 3da8d79 | `crates/gateway pipeline; crates/testkit tests` | 25 → 25 | ADR-0011 durable payload outbox, policy, grant/approval alerts, one-shot execution and reconsideration. |
+| S-052 | 3da8d79 | `crates/gateway runtime_tools; crates/testkit tests` | 12 → 12 + 3 codec/schema | Six strict chum.* tools with owner/isolation/authority/secret tests and integral-number JSON parsing. |
 
 Commit-check correction (S-007): the archived checker counted distinct IDs, allowing the same step twice. A separate fix counts occurrences and preserves ASCII digit matching.
 

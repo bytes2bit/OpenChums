@@ -363,9 +363,15 @@ impl FakeStream {
                             let notified = notify.notified();
                             tokio::pin!(notified);
                             notified.as_mut().enable();
-                            let answer = self.state.lock().unwrap().answers.get(&id).copied();
+                            let (answer, interrupted) = {
+                                let state = self.state.lock().unwrap();
+                                (state.answers.get(&id).copied(), state.interrupted || state.closed)
+                            };
                             if let Some(d) = answer {
                                 break d;
+                            }
+                            if interrupted {
+                                return self.end(TurnStatus::Interrupted, None);
                             }
                             notified.await;
                         };

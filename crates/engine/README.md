@@ -27,7 +27,11 @@ Dependencies: protocol and core for shared types/ports; serde_json for raw bound
 validation; tokio for scripted waits and notification; rmcp 3.5.1 for the standard MCP client; reqwest 0.13.2
 for its HTTP transport. The client uses the SDK's bearer `auth_header`, not a private protocol.
 
-Validation: `cargo test -p openchums-engine --offline` (12 tests). Four independently defective adapters prove
+Validation: `cargo test -p openchums-engine --offline` (13 tests). Four independently defective adapters prove
 that E4 rejects malformed events, E3 catches self-approval, E6 catches effort substitution and E1 catches
 foreign tools. Tests retain every archived contract/fake-engine assertion and add buffered-answer, missing-end,
 reported-counter, override and tool-argument regressions. End-to-end MCP tests live in testkit.
+
+Interrupted or closed fake sessions unblock an outstanding engine approval wait without running gated steps.
+This archived fake-engine hang was corrected separately after the behavior-preserving port; the regression
+first times out on the archived behavior and then verifies an interrupted turn end for both operations.

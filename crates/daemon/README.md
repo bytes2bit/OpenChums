@@ -1,0 +1,24 @@
+# daemon
+
+Purpose: the composition root (SPEC §4.1, §4.2) as a library, plus the thin `openchumsd` binary. Only this
+crate wires subsystem crates together.
+
+Public API: `Daemon::start(DaemonOptions)` prepares the home (`init_home`), takes `openchumsd.lock` (one
+daemon per home, §13), reads `config.toml` strictly (`Config`), opens, migrates and recovers the store,
+opens the secret store (`[secrets] store = auto | keychain | file`; the file passphrase comes from
+`OPENCHUMS_SECRETS_PASSPHRASE`), composes `ConnectorHost` (re-validates `installed` records, installs shipped
+packages as `builtin`), `EventRouter` + `EventIntake`, `ConnectorRuntime` (own directory first in `PATH`),
+`ActionPipeline` (`chum.*` to runtime tools, other namespaces to live connectors) and the `Gateway`, then
+boots enabled connectors and logs `daemon.ready`. `Daemon::shutdown` stops the gateway, connectors and
+event endpoint and releases the lock. `Logger` writes one redacted JSON object per line. `RandomIds`
+makes time-ordered random IDs. `StartError::exit_code`: 2 config/usage/secrets, 3 locked, 1 other.
+
+Binary: `openchumsd [--home DIR] [--builtin-connectors DIR]`; SIGTERM/SIGINT shut down gracefully (exit 0).
+
+Dependencies: every OpenChums crate except testkit (dev only); `toml` 0.9.12 for `config.toml`; `jiff`
+for log timestamps; `rand` for IDs; `tokio` with `signal`.
+
+Invariants: INV-05 (logs redacted, passphrase registered), INV-07 (recovery on open), §13 (one host per home).
+
+Validation: `cargo test -p openchums-daemon` (config, logging, IDs; `tests/openchumsd.rs` runs the binary
+against temporary homes).

@@ -1,0 +1,216 @@
+//! `config.toml` (SPEC §4.5): strict, with defaults for every key. Secrets never go here.
+use openchums_protocol::SelectableModelId;
+use serde::Deserialize;
+use std::{net::SocketAddr, path::Path, path::PathBuf};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    Error,
+    Warn,
+    #[default]
+    Info,
+    Debug,
+}
+
+impl LogLevel {
+    pub fn name(self) -> &'static str {
+        match self {
+            LogLevel::Error => "error",
+            LogLevel::Warn => "warn",
+            LogLevel::Info => "info",
+            LogLevel::Debug => "debug",
+        }
+    }
+}
+
+/// Where connector and engine credentials are kept (§4.5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SecretStoreKind {
+    /// The OS keychain when one answers, otherwise the encrypted file.
+    #[default]
+    Auto,
+    Keychain,
+    /// An encrypted file whose passphrase is supplied at start (`OPENCHUMS_SECRETS_PASSPHRASE`).
+    File,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct RuntimeSection {
+    /// The Client API address (S-070). Loopback by default (D-07).
+    pub listen: String,
+    pub log_level: LogLevel,
+}
+
+impl Default for RuntimeSection {
+    fn default() -> Self {
+        Self {
+            listen: "127.0.0.1:4317".into(),
+            log_level: LogLevel::Info,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ModelsSection {
+    pub base: String,
+    pub specialist_code: String,
+    pub specialist_analysis: String,
+}
+
+impl Default for ModelsSection {
+    fn default() -> Self {
+        Self {
+            base: "gpt-luna-6".into(),
+            specialist_code: "gpt-6.1-terra".into(),
+            specialist_analysis: "gpt-6.1-sol".into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct SecretsSection {
+    pub store: SecretStoreKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ConnectorsSection {
+    /// How often polled event sources are polled; at least 60 (§15.2, ADR-0019).
+    pub poll_interval_seconds: u64,
+    /// Where shipped connector packages are; each subdirectory holding `connector.json` (or
+    /// `package/connector.json`) is installed as `builtin` (ADR-0020).
+    pub builtin_dir: Option<PathBuf>,
+}
+
+impl Default for ConnectorsSection {
+    fn default() -> Self {
+        Self {
+            poll_interval_seconds: 300,
+            builtin_dir: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Config {
+    pub runtime: RuntimeSection,
+    pub models: ModelsSection,
+    pub secrets: SecretsSection,
+    pub connectors: ConnectorsSection,
+}
+
+/// A configuration problem, in plain language. Configuration holds no secrets, but messages are still
+/// redacted before they are logged.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigError(pub String);
+
+impl Config {
+    /// Parse and check a configuration document.
+    pub fn parse(text: &str) -> Result<Self, ConfigError> {
+        let config: Config = toml::from_str(text).map_err(|e| {
+            ConfigError(format!(
+                "config.toml is invalid: {}",
+                e.message().trim_end_matches('\n')
+            ))
+        })?;
+        config.check()?;
+        Ok(config)
+    }
+
+    /// Read and check `config.toml`.
+    pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|_| ConfigError(format!("{} cannot be read.", path.display())))?;
+        Self::parse(&text)
+    }
+
+    fn check(&self) -> Result<(), ConfigError> {
+        self.runtime.listen.parse::<SocketAddr>().map_err(|_| {
+            ConfigError("config.toml: [runtime] listen must be an address such as 127.0.0.1:4317.".into())
+        })?;
+        for (key, value) in [
+            ("base", &self.models.base),
+            ("specialist_code", &self.models.specialist_code),
+            ("specialist_analysis", &self.models.specialist_analysis),
+        ] {
+            // Astra is never selectable (D-34, INV-18).
+            SelectableModelId::new(value.as_str()).map_err(|_| {
+                ConfigError(format!(
+                    "config.toml: [models] {key} must name a selectable model; Astra is never used."
+                ))
+            })?;
+        }
+        if self.connectors.poll_interval_seconds < 60 {
+            return Err(ConfigError(
+                "config.toml: [connectors] poll_interval_seconds must be at least 60.".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_file_written_by_the_store_parses_to_the_defaults() {
+        let c = Config::parse(openchums_store::DEFAULT_CONFIG_TOML).unwrap();
+        assert_eq!(c, Config::default());
+        assert_eq!(c.connectors.poll_interval_seconds, 300);
+        assert_eq!(c.secrets.store, SecretStoreKind::Auto);
+    }
+
+    #[test]
+    fn every_key_is_read() {
+        let c = Config::parse(
+            r#"
+[runtime]
+listen = "127.0.0.1:5000"
+log_level = "debug"
+[models]
+base = "gpt-luna-6-mini"
+[secrets]
+store = "file"
+[connectors]
+poll_interval_seconds = 60
+builtin_dir = "/opt/openchums/connectors"
+"#,
+        )
+        .unwrap();
+        assert_eq!(c.runtime.log_level, LogLevel::Debug);
+        assert_eq!(c.models.base, "gpt-luna-6-mini");
+        assert_eq!(c.models.specialist_code, "gpt-6.1-terra");
+        assert_eq!(c.secrets.store, SecretStoreKind::File);
+        assert_eq!(
+            c.connectors.builtin_dir,
+            Some(PathBuf::from("/opt/openchums/connectors"))
+        );
+    }
+
+    #[test]
+    fn unknown_keys_and_bad_values_are_refused_with_the_key_named() {
+        let cases = [
+            ("[runtime]\nlisten = \"nowhere\"\n", "listen"),
+            ("[runtime]\nlog_level = \"loud\"\n", "loud"),
+            ("[runtime]\ncolour = \"blue\"\n", "colour"),
+            ("[models]\nbase = \"gpt-6.1-astra\"\n", "Astra"),
+            (
+                "[connectors]\npoll_interval_seconds = 10\n",
+                "poll_interval_seconds",
+            ),
+            ("[unknown]\n", "unknown"),
+            ("not toml", "invalid"),
+        ];
+        for (text, named) in cases {
+            let e = Config::parse(text).unwrap_err();
+            assert!(e.0.contains(named), "{text}: {}", e.0);
+        }
+    }
+}

@@ -1,6 +1,6 @@
 # Progress
 
-Next step: **S-060** (runtime: daemon entry point, config loading, structured logging with redaction, graceful shutdown). The Rust port through S-052 is complete, reviewed (Opus 5.5) and merged into `main`; S-053 followed it.
+Next step: **S-061** (scheduler and event router producing tasks). Before it: run the S-060 mutation checks. The Rust port through S-052 is complete, reviewed (Opus 5.5) and merged into `main`; S-053 followed it.
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -126,7 +126,8 @@ instead of acting. Four new INV-08 tests (one store, three multi-threaded pipeli
 | S-058 | a291c4c | 2026-11-17 | `testkit::FakeConnector`: records calls on arrival; `FakeOutcome` succeed/refuse/lost/lost-after-effect, scripted outcomes, reply text, delay, pause/resume; truthful or unknown `reconcile` from recorded effects. Replaces the test-only recording connector in `tests/common`. Used by `crates/gateway/tests/fake_connector.rs` (5 tests; testkit is a gateway dev-dependency). Mechanisms checked by mutation. |
 | S-059a | a0452d2 | 2026-11-17 | Staging groundwork (ADR-0021): the gateway stores every embedded resource blob in a connector result as an artifact of the session's Chum (tainted if the output is untrusted or the session is), replaces it with a reference and lists it in `structuredContent.staged`; an unstorable blob withholds the result. `FakeConnector::set_result`. SPEC §7.4 edited. Three gateway tests. |
 | S-059 | 42ec7d5 | 2026-11-17 | `connectors/files` (`openchums-connector-files`, official SDK only, ADR-0021): `list`/`read`/`stage` (`read`, untrusted output; stage returns an embedded resource the gateway stages), `create` (`external.reversible`, exclusive hard-link, never overwrites) and `overwrite` (`external.irreversible`, atomic rename, regular files only); paths absolute, no `.`/`..`, inside granted `FOLDERS` after symlink resolution. Package manifest in `connectors/files/package/`. 8 connector tests (filesystem, manifest, real MCP stdio) + 2 in `testkit/tests/files_connector.rs` through the pipeline. Mechanisms checked by mutation. |
-| S-060a | (this) | 2026-11-17 | Daemon groundwork: the `Repositories` bundle and `repositories()` move from testkit into `store` (testkit re-exports them); `ConnectorRuntime::shutdown()` stops connections, polls, retries and emit tokens without touching records. One new connector-host test, checked by mutation. |
+| S-060a | 9631c0d | 2026-11-17 | Daemon groundwork: the `Repositories` bundle and `repositories()` move from testkit into `store` (testkit re-exports them); `ConnectorRuntime::shutdown()` stops connections, polls, retries and emit tokens without touching records. One new connector-host test, checked by mutation. |
+| S-060 | (this) | 2026-11-17 | `crates/daemon` (`openchumsd`): strict `config.toml` (`toml` 0.9.12), redacted JSON-line logging, home lock, migrate + recover on open, secret store selection, connector host/runtime/event intake/pipeline/gateway composition, builtin `files` install, graceful SIGTERM/SIGINT shutdown. `tests/openchumsd.rs` (5) starts and stops the binary against temp homes. Mutation checks for this step not yet run. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

@@ -1,0 +1,550 @@
+//! The composition root (SPEC §4.2, §15): opens and recovers the store, composes the connector host,
+//! event intake, action pipeline and gateway, and shuts them down in order. Only this crate wires
+//! subsystems together; each subsystem sees ports only.
+use crate::{
+    config::{Config, SecretStoreKind},
+    ids::RandomIds,
+    logging::Logger,
+};
+use openchums_connector_host::*;
+use openchums_core::*;
+use openchums_gateway::*;
+use openchums_protocol::*;
+use openchums_services::*;
+use openchums_store::*;
+use openchums_util::{SystemClock, SystemTimers, Timers};
+use serde_json::json;
+use std::{
+    ffi::OsString,
+    fs::File,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+/// Environment variable carrying the encrypted secret file's passphrase (§4.5).
+pub const SECRETS_PASSPHRASE_ENV: &str = "OPENCHUMS_SECRETS_PASSPHRASE";
+/// The daemon's version, checked against connector manifests' runtime ranges.
+pub const RUNTIME_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// What a daemon needs to start. Everything except the home has a production default.
+pub struct DaemonOptions {
+    pub home: PathBuf,
+    /// Shipped connector packages, installed as `builtin` (ADR-0020); overrides `[connectors] builtin_dir`.
+    pub builtin_connectors: Option<PathBuf>,
+    /// The encrypted secret file's passphrase, when that store is used.
+    pub secrets_passphrase: Option<String>,
+    /// `PATH` for stdio connectors; by default the daemon's own directory, then its `PATH`.
+    pub connector_path: Option<OsString>,
+    pub clock: Option<Arc<dyn Clock>>,
+    pub timers: Option<Arc<dyn Timers>>,
+    pub ids: Option<Arc<dyn IdGen>>,
+    /// Where log lines go; standard error by default.
+    pub log_sink: Option<Box<dyn Write + Send>>,
+}
+
+impl DaemonOptions {
+    pub fn new(home: impl Into<PathBuf>) -> Self {
+        Self {
+            home: home.into(),
+            builtin_connectors: None,
+            secrets_passphrase: None,
+            connector_path: None,
+            clock: None,
+            timers: None,
+            ids: None,
+            log_sink: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartErrorKind {
+    /// `config.toml` or the command line is invalid.
+    Config,
+    /// Another daemon holds this home (§13: one authoritative host).
+    Locked,
+    /// The secret store cannot be opened.
+    Secrets,
+    /// The home or database cannot be prepared.
+    Store,
+}
+
+/// Why the daemon did not start, in plain language.
+#[derive(Clone, Debug)]
+pub struct StartError {
+    pub kind: StartErrorKind,
+    pub message: String,
+}
+
+impl StartError {
+    fn new(kind: StartErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: openchums_util::redact(&message.into()),
+        }
+    }
+    /// The process exit code `openchumsd` uses for this failure.
+    pub fn exit_code(&self) -> i32 {
+        match self.kind {
+            StartErrorKind::Config | StartErrorKind::Secrets => 2,
+            StartErrorKind::Locked => 3,
+            StartErrorKind::Store => 1,
+        }
+    }
+}
+
+fn store(e: ErrorEnvelope) -> StartError {
+    StartError::new(StartErrorKind::Store, e.message())
+}
+
+fn runtime_actor() -> AuditActor {
+    AuditActor {
+        kind: AuditActorKind::Runtime,
+        id: None,
+    }
+}
+
+/// The pipeline's view of runtime controls (§10.2): pause, Chums, skill status, deny rules, scope.
+pub struct DaemonControl {
+    paused: AtomicBool,
+    repos: Repositories,
+}
+
+impl DaemonControl {
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::SeqCst);
+    }
+}
+
+impl PipelineControl for DaemonControl {
+    fn runtime_paused(&self) -> bool {
+        self.paused.load(Ordering::SeqCst)
+    }
+    fn chum(&self, id: &ChumId) -> PortResult<Option<Chum>> {
+        self.repos.chums.get(id)
+    }
+    /// The status of the skill version the task is pinned to; unskilled work has none.
+    fn skill_status(&self, id: Option<&TaskId>) -> Option<SkillStatus> {
+        let task = self.repos.tasks.get(id?).ok()??;
+        let pin = task.skill_pin?;
+        self.repos
+            .skills
+            .get(&task.chum_id, pin.name.as_str(), pin.version.get())
+            .ok()?
+            .map(|s| s.status)
+    }
+    /// No deny rules are configured until the Client API manages them (M2).
+    fn deny_rules(&self, _: &ChumId) -> Vec<DenyRule> {
+        vec![]
+    }
+    /// Accounts are those the namespace's connector holds; destinations are not narrowed here.
+    fn scope(&self, _: &ChumId, namespace: &str) -> AuthorizedScope {
+        let accounts = self
+            .repos
+            .connectors
+            .list()
+            .ok()
+            .and_then(|all| {
+                all.into_iter()
+                    .find(|c| c.connector.as_str() == namespace && c.state != ConnectorState::Removed)
+            })
+            .map(|c| c.account_refs);
+        AuthorizedScope {
+            accounts,
+            destinations: None,
+        }
+    }
+}
+
+/// A running daemon.
+pub struct Daemon {
+    pub home: HomeLayout,
+    pub config: Config,
+    pub db: Database,
+    pub repos: Repositories,
+    pub clock: Arc<dyn Clock>,
+    pub ids: Arc<dyn IdGen>,
+    pub timers: Arc<dyn Timers>,
+    pub log: Arc<Logger>,
+    pub secrets: Arc<dyn SecretStore>,
+    pub connector_host: Arc<ConnectorHost>,
+    pub connectors: Arc<ConnectorRuntime>,
+    pub events: Arc<EventIntake>,
+    pub router: Arc<EventRouter>,
+    pub control: Arc<DaemonControl>,
+    pub pipeline: Arc<ActionPipeline>,
+    pub gateway: Gateway,
+    _lock: File,
+}
+
+/// The shipped connector packages in `dir`: each subdirectory holding `connector.json`, or a
+/// `package/connector.json` as in this repository's `connectors/<name>/package`.
+pub fn builtin_packages(dir: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter_map(|d| {
+                    if d.join(MANIFEST_FILE_NAME).is_file() {
+                        Some(d)
+                    } else if d.join("package").join(MANIFEST_FILE_NAME).is_file() {
+                        Some(d.join("package"))
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort();
+    found
+}
+
+fn default_builtin_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?.join("../share/openchums/connectors");
+    dir.is_dir().then_some(dir)
+}
+
+fn default_connector_path() -> Option<OsString> {
+    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let mut dirs = vec![exe_dir];
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path));
+    }
+    std::env::join_paths(dirs).ok()
+}
+
+impl Daemon {
+    /// Boot: prepare the home, take its lock, read the configuration, open, migrate and recover the store,
+    /// open the secret store, compose the connector host and runtime (with builtin packages and the event
+    /// intake), the action pipeline and the gateway, and start enabled connectors.
+    pub async fn start(o: DaemonOptions) -> Result<Daemon, StartError> {
+        let clock: Arc<dyn Clock> = o.clock.unwrap_or_else(|| Arc::new(SystemClock));
+        let timers: Arc<dyn Timers> = o
+            .timers
+            .unwrap_or_else(|| Arc::new(SystemTimers::new(clock.clone())));
+        let ids: Arc<dyn IdGen> = o.ids.unwrap_or_else(|| Arc::new(RandomIds::new(clock.clone())));
+        let home = init_home(&o.home).map_err(store)?;
+        let lock = File::create(home.root.join("openchumsd.lock"))
+            .map_err(|_| StartError::new(StartErrorKind::Store, "The home's lock file cannot be created."))?;
+        if lock.try_lock().is_err() {
+            return Err(StartError::new(
+                StartErrorKind::Locked,
+                format!(
+                    "Another openchumsd is already running for {}.",
+                    home.root.display()
+                ),
+            ));
+        }
+        let config = Config::load(&home.config).map_err(|e| StartError::new(StartErrorKind::Config, e.0))?;
+        let sink = o.log_sink.unwrap_or_else(|| Box::new(std::io::stderr()));
+        let log = Arc::new(Logger::new(config.runtime.log_level, clock.clone(), sink));
+        log.info(
+            "daemon.starting",
+            json!({"home": home.root.display().to_string(), "version": RUNTIME_VERSION, "pid": std::process::id()}),
+        );
+
+        let db = Database::open(&home.database).map_err(store)?;
+        let applied = migrate(&db, &migrations(), clock.as_ref()).map_err(store)?;
+        let recovered = recover_on_open(&db, clock.as_ref()).map_err(store)?;
+        log.info(
+            "store.recovered",
+            json!({
+                "migrationsApplied": applied.len(),
+                "actionsInDoubt": recovered.in_doubt.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+                "leasesReleased": recovered.released_leases.len(),
+            }),
+        );
+        let repos = repositories(&db, &home, ids.clone());
+
+        let secrets = open_secrets(&home, &config, o.secrets_passphrase.as_deref(), &log)?;
+
+        let connector_host = Arc::new(ConnectorHost::new(ConnectorHostDeps {
+            clock: clock.clone(),
+            ids: ids.clone(),
+            tx: Arc::new(db.clone()),
+            connectors: repos.connectors.clone(),
+            grants: repos.grants.clone(),
+            secrets: secrets.clone(),
+            audit: repos.audit.clone(),
+            packages: home.connectors.clone(),
+            runtime_version: SemVer::new(RUNTIME_VERSION).expect("crate version is SemVer"),
+        }));
+        revalidate_installed(&connector_host, &log);
+        let builtin_dir = o
+            .builtin_connectors
+            .or_else(|| config.connectors.builtin_dir.clone())
+            .or_else(default_builtin_dir);
+        if let Some(dir) = &builtin_dir {
+            install_builtins(&connector_host, dir, &log);
+        }
+
+        let router = Arc::new(EventRouter::new(EventRouterDeps {
+            tx: Arc::new(db.clone()),
+            triggers: repos.triggers.clone(),
+            events: repos.events.clone(),
+            tasks: repos.tasks.clone(),
+            artifacts: repos.artifacts.clone(),
+            ids: ids.clone(),
+            clock: clock.clone(),
+        }));
+        let events = EventIntake::start(EventIntakeDeps {
+            sink: router.clone(),
+            ids: ids.clone(),
+            clock: clock.clone(),
+        })
+        .await
+        .map_err(store)?;
+        let mut cdeps = ConnectorRuntimeDeps::new(connector_host.clone(), clock.clone(), timers.clone());
+        cdeps.path = o.connector_path.or_else(default_connector_path);
+        cdeps.events = Some(events.clone());
+        cdeps.poll_interval_ms = (config.connectors.poll_interval_seconds as i64).saturating_mul(1000);
+        let connectors = ConnectorRuntime::new(cdeps);
+
+        let control = Arc::new(DaemonControl {
+            paused: AtomicBool::new(false),
+            repos: repos.clone(),
+        });
+        let taint = TaintTracker {
+            clock: clock.clone(),
+            ids: ids.clone(),
+            tx: Arc::new(db.clone()),
+            sessions: repos.sessions.clone(),
+            audit: repos.audit.clone(),
+        };
+        let messages = repos.messages.clone();
+        let runtime_tools = RuntimeToolsDeps {
+            clock: clock.clone(),
+            ids: ids.clone(),
+            tx: Arc::new(db.clone()),
+            tasks: repos.tasks.clone(),
+            leases: repos.leases.clone(),
+            actions: repos.actions.clone(),
+            memories: repos.memories.clone(),
+            artifacts: repos.artifacts.clone(),
+            messages: repos.messages.clone(),
+            alerts: repos.alerts.clone(),
+            taint: taint.clone(),
+            is_user_message: Arc::new(move |chum, id| {
+                messages
+                    .list_by_chum(chum, None, None)
+                    .map(|all| {
+                        all.iter()
+                            .any(|m| m.id.as_str() == id && m.role == MessageRole::User)
+                    })
+                    .unwrap_or(false)
+            }),
+            notifier: None,
+        };
+        let live = connectors.clone();
+        let pipeline = Arc::new(ActionPipeline::new(ActionPipelineDeps {
+            clock: clock.clone(),
+            ids: ids.clone(),
+            tx: Arc::new(db.clone()),
+            actions: repos.actions.clone(),
+            grants: repos.grants.clone(),
+            alerts: repos.alerts.clone(),
+            audit: repos.audit.clone(),
+            artifacts: repos.artifacts.clone(),
+            control: control.clone(),
+            taint,
+            // `chum.*` is served by the runtime; every other namespace by its live connector (INV-01).
+            executor: Arc::new(move |ns, session| {
+                if ns == RUNTIME_TOOL_NAMESPACE {
+                    Some(runtime_tool_client(runtime_tools.clone(), session.clone()))
+                } else {
+                    live.client(ns)
+                }
+            }),
+            observe_effect: None,
+            notifier: None,
+            approval_ttl_ms: None,
+            approval_wait_ms: None,
+            timers: Some(timers.clone()),
+        }));
+        let listed = connectors.clone();
+        let dispatched = pipeline.clone();
+        let gateway = Gateway::start(GatewayOptions::new(
+            Arc::new(move |_| {
+                let mut tools = openchums_gateway::runtime_tools();
+                tools.extend(listed.tools());
+                tools
+            }),
+            Arc::new(move |call| {
+                let p = dispatched.clone();
+                Box::pin(async move { p.handle(call).await })
+            }),
+        ))
+        .await
+        .map_err(store)?;
+
+        connectors.boot().await.map_err(store)?;
+        let daemon = Daemon {
+            home,
+            config,
+            db,
+            repos,
+            clock,
+            ids,
+            timers,
+            log,
+            secrets,
+            connector_host,
+            connectors,
+            events,
+            router,
+            control,
+            pipeline,
+            gateway,
+            _lock: lock,
+        };
+        daemon.log.info(
+            "daemon.ready",
+            json!({
+                "gateway": daemon.gateway.url(),
+                "events": daemon.events.url(),
+                "connectors": daemon.connector_host.list().map(|all| all.iter().map(|c| json!({
+                    "id": c.connector.as_str(), "version": c.version.as_str(),
+                    "trust": c.trust_tier, "state": c.state
+                })).collect::<Vec<_>>()).unwrap_or_default(),
+            }),
+        );
+        Ok(daemon)
+    }
+
+    /// Graceful shutdown: stop the gateway so no session can start new calls, stop every connector
+    /// without changing its record, stop the event endpoint, then release the store and the home lock.
+    /// Durable state needs no flushing: every change was committed when it was made (INV-07).
+    pub async fn shutdown(self) {
+        self.log.info("daemon.stopping", json!({}));
+        self.gateway.stop().await;
+        self.connectors.shutdown();
+        self.events.stop();
+        let log = self.log.clone();
+        drop(self);
+        log.info("daemon.stopped", json!({}));
+    }
+}
+
+fn open_secrets(
+    home: &HomeLayout,
+    config: &Config,
+    passphrase: Option<&str>,
+    log: &Logger,
+) -> Result<Arc<dyn SecretStore>, StartError> {
+    let installation = installation_id(home)?;
+    let keychain = || -> Arc<dyn SecretStore> { Arc::new(KeychainSecretStore::system(&installation)) };
+    let file = |passphrase: Option<&str>| -> Result<Arc<dyn SecretStore>, StartError> {
+        let pass = passphrase.ok_or_else(|| {
+            StartError::new(
+                StartErrorKind::Secrets,
+                format!("The encrypted secret store needs its passphrase in {SECRETS_PASSPHRASE_ENV}."),
+            )
+        })?;
+        openchums_util::register_secret(pass);
+        let store = EncryptedFileSecretStore::open(&home.secrets, pass)
+            .map_err(|e| StartError::new(StartErrorKind::Secrets, e.message()))?;
+        Ok(Arc::new(store))
+    };
+    let (kind, store) = match config.secrets.store {
+        SecretStoreKind::File => ("file", file(passphrase)?),
+        SecretStoreKind::Keychain => ("keychain", keychain()),
+        SecretStoreKind::Auto => {
+            let run: CommandRunner = Arc::new(run_command);
+            let platform = if cfg!(target_os = "macos") {
+                "darwin"
+            } else {
+                "linux"
+            };
+            if keychain_available(&run, platform) {
+                ("keychain", keychain())
+            } else {
+                ("file", file(passphrase)?)
+            }
+        }
+    };
+    log.info("secrets.opened", json!({"store": kind}));
+    Ok(store)
+}
+
+/// A stable identifier for this installation, created on first start; it names the keychain service.
+fn installation_id(home: &HomeLayout) -> Result<String, StartError> {
+    let path = home.root.join("installation");
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let id = existing.trim().to_owned();
+        if !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Ok(id);
+        }
+    }
+    let id = RandomIds::new(Arc::new(SystemClock)).next_body(IdKind::Chum);
+    std::fs::write(&path, &id)
+        .map_err(|_| StartError::new(StartErrorKind::Store, "The installation id cannot be written."))?;
+    Ok(id)
+}
+
+/// Records left `installed` (their validation failed or was interrupted) are validated again at boot.
+fn revalidate_installed(host: &ConnectorHost, log: &Logger) {
+    for install in host.list().unwrap_or_default() {
+        if install.state != ConnectorState::Installed {
+            continue;
+        }
+        match host.validate(&install.id, &runtime_actor()) {
+            Ok(_) => log.info(
+                "connector.validated",
+                json!({"connector": install.connector.as_str()}),
+            ),
+            Err(e) => log.warn(
+                "connector.invalid",
+                json!({"connector": install.connector.as_str(), "reason": e.message()}),
+            ),
+        }
+    }
+}
+
+/// Install each shipped package that has never been installed, as `builtin` (ADR-0020). A package the
+/// user removed stays removed; a newer shipped version is reported, and updating it is the user's decision.
+fn install_builtins(host: &ConnectorHost, dir: &Path, log: &Logger) {
+    let installed = host.list().unwrap_or_default();
+    for package in builtin_packages(dir) {
+        let manifest = scan_package(&package).ok().and_then(|s| {
+            validate_manifest(
+                &s.manifest,
+                &s.index,
+                &SemVer::new(RUNTIME_VERSION).expect("crate version is SemVer"),
+            )
+            .ok()
+            .map(|m| (m, s.index.hash()))
+        });
+        let Some((manifest, hash)) = manifest else {
+            log.warn(
+                "connector.builtin_invalid",
+                json!({"package": package.display().to_string()}),
+            );
+            continue;
+        };
+        match installed.iter().find(|c| c.connector == manifest.id) {
+            None => match host.install(&package, TrustTier::Builtin, &runtime_actor()) {
+                Ok(c) => log.info(
+                    "connector.installed",
+                    json!({"connector": c.connector.as_str(), "version": c.version.as_str(), "trust": "builtin"}),
+                ),
+                Err(e) => log.warn(
+                    "connector.install_failed",
+                    json!({"connector": manifest.id.as_str(), "reason": e.message()}),
+                ),
+            },
+            Some(c) if c.state == ConnectorState::Removed => {}
+            Some(c) if c.package_hash != hash => log.info(
+                "connector.update_available",
+                json!({"connector": c.connector.as_str(), "installed": c.version.as_str(),
+                    "available": manifest.version.as_str()}),
+            ),
+            Some(_) => {}
+        }
+    }
+}

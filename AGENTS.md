@@ -54,7 +54,7 @@ Only rows marked *present* exist. Extend this table in the same commit that intr
 | `scripts/` | present | repo tooling run by Node directly (`scripts/lib` pure logic, `scripts/test` tests) |
 | `packages/protocol` | present | `protocol`: primitives, entity schemas, Client API and bridge message schemas |
 | `packages/core` | present | `core`: pure domain logic and port interfaces |
-| `packages/runtime` | planned (S-030) | `store`, `engine`, `engine-fake`, `gateway`, `connector-host`, scheduler, coordinator, session manager, `runtime` daemon |
+| `packages/runtime` | present | `store`, `engine`, `engine-fake`, `gateway`, `connector-host`, scheduler, coordinator, session manager, `runtime` daemon |
 | `packages/testkit` | planned (S-042) | `testkit`: fake clock/IDs, temp home, scenario harness, fake connector |
 | `connectors/<name>` | planned (S-059) | builtin connectors, each a standalone standard MCP server package |
 | `harness/` | planned (S-081) | reduced Codex Rust fork (`engine-codex` upstream side) and the OpenChums headless bridge |
@@ -86,7 +86,7 @@ Only rows marked *present* exist. Extend this table in the same commit that intr
    `Math.random()` — time and IDs come through `Clock` / `IdGen`.
 3. Inside `runtime/src`, each subsystem directory imports only `protocol`, `core`, `runtime/src/util`, its own
    files and its declared third-party libraries. Only the composition root (`runtime/src/daemon`) wires
-   subsystems together.
+   subsystems together; the package entry `runtime/src/index.ts` may re-export them.
 4. `connectors/*` never import `runtime` or `core`; they are ordinary MCP servers.
 5. Nothing imports `testkit` except tests.
 6. Rust (from S-081): the bridge crate may depend on retained harness crates; no retained crate may depend on an

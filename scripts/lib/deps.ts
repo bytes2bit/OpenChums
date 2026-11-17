@@ -112,7 +112,7 @@ export function checkDependencies(
         if (runtime && pkg === runtime && inSrc) {
           const from = runtimeSubsystem(file.path, runtime.dir);
           const to = runtimeSubsystem(target, runtime.dir);
-          if (from && to && from !== to && from !== "daemon" && to !== "util") {
+          if (from && to && from !== to && from !== "daemon" && from !== "(root)" && to !== "util") {
             add(spec, `runtime-subsystem-${from}-must-not-import-${to}`);
           }
         }

@@ -1,0 +1,21 @@
+# @openchums/runtime
+
+**Purpose.** The `openchumsd` runtime: everything that does I/O. Subsystems are directories with enforced
+boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them together.
+
+| Directory | Component | Status |
+| --- | --- | --- |
+| `src/store` | SQLite + filesystem persistence, migrations, repositories, secret store, recovery | S-030 → S-039 |
+| `src/util` | Shared helpers usable by every subsystem | as needed |
+
+**Public API.** `src/index.ts` re-exports each subsystem's `index.ts`.
+- `store/db.ts` — `openDatabase` (WAL, foreign keys, `transaction` with nesting), `journalMode`.
+- `store/migrate.ts` — forward-only `migrate` runner with `schema_migrations`.
+- `store/home.ts` — `initHome`, `homeLayout`, `chumLayout`, `initChumDirs` (§4.5 layout, private permissions).
+
+**Dependencies.** `@openchums/protocol`, `@openchums/core`, Node built-ins (`node:sqlite`, `node:fs`, …).
+
+**Invariants/scenarios.** INV-05 (secrets outside SQLite), INV-07 (runtime owns truth), INV-08 (uniqueness in the
+database). SC-01–SC-03 at M1.
+
+**Validation.** `pnpm check`. Tests use temporary directories and never touch a real home.

@@ -54,6 +54,7 @@ describe("dependency rules (S-006)", () => {
     expect(
       rulesFor("packages/runtime/src/store/db.ts", `import "../util/log.ts";\nimport "node:sqlite";`),
     ).toEqual([]);
+    expect(rulesFor("packages/runtime/src/index.ts", `export * from "./store/index.ts";`)).toEqual([]);
     expect(
       rulesFor("packages/runtime/test/x.test.ts", `import "@openchums/testkit";\nimport "vitest";`),
     ).toEqual([]);

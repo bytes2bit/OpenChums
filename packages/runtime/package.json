@@ -1,0 +1,14 @@
+{
+  "name": "@openchums/runtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The openchumsd runtime: store, engine adapters, gateway, connector host, services and daemon.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@openchums/core": "workspace:*",
+    "@openchums/protocol": "workspace:*"
+  }
+}

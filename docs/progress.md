@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-030
+Next step: S-031
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -31,7 +31,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-022 | 7d3b615 | 2026-11-17 | Status derivation (parked learning listed, not headline) and usage/budget accounting with a non-overlapping normalisation convention documented on `UsageRecord`. |
 | S-023 | c8a8e79 | 2026-11-17 | Port interfaces in `core/src/ports.ts`; engine boundary schemas in `protocol/src/engine.ts` (schema-first; `EngineSession.answerApproval` added for E3). |
 | S-024 | bb20c7a | 2026-11-17 | Rules-based routing. Specialist model ids `gpt-6.1-terra`/`gpt-6.1-sol` are placeholders until S-084/S-085 resolve transport ids; an unavailable configured model blocks (no substitution). |
-| S-025 | (this) | 2026-11-17 | Cache plan: per-family continuations, explicit boundaries, opaque keys, rotation bounds (40 turns / 60k tokens default, tunable). Phase 1 complete. |
+| S-025 | a0ea33f | 2026-11-17 | Cache plan: per-family continuations, explicit boundaries, opaque keys, rotation bounds (40 turns / 60k tokens default, tunable). Phase 1 complete. |
+| S-030 | (this) | 2026-11-17 | `packages/runtime` with SQLite connection (WAL), migration runner, home initialiser; ADR-0010 (`node:sqlite`). Package entry may re-export subsystems (dependency rule clarified). |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
@@ -41,6 +42,7 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | ADR | Step | One-line summary |
 | --- | --- | --- |
 | 0001–0009 | S-008 | Records of settled owner decisions and retained defaults (see `docs/adr/README.md`). |
+| 0010 | S-030 | SQLite driver is the built-in `node:sqlite` (no native addon). |
 
 ## Notes for the next session
 - Upstream inspection (S-001, shallow clone of `openai/codex` HEAD `d32c2ba608b18f82c92cb266ab51060d4059212c`, 2026-11-17): `codex-rs/` is a 174-crate Cargo workspace pinned to Rust 1.99.1; licence Apache-2.0 with a `NOTICE` file. The normal-dependency closure of `codex-core` + `codex-login` is 97 crates. It excludes `cli`, `tui`, `exec`, `app-server` and `app-server-client`, but **includes `codex-app-server-protocol`** (types only; `core` uses `TurnStatus`, `ThreadHistoryBuilder`, `ServerNotification`, `build_turns_from_rollout_items`, `ThreadArchivedNotification` in 5 files). S-080 must decide whether to retain that types crate or patch the 5 call sites; it is not the App Server implementation.

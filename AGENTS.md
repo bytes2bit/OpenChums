@@ -49,8 +49,8 @@ Only rows marked *present* exist. Extend this table in the same commit that intr
 | --- | --- | --- |
 | `SPEC.md`, `PLAN.md`, `README.md` | present | contract, plan |
 | `docs/` | present | progress log, ADRs, generated docs, upstream provenance |
-| `packages/protocol` | planned (S-005) | `protocol`: primitives, entity schemas, Client API and bridge message schemas |
-| `packages/core` | planned (S-005) | `core`: pure domain logic and port interfaces |
+| `packages/protocol` | present | `protocol`: primitives, entity schemas, Client API and bridge message schemas |
+| `packages/core` | present | `core`: pure domain logic and port interfaces |
 | `packages/runtime` | planned (S-030) | `store`, `engine`, `engine-fake`, `gateway`, `connector-host`, scheduler, coordinator, session manager, `runtime` daemon |
 | `packages/testkit` | planned (S-042) | `testkit`: fake clock/IDs, temp home, scenario harness, fake connector |
 | `connectors/<name>` | planned (S-059) | builtin connectors, each a standalone standard MCP server package |

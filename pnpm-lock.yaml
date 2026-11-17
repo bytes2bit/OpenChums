@@ -188,6 +188,14 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@26.6.6)(vite@8.3.7(@types/node@26.6.6))
 
+  packages/core:
+    dependencies:
+      '@openchums/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+
+  packages/protocol: {}
+
 packages:
 
   '@biomejs/biome@2.6.6':

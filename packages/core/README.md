@@ -1,0 +1,14 @@
+# @openchums/core
+
+**Purpose.** Pure domain logic: state machines, trigger evaluation, leases, policy and grants, memory and skill
+rules, context assembly, status, budgets, model routing and cache plans, plus the port interfaces outer layers
+implement. Deterministic and I/O-free: time and identifiers arrive through `Clock` and `IdGen`.
+
+**Public API.** `src/index.ts`. Modules are added from S-013.
+
+**Dependencies.** `@openchums/protocol` only. No Node I/O built-ins; `node:crypto` for hashing only (rule 2 in
+`AGENTS.md`).
+
+**Invariants/scenarios.** INV-02, INV-03, INV-06, INV-08, INV-09, INV-10, INV-11, INV-15, INV-17, INV-18.
+
+**Validation.** `pnpm check`.

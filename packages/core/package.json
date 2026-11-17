@@ -1,0 +1,13 @@
+{
+  "name": "@openchums/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenChums pure domain logic and port interfaces. No I/O.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@openchums/protocol": "workspace:*"
+  }
+}

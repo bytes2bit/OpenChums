@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-008
+Next step: S-010
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -14,7 +14,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-004 | 13baa07 | 2026-11-17 | `docs/components.md` index + README outline; no scaffolding helper (not useful for this layout). |
 | S-005 | 50d2833 | 2026-11-17 | `packages/protocol` and `packages/core` skeletons; cross-package `.ts` imports verified under Node type stripping. |
 | S-006 | d811269 | 2026-11-17 | `pnpm deps` enforces AGENTS.md dependency rules; tests show illegal imports fail. Rust rule 6 activates at S-081. |
-| S-007 | (this) | 2026-11-17 | GitHub Actions CI (not run: nothing is pushed) + `pnpm check:commits` + local `commit-msg` hook. |
+| S-007 | 3d8ca74 | 2026-11-17 | GitHub Actions CI (not run: nothing is pushed) + `pnpm check:commits` + local `commit-msg` hook. |
+| S-008 | (this) | 2026-11-17 | ADR template + ADR-0001…0009 for D-04–D-07, D-09–D-10, D-33–D-36. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
@@ -23,6 +24,7 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 ## Decisions made along the way
 | ADR | Step | One-line summary |
 | --- | --- | --- |
+| 0001–0009 | S-008 | Records of settled owner decisions and retained defaults (see `docs/adr/README.md`). |
 
 ## Notes for the next session
 - Upstream inspection (S-001, shallow clone of `openai/codex` HEAD `d32c2ba608b18f82c92cb266ab51060d4059212c`, 2026-11-17): `codex-rs/` is a 174-crate Cargo workspace pinned to Rust 1.99.1; licence Apache-2.0 with a `NOTICE` file. The normal-dependency closure of `codex-core` + `codex-login` is 97 crates. It excludes `cli`, `tui`, `exec`, `app-server` and `app-server-client`, but **includes `codex-app-server-protocol`** (types only; `core` uses `TurnStatus`, `ThreadHistoryBuilder`, `ServerNotification`, `build_turns_from_rollout_items`, `ThreadArchivedNotification` in 5 files). S-080 must decide whether to retain that types crate or patch the 5 call sites; it is not the App Server implementation.

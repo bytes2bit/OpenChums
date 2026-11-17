@@ -1,0 +1,17 @@
+# Architecture decision records
+
+Template: [0000-template.md](0000-template.md). Number sequentially; never renumber. Owner decisions are
+"Settled (owner)" and change only with the owner; defaults are "Accepted (default)" and change by a new ADR
+(plus a spec edit in the same commit when the spec was wrong).
+
+| ADR | Decision IDs | Status |
+| --- | --- | --- |
+| [0001](0001-harness-only-codex-fork.md) Harness-only Codex fork | D-04 | Settled (owner) |
+| [0002](0002-standard-mcp.md) Standard MCP, metadata beside it | D-05, D-06 | Settled / default |
+| [0003](0003-client-api-json-rpc-websocket.md) Client API transport | D-07 | Default |
+| [0004](0004-sqlite-and-filesystem-store.md) SQLite + filesystem store | D-09 | Default |
+| [0005](0005-typescript-daemon-rust-harness.md) TS daemon, Rust harness | D-10 | Default |
+| [0006](0006-chatgpt-subscription-openai.md) ChatGPT-subscription OpenAI | D-33 | Settled (owner) |
+| [0007](0007-model-routing-luna-terra-sol.md) Luna/Terra/Sol routing, no Astra | D-34 | Settled (owner) |
+| [0008](0008-openai-tuned-caching.md) OpenAI-tuned caching | D-35 | Settled (owner) |
+| [0009](0009-agent-chosen-repository-structure.md) Agent-chosen structure | D-36 | Settled / default |

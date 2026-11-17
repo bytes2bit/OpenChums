@@ -3,6 +3,7 @@ import { m0001 } from "./0001-chums-triggers.ts";
 import { m0002 } from "./0002-events-tasks-leases.ts";
 import { m0003 } from "./0003-sessions-messages-stream.ts";
 import { m0004 } from "./0004-memories.ts";
+import { m0005 } from "./0005-skills-artifacts.ts";
 
 /** Every migration this runtime knows, in order. Append only. */
-export const MIGRATIONS: readonly Migration[] = [m0001, m0002, m0003, m0004];
+export const MIGRATIONS: readonly Migration[] = [m0001, m0002, m0003, m0004, m0005];

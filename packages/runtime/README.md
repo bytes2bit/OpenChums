@@ -21,6 +21,9 @@ boundaries (`pnpm deps`); only `src/daemon` (the composition root) wires them to
   with per-Chum counters incremented inside the inserting transaction (gap-free).
 - `store/repos-memory.ts` — `memoryRepository`: partial unique index (one active record per subject), FTS5 search
   ordered by bm25 then recency/use then id (deterministic), `ftsQuery` sanitiser, real deletion, history.
+- `store/repos-content.ts` — `skillStore` (write-once read-only version directories, `skillContentHash` over files +
+  immutable meta, status mutable in the DB only, verified reads) and `artifactStore` (content-addressed, verified).
+- `store/files.ts` — `safeRelativePath`, atomic writes, verified reads.
 
 **Dependencies.** `@openchums/protocol`, `@openchums/core`, `zod` (schema types in generic helpers), Node built-ins
 (`node:sqlite`, `node:fs`, …).

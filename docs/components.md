@@ -17,7 +17,7 @@ in [AGENTS.md](../AGENTS.md); keep both in sync.
 | runtime (daemon) | `crates/daemon` (S-060) | `openchumsd` (thin binary over a library): config, logging, supervisor, composition root, restart recovery | No | §4.2, §15 |
 | testkit | `crates/testkit` | Fake clock and IDs, temp homes, scenario harness; `FakeConnector` (records calls; refusal, lost calls, slowness), `plain-mcp-server` (official SDK only) and `event-mcp-server` (event source); cross-crate and scenario tests | No | §16 |
 | repository tooling | `xtask/` | `check`, `deps`, `gen`, `check-commits` | No | PLAN §1 |
-| connectors | `connectors/<name>` (S-059) | Builtin connectors, each an ordinary standard MCP server crate | No | §11, D-05 |
+| connectors | `connectors/files` (S-059); more in M7 | Builtin connectors, each an ordinary standard MCP server crate; Files reads, stages, creates and overwrites inside granted folders (ADR-0021) | No | §10.1, §11, D-05, INV-13 |
 | engine-codex (harness) | `harness/` (S-081) | Separate Cargo workspace: reduced Codex Rust fork and the headless OpenChums bridge | Yes (OpenAI) | D-04, E1–E6 |
 
 Rows whose location does not exist yet are introduced by the plan step that first needs them; nothing is

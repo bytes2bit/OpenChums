@@ -54,7 +54,7 @@ Extend this table in the same commit that introduces a path.
 | --- | --- | --- |
 | `SPEC.md`, `PLAN.md`, `README.md` | present | contract, plan |
 | `docs/` | present | progress log, ADRs, generated docs, upstream provenance |
-| `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, `rustfmt.toml` | present | root workspace, pinned toolchain (1.99.1), `cargo xtask` alias |
+| `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, `rustfmt.toml` | present | root workspace (`crates/*`, `connectors/*`, `xtask`), pinned toolchain (1.99.1), `cargo xtask` alias |
 | `xtask/` | present | repository tooling: `check`, `deps`, `gen`, `check-commits` |
 | `.github/workflows/ci.yml` | present | CI: `cargo xtask check` and the commit-message check |
 | `.githooks/` | present | local `commit-msg` hook (`cargo xtask check-commits --file`) |
@@ -68,7 +68,8 @@ Extend this table in the same commit that introduces a path.
 | `crates/connector-host` (`openchums-connector-host`) | present | `connector-host`: manifest validation, packages, install lifecycle, standard MCP client, supervision, event intake and polling, trust tiers and updates |
 | `crates/services` (`openchums-services`) | present | event router (S-056a); later scheduler (S-061), session manager (S-062), coordinator (S-063) |
 | `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | planned (S-060) | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
-| `connectors/<name>` | planned (S-059) | builtin connectors, each a standalone standard MCP server crate (`rmcp`) |
+| `connectors/files` (`openchums-connector-files`, bin of the same name) | present | builtin Files connector: a standalone standard MCP server crate (`rmcp`) with its package manifest in `package/` |
+| `connectors/<name>` | planned (M7) | further builtin connectors, each a standalone standard MCP server crate |
 | `harness/` | planned (S-081) | separate Cargo workspace: reduced Codex Rust fork + OpenChums headless bridge crate |
 
 ### Why this layout

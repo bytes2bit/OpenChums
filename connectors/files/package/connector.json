@@ -1,0 +1,34 @@
+{
+  "manifestVersion": 1,
+  "id": "files",
+  "name": "Files",
+  "publisher": "OpenChums",
+  "version": "0.1.0",
+  "runtime": ">=0.1.0, <0.2.0",
+  "description": "Read and stage files from folders you grant, and write new or replacement files there.",
+  "roles": ["capability"],
+  "launch": {"transport": "stdio", "command": "openchums-connector-files"},
+  "tools": [
+    {"name": "list", "effect": "read", "destinationParams": ["path"]},
+    {"name": "read", "effect": "read", "destinationParams": ["path"]},
+    {"name": "stage", "effect": "read", "destinationParams": ["path"]},
+    {"name": "create", "effect": "external.reversible", "outputTrust": "trusted", "destinationParams": ["path"]},
+    {"name": "overwrite", "effect": "external.irreversible", "outputTrust": "trusted", "destinationParams": ["path"]}
+  ],
+  "config": [
+    {
+      "key": "folders",
+      "label": "Folders",
+      "type": "string_list",
+      "required": true,
+      "description": "Absolute paths of the folders this connector may read and write."
+    }
+  ],
+  "setup": "List the folders you want your Chums to work with. Reading and staging are allowed inside them; creating a file asks first unless you grant it, and replacing a file always asks unless you grant that exact path.",
+  "failureBehavior": "A refused or failed call reports why and changes nothing. A new file appears complete or not at all, and a replacement is atomic.",
+  "limitations": [
+    "Reads return UTF-8 text of at most 1 MiB; larger or binary files are staged.",
+    "Staged files and written content are at most 16 MiB.",
+    "Paths must be absolute and stay inside the granted folders after symlinks are resolved."
+  ]
+}

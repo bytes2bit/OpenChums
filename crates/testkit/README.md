@@ -51,7 +51,9 @@ runtime and the gateway (stdio and Streamable HTTP, handshake fallback, crash re
 `tests/connector_events.rs` runs `event-mcp-server` through the connector runtime: an emitted or polled
 event delivered twice yields one task, polls follow the injected clock with a one-minute floor and return
 the cursor, invalid results record nothing, emit tokens die with their connection, and the endpoint checks
-token, method, Host, path, shape and size. `tests/connector_trust.rs` covers ADR-0020: updates that add a scope or raise an effect (and any other
+token, method, Host, path, shape and size. `tests/files_connector.rs` validates the packaged Files manifest and checks through the action pipeline
+that `files.create` is reversible and grantable while `files.overwrite` is irreversible and needs an
+exact-path grant or approval. `tests/connector_trust.rs` covers ADR-0020: updates that add a scope or raise an effect (and any other
 update) need a client decision for the exact package, configuration and tools are re-planned, untrusted
 connectors need an explicit allow, a package changed on disk is never launched or retried, and a running
 connector is updated and restarted. `tests/event_router.rs` runs the services event router over the real store: redelivery and trigger dedupe

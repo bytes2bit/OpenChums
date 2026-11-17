@@ -1,0 +1,26 @@
+[package]
+name = "openchums-connector-files"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "openchums-connector-files"
+path = "src/main.rs"
+
+[dependencies]
+rmcp.workspace = true
+tokio = { workspace = true, features = ["io-std"] }
+serde_json.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+openchums-protocol = { path = "../../crates/protocol" }
+tempfile.workspace = true
+
+[lints]
+workspace = true

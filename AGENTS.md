@@ -36,6 +36,7 @@ Settled owner decisions (do not reopen; see SPEC §18):
 | Implementation plan (order, workflow) | [PLAN.md](PLAN.md) |
 | Progress log (next step, blockers) | [docs/progress.md](docs/progress.md) |
 | ADRs | `docs/adr/` (from S-008) |
+| Component index and README outline | [docs/components.md](docs/components.md) |
 | Generated schema docs | `docs/generated/` (from S-012) |
 | Upstream provenance / patch inventory | `docs/upstream/` (from S-080); imported licence/notices beside the code in `harness/` (S-081) |
 | Licence | Upstream Apache-2.0 for imported Codex code; OpenChums-authored code unlicensed pending D-28 |

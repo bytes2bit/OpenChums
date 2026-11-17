@@ -18,6 +18,8 @@ implement. Deterministic and I/O-free: time and identifiers arrive through `Cloc
   tool+account+destination+payload, `approveAction`, `checkApproval`, `markInDoubt`, `actionIdempotencyKey`.
 - `policy.ts` — `classifyEffect` (unmanifested → irreversible; observations only raise), `checkScope`, deny rules,
   `evaluatePolicy` implementing the §10.2 order with alert timing (INV-02).
+- `grant.ts` — `matchGrant` (named refusal reasons), `findMatchingGrant` (deterministic order), `localDayStart`
+  for daily limits in the Chum's zone.
 
 **Dependencies.** `@openchums/protocol` only. No Node I/O built-ins; `node:crypto` for hashing only (rule 2 in
 `AGENTS.md`).

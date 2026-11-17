@@ -1,6 +1,6 @@
 # Progress
 
-Next step: S-018
+Next step: S-019
 
 Commit hashes: each step's commit backfills the hash of the previous step's row, so the latest row reads `(this)` until the next commit.
 
@@ -23,7 +23,8 @@ Commit hashes: each step's commit backfills the hash of the previous step's row,
 | S-014 | 9018325 | 2026-11-17 | Cron + trigger evaluation with DST tests (Paris, New York) and redelivery/batch idempotency. Catch-up after downtime defaults to the latest missed occurrence. |
 | S-015 | d2203f1 | 2026-11-17 | Lease rules (all-or-nothing acquire, heartbeat, expiry, release) + `Lease` supporting schema; interleaved-contender test. |
 | S-016 | 296be2f | 2026-11-17 | Action lifecycle + canonical-JSON payload hash; INV-03 tests for tool/account/destination/payload changes; in_doubt never re-executes. |
-| S-017 | (this) | 2026-11-17 | Effect classification + §10.2 policy order; one test per row; INV-02 exhaustive enumeration (1,600 combinations). Policy takes the matched grant as input; matching is S-018. |
+| S-017 | 9735125 | 2026-11-17 | Effect classification + §10.2 policy order; one test per row; INV-02 exhaustive enumeration (1,600 combinations). Policy takes the matched grant as input; matching is S-018. |
+| S-018 | (this) | 2026-11-17 | Grant matching with 12 refusal reasons; egress grants also require exact destinations (decision); multi-recipient destinations must all be granted. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

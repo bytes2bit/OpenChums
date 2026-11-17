@@ -1,0 +1,12 @@
+[package]
+name = "openchums-core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+openchums-protocol = { path = "../protocol" }
+
+[lints]
+workspace = true

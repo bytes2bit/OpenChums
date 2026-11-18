@@ -24,6 +24,14 @@ pub trait RuntimeControl: Send + Sync {
 
 /// The action pipeline's user decisions, reached through the composition root (INV-04).
 pub trait ActionControl: Send + Sync {
+    /// The user approves an action for exactly `payload_hash` (INV-03); it runs now. Returns the action as
+    /// it stands afterwards.
+    fn approve<'a>(
+        &'a self,
+        id: &'a ActionId,
+        client: &'a ClientId,
+        payload_hash: &'a Sha256,
+    ) -> BoxFuture<'a, PortResult<Action>>;
     /// The user declines (or voids) an action that has not executed; a waiting call is told so.
     fn deny(&self, id: &ActionId, client: &ClientId) -> PortResult<Action>;
 }

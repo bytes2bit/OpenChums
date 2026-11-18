@@ -506,3 +506,236 @@ async fn without_an_engine_a_message_is_kept_and_reported_as_waiting() {
     assert_eq!(history["messages"].as_array().unwrap().len(), 1);
     l.stop().await;
 }
+
+/// An `ask` action as the gateway records it: the payload stored as an artifact whose hash binds approval.
+fn ask_action(l: &Local, chum: &str, id: &str, task: &str, session: &str, dest: &str) -> Action {
+    let d = &l.daemon;
+    let content = ActionContent {
+        tool: ToolName::new("files.create").unwrap(),
+        account: None,
+        destination: Some(dest.into()),
+        payload: json!({"path": dest, "content": "q3"}),
+    };
+    let hash = payload_hash(&content);
+    let chum_id = ChumId::new(chum).unwrap();
+    let bytes = canonical_json(&serde_json::to_value(payload_document(&content)).unwrap());
+    let meta: ArtifactMetadata = ArtifactMetadata {
+        media_type: MediaType::new("application/json").unwrap(),
+        provenance: serde_json::from_value(json!({"inputs": [], "taskId": task, "tainted": false})).unwrap(),
+        created_at: l.clock.now(),
+    };
+    let stored = d.repos.artifacts.put(&chum_id, bytes.as_bytes(), &meta).unwrap();
+    assert_eq!(stored.sha256, hash);
+    let now = l.clock.now();
+    let a: Action = serde_json::from_value(json!({"id": id, "chumId": chum, "taskId": task,
+        "sessionId": session, "tool": "files.create", "effectClass": "external.reversible",
+        "destination": dest, "payloadHash": hash, "idempotencyKey": format!("openchums-{id}"),
+        "state": "awaiting_approval", "tainted": true, "createdAt": now, "updatedAt": now}))
+    .unwrap();
+    d.repos.actions.insert(&a).unwrap();
+    let alert: Alert = serde_json::from_value(json!({"id": format!("alert_{}", &id[4..]), "chumId": chum,
+        "kind": "approval_request", "actionId": id, "taskId": task, "state": "unread",
+        "title": "Approve files.create", "body": "Create a file", "createdAt": now}))
+    .unwrap();
+    d.repos.alerts.insert(&alert).unwrap();
+    a
+}
+
+#[tokio::test]
+async fn action_grant_and_alert_methods_match_their_schemas() {
+    let fake = FakeEngine::new(FakeEngineOptions::default());
+    let engine: Arc<dyn AgentEngine> = Arc::new(fake.clone());
+    let l = local_daemon(|o| o.engine = Some(engine)).await;
+    let d = &l.daemon;
+    let mut c = l.client().await;
+    let me = c.call("runtime.info", json!({})).await["clientId"].clone();
+    let chum = c
+        .call(
+            "chum.create",
+            json!({"name": "Ledger", "timezone": "Europe/Paris", "locale": "fr-FR"}),
+        )
+        .await;
+    let chum_id = chum["id"].as_str().unwrap().to_owned();
+    c.call("events.subscribe", json!({"chumId": chum_id, "afterSeq": 0}))
+        .await;
+
+    // A task waiting on two approvals.
+    let now = l.clock.now();
+    let mut t = task(&chum_id, "task_000030", "running", now);
+    d.repos.tasks.insert_if_new(&t).unwrap();
+    d.repos
+        .sessions
+        .insert(&session(
+            &chum_id,
+            "ses_000030",
+            "task",
+            "active",
+            Some("task_000030"),
+            now,
+        ))
+        .unwrap();
+    t.state = TaskState::WaitingApproval;
+    t.owner_session_id = Some(SessionId::new("ses_000030").unwrap());
+    d.repos.tasks.update(&t).unwrap();
+    let first = ask_action(
+        &l,
+        &chum_id,
+        "act_000031",
+        "task_000030",
+        "ses_000030",
+        "/home/u/a.xlsx",
+    );
+    ask_action(
+        &l,
+        &chum_id,
+        "act_000032",
+        "task_000030",
+        "ses_000030",
+        "/home/u/b.xlsx",
+    );
+
+    let pending = c.call("action.list", json!({"chumId": chum_id})).await;
+    let ids: Vec<&str> = pending["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["act_000031", "act_000032"]);
+    // The approval card: tool, destination, payload preview and hash, task, taint flag (§10.4).
+    let card = c.call("action.get", json!({"actionId": "act_000031"})).await;
+    assert_eq!(card["taskTitle"], "Task task_000030");
+    assert_eq!(card["preview"]["payload"]["path"], "/home/u/a.xlsx");
+    assert_eq!(card["action"]["tainted"], true);
+    assert_eq!(
+        hash_canonical(&card["preview"]).as_str(),
+        first.payload_hash.as_str()
+    );
+
+    // An approval for other content is refused and changes nothing (INV-03).
+    let wrong = c
+        .fail(
+            "action.approve",
+            json!({"actionId": "act_000031", "payloadHash": "f".repeat(64)}),
+        )
+        .await;
+    assert_eq!(wrong["data"]["code"], "conflict");
+    // Approving the exact content runs it; no connector serves `files` here, so it stays approved.
+    let approved = c
+        .call(
+            "action.approve",
+            json!({"actionId": "act_000031", "payloadHash": first.payload_hash}),
+        )
+        .await;
+    assert_eq!(approved["state"], "approved");
+    assert_eq!(approved["approval"]["clientId"], me);
+    // One approval is still pending, so the task keeps waiting: no turn runs.
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+    assert_eq!(
+        d.repos.tasks.get(&t.id).unwrap().unwrap().state,
+        TaskState::WaitingApproval
+    );
+    let denied = c.call("action.deny", json!({"actionId": "act_000032"})).await;
+    assert_eq!(denied["state"], "denied");
+    let again = c.fail("action.deny", json!({"actionId": "act_000032"})).await;
+    assert_eq!(again["data"]["code"], "failed_precondition");
+    // Nothing is left to decide: the task continues, told what became of its actions.
+    loop {
+        let e = c.event_of("task.updated").await;
+        if e["data"]["task"]["id"] == "task_000030" && e["data"]["task"]["state"] == "succeeded" {
+            break;
+        }
+    }
+    let calls = fake.calls();
+    assert_eq!(calls.len(), 1);
+    assert!(
+        calls[0].text.contains("act_000032 files.create"),
+        "{}",
+        calls[0].text
+    );
+    assert!(calls[0].text.contains(": denied"), "{}", calls[0].text);
+
+    // Alerts: approval requests resolve with their decision; others are acknowledged and dismissed.
+    let alerts = c.call("alert.list", json!({"chumId": chum_id})).await;
+    assert!(alerts["alerts"].as_array().unwrap().is_empty(), "{alerts}");
+    let resolved = c
+        .call("alert.list", json!({"chumId": chum_id, "states": ["resolved"]}))
+        .await;
+    assert_eq!(resolved["alerts"].as_array().unwrap().len(), 2);
+    ask_action(
+        &l,
+        &chum_id,
+        "act_000033",
+        "task_000030",
+        "ses_000030",
+        "/home/u/c.xlsx",
+    );
+    let seen = c.call("alert.ack", json!({"alertId": "alert_000033"})).await;
+    assert_eq!(seen["state"], "seen");
+    let refused = c.fail("alert.dismiss", json!({"alertId": "alert_000033"})).await;
+    assert_eq!(refused["data"]["code"], "failed_precondition");
+    let finding: Alert = serde_json::from_value(json!({"id": "alert_000040", "chumId": chum_id,
+        "kind": "finding", "state": "unread", "title": "Totals differ", "body": "Row 7",
+        "createdAt": now}))
+    .unwrap();
+    d.repos.alerts.insert(&finding).unwrap();
+    let dismissed = c.call("alert.dismiss", json!({"alertId": "alert_000040"})).await;
+    assert_eq!(dismissed["state"], "resolved");
+
+    // Grants: created, listed and revoked by the user only (INV-04).
+    let grant = c
+        .call(
+            "grant.create",
+            json!({"chumId": chum_id, "tool": "files.create",
+                "constraints": {"destinations": ["/home/u/reports"]}, "effectCeiling": "external.reversible"}),
+        )
+        .await;
+    assert_eq!(grant["createdByClientId"], me);
+    assert_eq!(grant["dailyLimit"], 10);
+    assert_eq!(grant["allowTainted"], false);
+    assert_eq!(
+        grant["expiresAt"].as_i64().unwrap(),
+        l.clock.now().get() + 90 * 86_400_000
+    );
+    assert_eq!(
+        c.event_of("grant.updated").await["data"]["grant"]["id"],
+        grant["id"]
+    );
+    for bad in [
+        json!({"chumId": chum_id, "tool": "mail.send", "constraints": {}, "effectCeiling": "external.irreversible"}),
+        json!({"chumId": chum_id, "tool": "files.read", "constraints": {}, "effectCeiling": "read"}),
+        json!({"chumId": chum_id, "tool": "chum.memory.write", "constraints": {}, "effectCeiling": "egress"}),
+        json!({"chumId": chum_id, "tool": "files.create", "constraints": {}, "effectCeiling": "egress",
+            "expiresAt": 1}),
+    ] {
+        let e = c.fail("grant.create", bad.clone()).await;
+        assert_eq!(e["data"]["code"], "invalid_argument", "{bad}");
+    }
+    let list = c.call("grant.list", json!({"chumId": chum_id})).await;
+    assert_eq!(list["grants"].as_array().unwrap().len(), 1);
+    let revoked = c.call("grant.revoke", json!({"grantId": grant["id"]})).await;
+    assert!(revoked["revokedAt"].is_i64());
+    assert_eq!(revoked["tool"], grant["tool"]);
+    let list = c.call("grant.list", json!({"chumId": chum_id})).await;
+    assert!(list["grants"].as_array().unwrap().is_empty());
+    let twice = c.fail("grant.revoke", json!({"grantId": grant["id"]})).await;
+    assert_eq!(twice["data"]["code"], "failed_precondition");
+    let audit = d.repos.audit.list(None).unwrap();
+    for verb in ["grant.create", "grant.revoke", "action.approve", "action.deny"] {
+        let e = audit.iter().find(|a| a.what.as_str() == verb).unwrap();
+        assert_eq!(e.actor.kind, AuditActorKind::Client, "{verb}");
+    }
+    l.stop().await;
+}
+
+#[test]
+fn inv_04_no_runtime_tool_touches_grants_or_policy() {
+    for t in openchums_gateway::runtime_tools() {
+        let name = t.name.as_str();
+        assert!(
+            !name.contains("grant") && !name.contains("policy") && !name.contains("permission"),
+            "{name}"
+        );
+    }
+}

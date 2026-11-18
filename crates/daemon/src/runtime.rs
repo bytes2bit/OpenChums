@@ -560,6 +560,8 @@ impl Daemon {
                     action_control: Arc::new(PipelineDecisions(pipeline.clone())),
                 },
                 conversations.clone(),
+                repos.grants.clone(),
+                repos.artifacts.clone(),
             ),
         })
         .await
@@ -885,6 +887,25 @@ impl RuntimeControl for RuntimeHandle {
 /// The user's decisions on actions go to the gateway pipeline (INV-04).
 struct PipelineDecisions(Arc<ActionPipeline>);
 impl ActionControl for PipelineDecisions {
+    fn approve<'a>(
+        &'a self,
+        id: &'a ActionId,
+        client: &'a ClientId,
+        payload_hash: &'a Sha256,
+    ) -> BoxFuture<'a, PortResult<Action>> {
+        Box::pin(async move {
+            self.0
+                .approve(
+                    id,
+                    ApproveInput {
+                        client_id: client.clone(),
+                        payload_hash: payload_hash.clone(),
+                        ttl_ms: None,
+                    },
+                )
+                .await
+        })
+    }
     fn deny(&self, id: &ActionId, client: &ClientId) -> PortResult<Action> {
         self.0.deny(id, client)
     }
@@ -1041,9 +1062,29 @@ fn install_builtins(host: &ConnectorHost, dir: &Path, log: &Logger) {
 }
 
 /// Every Client API method the daemon serves.
-fn client_methods_table(work: WorkDeps, conversations: Arc<Conversations>) -> MethodTable {
+fn client_methods_table(
+    work: WorkDeps,
+    conversations: Arc<Conversations>,
+    grants: Arc<dyn GrantRepository>,
+    artifacts: Arc<dyn ArtifactStore>,
+) -> MethodTable {
+    let control = ControlDeps {
+        tx: work.tx.clone(),
+        chums: work.chums.clone(),
+        tasks: work.tasks.clone(),
+        actions: work.actions.clone(),
+        grants,
+        alerts: work.alerts.clone(),
+        artifacts,
+        audit: work.audit.clone(),
+        ids: work.ids.clone(),
+        clock: work.clock.clone(),
+        control: work.control.clone(),
+        action_control: work.action_control.clone(),
+    };
     let mut t = work_methods(work);
     t.merge(conversation_methods(Arc::new(ConversationHandle(conversations))));
+    t.merge(control_methods(control));
     t
 }
 

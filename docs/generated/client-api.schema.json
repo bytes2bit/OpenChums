@@ -1,5 +1,700 @@
 {
   "methods": {
+    "action.approve": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "actionId": {
+            "pattern": "^act_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "payloadHash": {
+            "allOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              }
+            ],
+            "description": "The payload hash the user saw; an approval covers exactly this content (INV-03)."
+          }
+        },
+        "required": [
+          "actionId",
+          "payloadHash"
+        ],
+        "title": "ActionApproveParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+            "type": "string"
+          },
+          "approval": {
+            "additionalProperties": false,
+            "properties": {
+              "approvedAt": {
+                "format": "int64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "clientId": {
+                "pattern": "^client_[0-9a-z]{6,48}$",
+                "type": "string"
+              },
+              "expiresAt": {
+                "format": "int64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "payloadHash": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "approvedAt",
+              "clientId",
+              "expiresAt",
+              "payloadHash"
+            ],
+            "type": "object"
+          },
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "destination": {
+            "maxLength": 2048,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "effectClass": {
+            "enum": [
+              "read",
+              "internal",
+              "egress",
+              "external.reversible",
+              "external.irreversible"
+            ],
+            "type": "string"
+          },
+          "grantId": {
+            "pattern": "^grant_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^act_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "outcome": {
+            "maxLength": 4000,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "payloadHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "sessionId": {
+            "pattern": "^ses_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "proposed",
+              "awaiting_approval",
+              "approved",
+              "executing",
+              "succeeded",
+              "failed",
+              "in_doubt",
+              "denied",
+              "expired"
+            ],
+            "type": "string"
+          },
+          "tainted": {
+            "type": "boolean"
+          },
+          "taskId": {
+            "pattern": "^task_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "tool": {
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chumId",
+          "createdAt",
+          "effectClass",
+          "id",
+          "idempotencyKey",
+          "payloadHash",
+          "sessionId",
+          "state",
+          "tainted",
+          "taskId",
+          "tool",
+          "updatedAt"
+        ],
+        "title": "Action",
+        "type": "object"
+      },
+      "summary": "Approve an action for exactly the payload hash shown; it runs now and its task continues."
+    },
+    "action.deny": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "actionId": {
+            "pattern": "^act_[0-9a-z]{6,48}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actionId"
+        ],
+        "title": "ActionRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+            "type": "string"
+          },
+          "approval": {
+            "additionalProperties": false,
+            "properties": {
+              "approvedAt": {
+                "format": "int64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "clientId": {
+                "pattern": "^client_[0-9a-z]{6,48}$",
+                "type": "string"
+              },
+              "expiresAt": {
+                "format": "int64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "payloadHash": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "approvedAt",
+              "clientId",
+              "expiresAt",
+              "payloadHash"
+            ],
+            "type": "object"
+          },
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "destination": {
+            "maxLength": 2048,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "effectClass": {
+            "enum": [
+              "read",
+              "internal",
+              "egress",
+              "external.reversible",
+              "external.irreversible"
+            ],
+            "type": "string"
+          },
+          "grantId": {
+            "pattern": "^grant_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^act_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "outcome": {
+            "maxLength": 4000,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "payloadHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "sessionId": {
+            "pattern": "^ses_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "proposed",
+              "awaiting_approval",
+              "approved",
+              "executing",
+              "succeeded",
+              "failed",
+              "in_doubt",
+              "denied",
+              "expired"
+            ],
+            "type": "string"
+          },
+          "tainted": {
+            "type": "boolean"
+          },
+          "taskId": {
+            "pattern": "^task_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "tool": {
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chumId",
+          "createdAt",
+          "effectClass",
+          "id",
+          "idempotencyKey",
+          "payloadHash",
+          "sessionId",
+          "state",
+          "tainted",
+          "taskId",
+          "tool",
+          "updatedAt"
+        ],
+        "title": "Action",
+        "type": "object"
+      },
+      "summary": "Decline (or void) an action that has not run; its task continues without it."
+    },
+    "action.get": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "actionId": {
+            "pattern": "^act_[0-9a-z]{6,48}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actionId"
+        ],
+        "title": "ActionRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "additionalProperties": false,
+            "properties": {
+              "account": {
+                "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+                "type": "string"
+              },
+              "approval": {
+                "additionalProperties": false,
+                "properties": {
+                  "approvedAt": {
+                    "format": "int64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "clientId": {
+                    "pattern": "^client_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "expiresAt": {
+                    "format": "int64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "payloadHash": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "approvedAt",
+                  "clientId",
+                  "expiresAt",
+                  "payloadHash"
+                ],
+                "type": "object"
+              },
+              "chumId": {
+                "pattern": "^chum_[0-9a-z]{6,48}$",
+                "type": "string"
+              },
+              "createdAt": {
+                "format": "int64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "destination": {
+                "maxLength": 2048,
+                "type": "string",
+                "x-length-unit": "utf16"
+              },
+              "effectClass": {
+                "enum": [
+                  "read",
+                  "internal",
+                  "egress",
+                  "external.reversible",
+                  "external.irreversible"
+                ],
+                "type": "string"
+              },
+              "grantId": {
+                "pattern": "^grant_[0-9a-z]{6,48}$",
+                "type": "string"
+              },
+              "id": {
+                "pattern": "^act_[0-9a-z]{6,48}$",
+                "type": "string"
+              },
+              "idempotencyKey": {
+                "maxLength": 512,
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              },
+              "outcome": {
+                "maxLength": 4000,
+                "type": "string",
+                "x-length-unit": "utf16"
+              },
+              "payloadHash": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "sessionId": {
+                "pattern": "^ses_[0-9a-z]{6,48}$",
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "proposed",
+                  "awaiting_approval",
+                  "approved",
+                  "executing",
+                  "succeeded",
+                  "failed",
+                  "in_doubt",
+                  "denied",
+                  "expired"
+                ],
+                "type": "string"
+              },
+              "tainted": {
+                "type": "boolean"
+              },
+              "taskId": {
+                "pattern": "^task_[0-9a-z]{6,48}$",
+                "type": "string"
+              },
+              "tool": {
+                "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+                "type": "string"
+              },
+              "updatedAt": {
+                "format": "int64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "chumId",
+              "createdAt",
+              "effectClass",
+              "id",
+              "idempotencyKey",
+              "payloadHash",
+              "sessionId",
+              "state",
+              "tainted",
+              "taskId",
+              "tool",
+              "updatedAt"
+            ],
+            "type": "object"
+          },
+          "preview": {
+            "additionalProperties": true,
+            "description": "The stored payload document whose SHA-256 is the action's `payloadHash`.",
+            "type": "object"
+          },
+          "taskTitle": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "action",
+          "preview",
+          "taskTitle"
+        ],
+        "title": "ActionCard",
+        "type": "object"
+      },
+      "summary": "One action as an approval card: tool, account, destination, payload preview and hash, task, taint."
+    },
+    "action.list": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "states": {
+            "description": "Defaults to the pending states, `proposed` and `awaiting_approval`.",
+            "items": {
+              "enum": [
+                "proposed",
+                "awaiting_approval",
+                "approved",
+                "executing",
+                "succeeded",
+                "failed",
+                "in_doubt",
+                "denied",
+                "expired"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "title": "ActionListParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "account": {
+                  "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+                  "type": "string"
+                },
+                "approval": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "approvedAt": {
+                      "format": "int64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "clientId": {
+                      "pattern": "^client_[0-9a-z]{6,48}$",
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "format": "int64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "payloadHash": {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "approvedAt",
+                    "clientId",
+                    "expiresAt",
+                    "payloadHash"
+                  ],
+                  "type": "object"
+                },
+                "chumId": {
+                  "pattern": "^chum_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "createdAt": {
+                  "format": "int64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "destination": {
+                  "maxLength": 2048,
+                  "type": "string",
+                  "x-length-unit": "utf16"
+                },
+                "effectClass": {
+                  "enum": [
+                    "read",
+                    "internal",
+                    "egress",
+                    "external.reversible",
+                    "external.irreversible"
+                  ],
+                  "type": "string"
+                },
+                "grantId": {
+                  "pattern": "^grant_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "id": {
+                  "pattern": "^act_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "maxLength": 512,
+                  "minLength": 1,
+                  "type": "string",
+                  "x-length-unit": "utf16"
+                },
+                "outcome": {
+                  "maxLength": 4000,
+                  "type": "string",
+                  "x-length-unit": "utf16"
+                },
+                "payloadHash": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "sessionId": {
+                  "pattern": "^ses_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "proposed",
+                    "awaiting_approval",
+                    "approved",
+                    "executing",
+                    "succeeded",
+                    "failed",
+                    "in_doubt",
+                    "denied",
+                    "expired"
+                  ],
+                  "type": "string"
+                },
+                "tainted": {
+                  "type": "boolean"
+                },
+                "taskId": {
+                  "pattern": "^task_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "tool": {
+                  "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "format": "int64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "chumId",
+                "createdAt",
+                "effectClass",
+                "id",
+                "idempotencyKey",
+                "payloadHash",
+                "sessionId",
+                "state",
+                "tainted",
+                "taskId",
+                "tool",
+                "updatedAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "actions"
+        ],
+        "title": "ActionList",
+        "type": "object"
+      },
+      "summary": "Actions, by default those waiting for the user, oldest first."
+    },
     "activity.list": {
       "params": {
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -357,6 +1052,288 @@
         "type": "object"
       },
       "summary": "What a Chum is doing now (headline and activities) and what it finished recently."
+    },
+    "alert.ack": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "alertId": {
+            "pattern": "^alert_[0-9a-z]{6,48}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alertId"
+        ],
+        "title": "AlertRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "actionId": {
+            "pattern": "^act_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "body": {
+            "maxLength": 4000,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "pattern": "^alert_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "approval_request",
+              "action_executed",
+              "action_in_doubt",
+              "finding",
+              "blocker"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "unread",
+              "seen",
+              "resolved"
+            ],
+            "type": "string"
+          },
+          "taskId": {
+            "pattern": "^task_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "body",
+          "chumId",
+          "createdAt",
+          "id",
+          "kind",
+          "state",
+          "title"
+        ],
+        "title": "Alert",
+        "type": "object"
+      },
+      "summary": "Mark an alert seen."
+    },
+    "alert.dismiss": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "alertId": {
+            "pattern": "^alert_[0-9a-z]{6,48}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alertId"
+        ],
+        "title": "AlertRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "actionId": {
+            "pattern": "^act_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "body": {
+            "maxLength": 4000,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "pattern": "^alert_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "approval_request",
+              "action_executed",
+              "action_in_doubt",
+              "finding",
+              "blocker"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "unread",
+              "seen",
+              "resolved"
+            ],
+            "type": "string"
+          },
+          "taskId": {
+            "pattern": "^task_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "body",
+          "chumId",
+          "createdAt",
+          "id",
+          "kind",
+          "state",
+          "title"
+        ],
+        "title": "Alert",
+        "type": "object"
+      },
+      "summary": "Resolve an alert; an approval request is resolved by approving or denying its action."
+    },
+    "alert.list": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "states": {
+            "description": "Defaults to `unread` and `seen`.",
+            "items": {
+              "enum": [
+                "unread",
+                "seen",
+                "resolved"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "chumId"
+        ],
+        "title": "AlertListParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "alerts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "actionId": {
+                  "pattern": "^act_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "body": {
+                  "maxLength": 4000,
+                  "type": "string",
+                  "x-length-unit": "utf16"
+                },
+                "chumId": {
+                  "pattern": "^chum_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "createdAt": {
+                  "format": "int64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "id": {
+                  "pattern": "^alert_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "approval_request",
+                    "action_executed",
+                    "action_in_doubt",
+                    "finding",
+                    "blocker"
+                  ],
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "unread",
+                    "seen",
+                    "resolved"
+                  ],
+                  "type": "string"
+                },
+                "taskId": {
+                  "pattern": "^task_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "title": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                  "x-length-unit": "utf16"
+                }
+              },
+              "required": [
+                "body",
+                "chumId",
+                "createdAt",
+                "id",
+                "kind",
+                "state",
+                "title"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "alerts"
+        ],
+        "title": "AlertList",
+        "type": "object"
+      },
+      "summary": "A Chum's alerts, by default unread and seen ones, newest first."
     },
     "chum.configure": {
       "params": {
@@ -1552,6 +2529,500 @@
         "type": "object"
       },
       "summary": "Stop streaming a Chum's events on this connection."
+    },
+    "grant.create": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "allowTainted": {
+            "description": "Defaults to false: the grant does not apply in tainted sessions (§10.5).",
+            "type": "boolean"
+          },
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "constraints": {
+            "additionalProperties": false,
+            "properties": {
+              "account": {
+                "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+                "type": "string"
+              },
+              "destinations": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string",
+                  "x-length-unit": "utf16"
+                },
+                "type": "array"
+              },
+              "filenamePattern": {
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              },
+              "params": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
+          },
+          "dailyLimit": {
+            "allOf": [
+              {
+                "format": "uint64",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            ],
+            "description": "Defaults to 10 executions per local day."
+          },
+          "effectCeiling": {
+            "allOf": [
+              {
+                "enum": [
+                  "read",
+                  "internal",
+                  "egress",
+                  "external.reversible",
+                  "external.irreversible"
+                ],
+                "type": "string"
+              }
+            ],
+            "description": "`egress`, `external.reversible` or `external.irreversible` (which needs exact destinations)."
+          },
+          "expiresAt": {
+            "allOf": [
+              {
+                "format": "int64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            ],
+            "description": "Defaults to 90 days from now."
+          },
+          "tool": {
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chumId",
+          "constraints",
+          "effectCeiling",
+          "tool"
+        ],
+        "title": "GrantCreateParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "allowTainted": {
+            "type": "boolean"
+          },
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "constraints": {
+            "additionalProperties": false,
+            "properties": {
+              "account": {
+                "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+                "type": "string"
+              },
+              "destinations": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string",
+                  "x-length-unit": "utf16"
+                },
+                "type": "array"
+              },
+              "filenamePattern": {
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              },
+              "params": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
+          },
+          "createdAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "createdByClientId": {
+            "pattern": "^client_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "dailyLimit": {
+            "format": "uint64",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "effectCeiling": {
+            "enum": [
+              "read",
+              "internal",
+              "egress",
+              "external.reversible",
+              "external.irreversible"
+            ],
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "pattern": "^grant_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "revokedAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tool": {
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "allowTainted",
+          "chumId",
+          "constraints",
+          "createdAt",
+          "createdByClientId",
+          "dailyLimit",
+          "effectCeiling",
+          "expiresAt",
+          "id",
+          "tool"
+        ],
+        "title": "Grant",
+        "type": "object"
+      },
+      "summary": "Create a standing grant. Grants originate only here, from the user (INV-04)."
+    },
+    "grant.list": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chumId"
+        ],
+        "title": "GrantListParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "grants": {
+            "description": "Grants that are neither revoked nor expired.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "allowTainted": {
+                  "type": "boolean"
+                },
+                "chumId": {
+                  "pattern": "^chum_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "constraints": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "account": {
+                      "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+                      "type": "string"
+                    },
+                    "destinations": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string",
+                        "x-length-unit": "utf16"
+                      },
+                      "type": "array"
+                    },
+                    "filenamePattern": {
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    },
+                    "params": {
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "format": "double",
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "type": "object"
+                },
+                "createdAt": {
+                  "format": "int64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "createdByClientId": {
+                  "pattern": "^client_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "dailyLimit": {
+                  "format": "uint64",
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "effectCeiling": {
+                  "enum": [
+                    "read",
+                    "internal",
+                    "egress",
+                    "external.reversible",
+                    "external.irreversible"
+                  ],
+                  "type": "string"
+                },
+                "expiresAt": {
+                  "format": "int64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "id": {
+                  "pattern": "^grant_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "revokedAt": {
+                  "format": "int64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "tool": {
+                  "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "allowTainted",
+                "chumId",
+                "constraints",
+                "createdAt",
+                "createdByClientId",
+                "dailyLimit",
+                "effectCeiling",
+                "expiresAt",
+                "id",
+                "tool"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "grants"
+        ],
+        "title": "GrantList",
+        "type": "object"
+      },
+      "summary": "A Chum's grants in force."
+    },
+    "grant.revoke": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "grantId": {
+            "pattern": "^grant_[0-9a-z]{6,48}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grantId"
+        ],
+        "title": "GrantRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "allowTainted": {
+            "type": "boolean"
+          },
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "constraints": {
+            "additionalProperties": false,
+            "properties": {
+              "account": {
+                "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+                "type": "string"
+              },
+              "destinations": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string",
+                  "x-length-unit": "utf16"
+                },
+                "type": "array"
+              },
+              "filenamePattern": {
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              },
+              "params": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
+          },
+          "createdAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "createdByClientId": {
+            "pattern": "^client_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "dailyLimit": {
+            "format": "uint64",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "effectCeiling": {
+            "enum": [
+              "read",
+              "internal",
+              "egress",
+              "external.reversible",
+              "external.irreversible"
+            ],
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "pattern": "^grant_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "revokedAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tool": {
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "allowTainted",
+          "chumId",
+          "constraints",
+          "createdAt",
+          "createdByClientId",
+          "dailyLimit",
+          "effectCeiling",
+          "expiresAt",
+          "id",
+          "tool"
+        ],
+        "title": "Grant",
+        "type": "object"
+      },
+      "summary": "Revoke a grant; it stops applying before the next action runs."
     },
     "runtime.health": {
       "params": {

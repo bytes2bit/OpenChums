@@ -497,6 +497,7 @@ Modes: `allow` (read and internal only), `ask`, `notify`, `deny`. Evaluation ord
 
 - Fields: tool, constraints (exact recipients, folder, filename pattern, parameter matchers), effect ceiling, expiry (default 90 days), daily limit, `allow_tainted` (default false).
 - Created, changed and revoked only by the user through the Client API (INV-04). Revocation takes effect before the next action executes.
+- `[DEFAULT]` (ADR-0029): the daily limit defaults to 10 executions per local day. A grant covers an external effect class only, never the runtime's own `chum.*` tools.
 - After the user approves the same action shape 3 times, the Chum MAY suggest a grant. It cannot create one.
 - Grants never apply to `draft` or `provisional` skills.
 
@@ -626,6 +627,7 @@ JSON-RPC 2.0 over WebSocket. Loopback by default; a local (Unix-domain) socket i
 | `activity.*` | Current and recent activity per Chum |
 | `task.*` | List, inspect, cancel |
 | `action.*` | List pending, approve, deny |
+| `alert.*` | List, acknowledge and dismiss alerts (ADR-0029) |
 | `grant.*` | List, create, revoke |
 | `skill.*` | List, inspect, confirm verification, retire |
 | `memory.*` | Search, correct, delete |
@@ -849,6 +851,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — approvals, grants and alerts (2026-11-18, S-073)
+
+§10.3 gave no default daily limit and §12.2 no way to read or clear alerts. ADR-0029 decides: 10 executions per local day; grants only for external effect classes and never for `chum.*` tools; `alert.*` with list, acknowledge and dismiss; approval cards carry the stored payload document; a task waiting for approval continues once nothing is left to decide.
 
 ### v0.6 clarification — conversation routing (2026-11-18, S-072)
 

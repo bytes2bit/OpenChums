@@ -421,6 +421,67 @@ record!(ConversationResumed, ConversationResumedWire, |_:&ConversationResumed| O
     parked_session_id:Option<SessionId>,
 });
 
+// ---- action.*, grant.*, alert.* (S-073) ----
+record!(ActionListParams, ActionListParamsWire, |_:&ActionListParams| Ok(()), {
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="ChumId")]
+    chum_id:Option<ChumId>,
+    /// Defaults to the pending states, `proposed` and `awaiting_approval`.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="Vec<ActionState>")]
+    states:Option<Vec<ActionState>>,
+});
+record!(ActionList, ActionListWire, |_:&ActionList| Ok(()), { actions:Vec<Action> });
+record!(ActionRef, ActionRefWire, |_:&ActionRef| Ok(()), { action_id:ActionId });
+// What an approval card shows (§10.4): the action (tool, account, destination, payload hash, taint flag),
+// its task and the exact content the approval would cover.
+record!(ActionCard, ActionCardWire, |_:&ActionCard| Ok(()), {
+    action:Action,
+    task_title:Title,
+    /// The stored payload document whose SHA-256 is the action's `payloadHash`.
+    #[schemars(with="JsonObject")]
+    preview:serde_json::Value,
+});
+record!(ActionApproveParams, ActionApproveParamsWire, |_:&ActionApproveParams| Ok(()), {
+    action_id:ActionId,
+    /// The payload hash the user saw; an approval covers exactly this content (INV-03).
+    payload_hash:Sha256,
+});
+record!(GrantListParams, GrantListParamsWire, |_:&GrantListParams| Ok(()), { chum_id:ChumId });
+record!(GrantList, GrantListWire, |_:&GrantList| Ok(()), {
+    /// Grants that are neither revoked nor expired.
+    grants:Vec<Grant>,
+});
+record!(GrantCreateParams, GrantCreateParamsWire, |_:&GrantCreateParams| Ok(()), {
+    chum_id:ChumId,
+    tool:ToolName,
+    constraints:GrantConstraints,
+    /// `egress`, `external.reversible` or `external.irreversible` (which needs exact destinations).
+    effect_ceiling:EffectClass,
+    /// Defaults to 90 days from now.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="EpochMs")]
+    expires_at:Option<EpochMs>,
+    /// Defaults to 10 executions per local day.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="PositiveInt")]
+    daily_limit:Option<PositiveInt>,
+    /// Defaults to false: the grant does not apply in tainted sessions (§10.5).
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="bool")]
+    allow_tainted:Option<bool>,
+});
+record!(GrantRef, GrantRefWire, |_:&GrantRef| Ok(()), { grant_id:GrantId });
+record!(AlertListParams, AlertListParamsWire, |_:&AlertListParams| Ok(()), {
+    chum_id:ChumId,
+    /// Defaults to `unread` and `seen`.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="Vec<AlertState>")]
+    states:Option<Vec<AlertState>>,
+});
+record!(AlertList, AlertListWire, |_:&AlertList| Ok(()), { alerts:Vec<Alert> });
+record!(AlertRef, AlertRefWire, |_:&AlertRef| Ok(()), { alert_id:AlertId });
+
 /// One Client API method: its name, parameters and result, declared once for server and clients.
 pub trait ClientMethod {
     const NAME: &'static str;
@@ -505,6 +566,26 @@ client_methods! {
     ConversationHistoryMethod = "conversation.history" (ConversationHistoryParams) -> ConversationHistory;
     /// Resume a parked session and make it the foreground session.
     ConversationResume = "conversation.resume" (ConversationResumeParams) -> ConversationResumed;
+    /// Actions, by default those waiting for the user, oldest first.
+    ActionListMethod = "action.list" (ActionListParams) -> ActionList;
+    /// One action as an approval card: tool, account, destination, payload preview and hash, task, taint.
+    ActionGet = "action.get" (ActionRef) -> ActionCard;
+    /// Approve an action for exactly the payload hash shown; it runs now and its task continues.
+    ActionApprove = "action.approve" (ActionApproveParams) -> Action;
+    /// Decline (or void) an action that has not run; its task continues without it.
+    ActionDeny = "action.deny" (ActionRef) -> Action;
+    /// A Chum's grants in force.
+    GrantListMethod = "grant.list" (GrantListParams) -> GrantList;
+    /// Create a standing grant. Grants originate only here, from the user (INV-04).
+    GrantCreate = "grant.create" (GrantCreateParams) -> Grant;
+    /// Revoke a grant; it stops applying before the next action runs.
+    GrantRevoke = "grant.revoke" (GrantRef) -> Grant;
+    /// A Chum's alerts, by default unread and seen ones, newest first.
+    AlertListMethod = "alert.list" (AlertListParams) -> AlertList;
+    /// Mark an alert seen.
+    AlertAck = "alert.ack" (AlertRef) -> Alert;
+    /// Resolve an alert; an approval request is resolved by approving or denying its action.
+    AlertDismiss = "alert.dismiss" (AlertRef) -> Alert;
 }
 
 fn schema_json(schema: schemars::schema::RootSchema) -> serde_json::Value {

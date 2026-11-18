@@ -23,6 +23,7 @@ serde_path_to_error.workspace = true
 
 [dev-dependencies]
 tokio-tungstenite.workspace = true
+regex.workspace = true
 openchums-testkit = { path = "../testkit" }
 
 [lints]

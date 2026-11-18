@@ -38,3 +38,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0030](0030-skills-memory-and-connectors-api.md) Skills, memory and connectors in the Client API | §9.2, §11.5, §12.2 / S-074 | Default |
 | [0031](0031-command-line-client.md) The `openchums` command-line client | §12.1, §15.3 / S-076 | Default |
 | [0032](0032-in-process-connectors.md) In-process connectors for scenarios and embedders | INV-01, §16 / S-077a | Default |
+| [0033](0033-reconciling-in-doubt-actions.md) Reconciling in-doubt actions before any retry | §10.6, INV-08 / S-078 | Default |

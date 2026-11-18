@@ -32,6 +32,12 @@ when the output is untrusted or the session is, with the session's task in its p
 replaced by a text reference and `structuredContent.staged` lists `{uri, artifact, mediaType, size}`. A blob
 that cannot be stored withholds the result.
 
+Reconciliation (§10.6, INV-08, [ADR-0033](../../docs/adr/0033-reconciling-in-doubt-actions.md)): `reconcile(id)` asks an
+`in_doubt` action's connector by idempotency key (`succeeded` → succeeded, `not_found` → failed, anything else
+leaves it `in_doubt` with one open `action_in_doubt` alert), `reconcile_in_doubt()` does every one, and
+`resolve(id, happened, client)` records the user's answer. None of them calls the tool. While an action is
+`in_doubt`, `handle` refuses an external call with the same payload hash, recording and running nothing.
+
 Redaction (INV-05, S-077b): last at that delivery point, `redact_result` replaces every registered secret and
 credential-shaped string (`sk-…`, `Bearer …`, JWTs) in the result's text and structured content with
 `[REDACTED]`, so a tool that echoes a credential cannot hand it to the session.

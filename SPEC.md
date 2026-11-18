@@ -530,6 +530,8 @@ proposed → awaiting_approval → approved → executing → succeeded | failed
 
 The action record is written **before** execution and updated after (outbox pattern). On restart, any action left in `executing` becomes `in_doubt`. An `in_doubt` action is resolved by the connector's `reconcile` capability (for mail: look for the message by its idempotency header in Sent) or, failing that, by asking the user. It is never retried blindly (INV-08).
 
+`[DEFAULT]` (ADR-0033): the runtime reconciles `in_doubt` actions at boot, before any task runs again; `not_found` settles an action as not having happened. While an action is `in_doubt`, the gateway refuses an identical one (same payload hash); the user answers what no connector can settle with `action.resolve`.
+
 ### 10.7 Controls
 
 The user can pause a Chum or the whole runtime, cancel a task, void a pending action, revoke a grant and disconnect a connector, from any client, at any time.
@@ -851,6 +853,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — reconciling in-doubt actions (2026-11-18, S-078a)
+
+§10.6 did not say when reconciliation runs or what prevents a duplicate meanwhile. ADR-0033 decides: at boot before any task runs again; `not_found` means it did not happen; an identical action is refused while one is `in_doubt`; the user answers what no connector can settle with `action.resolve`.
 
 ### v0.6 clarification — skills, memory and connectors in the Client API (2026-11-18, S-074)
 

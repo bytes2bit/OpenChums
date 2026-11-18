@@ -12,7 +12,7 @@ packages as `builtin`), `EventRouter` + `EventIntake`, `ConnectorRuntime` (own d
 boots enabled connectors. It composes the `SessionManager` when `DaemonOptions.engine` is set (sessions get
 `chums/<chum>/workspace/<session>` and their own gateway endpoint), starts the `Coordinator` on the tokio
 runtime (logs `task.recovered`, `task.started`, `task.waiting`, `task.turn_finished`, `task.run_failed`)
-and the `Scheduler`, which kicks the coordinator (logs `scheduler.tasks_created`,
+after reconciling every `in_doubt` action (ADR-0033, logs `actions.reconciled`), and the `Scheduler`, which kicks the coordinator (logs `scheduler.tasks_created`,
 `scheduler.trigger_failed`), and logs `daemon.ready`. `Daemon::shutdown` stops the scheduler, the
 coordinator, engine sessions, gateway, connectors and event endpoint and releases the lock. `Logger` writes
 one redacted JSON object per line. `RandomIds` makes time-ordered random IDs. `StartError::exit_code`: 2

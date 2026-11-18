@@ -685,3 +685,102 @@ async fn inv_05_a_tool_that_echoes_a_credential_delivers_it_redacted() {
         json!(["[REDACTED]", "fine"])
     );
 }
+#[tokio::test]
+async fn inv_08_an_in_doubt_action_is_reconciled_and_never_retried() {
+    use openchums_testkit::{FakeOutcome, FakeReconcile};
+    let f = Fixture::new();
+    f.grant(json!({"dailyLimit": 10}));
+    let run = |outcome, rows: u64| {
+        f.conn.script([outcome]);
+        f.pipeline
+            .handle(f.call(write(), json!({"path":"reports/daily.xlsx","rows":rows})))
+    };
+    let in_doubt_alerts_resolved = || {
+        f.alerts()
+            .iter()
+            .filter(|a| a.kind == AlertKind::ActionInDoubt)
+            .all(|a| a.state == AlertState::Resolved)
+    };
+    // The effect happened but its answer was lost: the provider has it.
+    run(FakeOutcome::LostAfterEffect, 1).await.unwrap();
+    // Lost before the provider saw it: no record.
+    run(FakeOutcome::Lost, 2).await.unwrap();
+    let actions = f.actions();
+    assert_eq!(actions.len(), 2);
+    assert!(actions.iter().all(|a| a.state == ActionState::InDoubt));
+    let calls = f.calls().len();
+    // Repeating an identical action while its outcome is unknown is refused; nothing is recorded or run.
+    let again = f
+        .pipeline
+        .handle(f.call(write(), json!({"path":"reports/daily.xlsx","rows":1})))
+        .await
+        .unwrap();
+    assert!(again.is_error);
+    assert_eq!(status(&again), Some("refused"));
+    assert_eq!(f.actions().len(), 2);
+    assert_eq!(f.calls().len(), calls);
+
+    let settled = f.pipeline.reconcile_in_doubt().await.unwrap();
+    let states: Vec<ActionState> = settled.iter().map(|a| a.state).collect();
+    assert_eq!(states, [ActionState::Succeeded, ActionState::Failed]);
+    assert!(
+        settled[0]
+            .outcome
+            .as_ref()
+            .unwrap()
+            .as_str()
+            .contains("it happened")
+    );
+    // Reconciling asked the provider by idempotency key and executed nothing again.
+    assert_eq!(f.calls().len(), calls);
+    let asked: Vec<String> = f
+        .conn
+        .reconciled()
+        .iter()
+        .map(|c| c.idempotency_key.clone())
+        .collect();
+    let keys: Vec<String> = actions.iter().map(|a| a.idempotency_key.to_string()).collect();
+    assert_eq!(asked, keys);
+    assert!(in_doubt_alerts_resolved());
+    // Settled as not having happened, the same action may be tried again, once.
+    let retried = run(FakeOutcome::Succeed, 2).await.unwrap();
+    assert!(!retried.is_error);
+    assert_eq!(f.calls().len(), calls + 1);
+
+    // A connector that cannot tell leaves it to the user: one open question, still nothing retried.
+    f.conn.set_reconcile(FakeReconcile::Unknown);
+    run(FakeOutcome::LostAfterEffect, 3).await.unwrap();
+    let id = f
+        .actions()
+        .into_iter()
+        .find(|a| a.state == ActionState::InDoubt)
+        .unwrap()
+        .id;
+    let calls = f.calls().len();
+    for _ in 0..2 {
+        assert_eq!(
+            f.pipeline.reconcile(&id).await.unwrap().state,
+            ActionState::InDoubt
+        );
+    }
+    // A check that fails proves nothing either way.
+    f.conn.set_reconcile(FakeReconcile::Error);
+    assert_eq!(
+        f.pipeline.reconcile(&id).await.unwrap().state,
+        ActionState::InDoubt
+    );
+    assert_eq!(f.calls().len(), calls);
+    let open = f
+        .alerts()
+        .into_iter()
+        .filter(|a| a.kind == AlertKind::ActionInDoubt && a.state != AlertState::Resolved)
+        .count();
+    assert_eq!(open, 1);
+    let answered = f.pipeline.resolve(&id, false, &client_id()).unwrap();
+    assert_eq!(answered.state, ActionState::Failed);
+    assert!(in_doubt_alerts_resolved());
+    assert!(
+        f.pipeline.resolve(&id, true, &client_id()).is_err(),
+        "settled once"
+    );
+}

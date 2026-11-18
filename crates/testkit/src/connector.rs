@@ -34,6 +34,8 @@ pub enum FakeReconcile {
     Truthful,
     /// Always `unknown`, like a connector that cannot reconcile.
     Unknown,
+    /// The check itself fails (the provider is unreachable).
+    Error,
 }
 
 #[derive(Default)]
@@ -166,6 +168,10 @@ impl ConnectorClient for FakeConnector {
             let mode = s.reconcile;
             s.reconciled.push(call);
             Ok(match (mode, happened) {
+                (FakeReconcile::Error, _) => {
+                    return Err(ErrorEnvelope::new(ErrorCode::Unavailable, "provider unreachable")
+                        .expect("non-empty message"));
+                }
                 (FakeReconcile::Unknown, _) => ReconcileOutcome::Unknown,
                 (FakeReconcile::Truthful, true) => ReconcileOutcome::Succeeded,
                 (FakeReconcile::Truthful, false) => ReconcileOutcome::NotFound,

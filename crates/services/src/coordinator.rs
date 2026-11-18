@@ -80,6 +80,9 @@ pub struct Coordinator {
     pass: Mutex<()>,
 }
 
+/// Action states that wait for the user's decision before their task may continue.
+const AWAITING_USER: [ActionState; 2] = [ActionState::Proposed, ActionState::AwaitingApproval];
+
 fn internal(message: &str) -> ErrorEnvelope {
     ErrorEnvelope::new(ErrorCode::Internal, message).expect("non-empty message")
 }
@@ -132,6 +135,22 @@ impl Coordinator {
                 let next = transition_task(
                     &task,
                     TaskState::Ready,
+                    TransitionOptions {
+                        at: now,
+                        blocked: None,
+                    },
+                )?
+                .task;
+                self.d.tasks.update(&next)?;
+            }
+        }
+
+        // A task that waited for the user continues once nothing is left to decide (§6.1).
+        for task in self.d.tasks.list_by_state(&[TaskState::WaitingApproval], None)? {
+            if !is_paused(&task.chum_id) && !self.waits_for_user(&task)? {
+                let next = transition_task(
+                    &task,
+                    TaskState::Running,
                     TransitionOptions {
                         at: now,
                         blocked: None,
@@ -434,7 +453,10 @@ impl Coordinator {
                 .filter(|s| s.state == SessionState::Active),
             None => None,
         };
-        let resumed = owner.is_some() || !self.d.sessions.list_by_task(id)?.is_empty();
+        // A task that already had a session or proposed an action continues rather than starts over.
+        let resumed = owner.is_some()
+            || !self.d.sessions.list_by_task(id)?.is_empty()
+            || !self.task_actions(&task)?.is_empty();
         let session = match owner {
             Some(s) => s.id,
             None => {
@@ -477,7 +499,7 @@ impl Coordinator {
             let awaiting = self
                 .task_actions(&current)?
                 .iter()
-                .any(|a| matches!(a.state, ActionState::Proposed | ActionState::AwaitingApproval));
+                .any(|a| AWAITING_USER.contains(&a.state));
             let verdict = task_turn_verdict(&current, &turn.result, awaiting);
             let next = match apply_verdict(&current, &verdict, now)? {
                 Some(next) => next,
@@ -518,6 +540,14 @@ impl Coordinator {
             .into_iter()
             .filter(|a| a.task_id == task.id)
             .collect())
+    }
+
+    /// Whether one of the task's actions waits for the user's decision (§10.4).
+    fn waits_for_user(&self, task: &Task) -> PortResult<bool> {
+        Ok(self
+            .task_actions(task)?
+            .iter()
+            .any(|a| AWAITING_USER.contains(&a.state)))
     }
 
     /// Store the session's reply as a Chum message, or a marker when the turn said nothing.

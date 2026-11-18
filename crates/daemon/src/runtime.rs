@@ -545,6 +545,15 @@ impl Daemon {
                 }
             })),
         });
+        // Actions whose outcome is unknown are reconciled before any task runs again (§10.6, INV-08).
+        match pipeline.reconcile_in_doubt().await {
+            Ok(settled) if !settled.is_empty() => log.info(
+                "actions.reconciled",
+                json!({"actions": settled.iter().map(|a| json!({"action": a.id, "state": a.state})).collect::<Vec<_>>()}),
+            ),
+            Ok(_) => {}
+            Err(e) => log.warn("actions.reconcile_failed", json!({"message": e.message()})),
+        }
         scheduler.start().map_err(store)?;
         coordinator.start().map_err(store)?;
 

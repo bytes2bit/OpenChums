@@ -687,3 +687,75 @@ async fn a_task_with_an_action_awaiting_approval_waits_and_resumes_with_the_deci
     );
     c.stop();
 }
+
+/// A task recovered after a restart continues in its session, told that an action's outcome is unknown
+/// (ADR-0025, ADR-0033; the gateway refuses to repeat that action until it is settled). A task waiting for
+/// the user continues on the next pass once nothing is left to decide.
+#[tokio::test]
+async fn a_recovered_task_is_told_of_its_in_doubt_action_and_a_decided_wait_resumes() {
+    let r = Rig::new();
+    r.behave(|_| vec![FakeStep::Say("Checked; nothing to redo.".into())]);
+    let action = |id: &str, task: &TaskId, state: &str| -> Action {
+        serde_json::from_value(json!({"id": id, "chumId": "chum_000001", "taskId": task,
+            "sessionId": "ses_000200", "tool": "mail.send", "effectClass": "external.irreversible",
+            "destination": "boss@example.test", "payloadHash": "c".repeat(64),
+            "idempotencyKey": format!("openchums-{id}"), "state": state, "tainted": false,
+            "createdAt": r.sc.clock.now(), "updatedAt": r.sc.clock.now()}))
+        .unwrap()
+    };
+    let to = |t: &Task, s: TaskState| {
+        transition_task(
+            t,
+            s,
+            TransitionOptions {
+                at: r.sc.clock.now(),
+                blocked: None,
+            },
+        )
+        .unwrap()
+        .task
+    };
+    // A task left running by a dead process, its send in doubt.
+    let sent = r.task("Send the report", json!({}));
+    let running = to(&to(&r.get(&sent), TaskState::Ready), TaskState::Running);
+    r.sc.repos.tasks.update(&running).unwrap();
+    let mut doubt = action("act_000200", &sent.id, "in_doubt");
+    doubt.outcome = Some(Text::new("outcome unknown: the call did not complete").unwrap());
+    r.sc.repos.actions.insert(&doubt).unwrap();
+    // A task waiting for the user's decision on another send.
+    let asks = r.task("Send the summary", json!({}));
+    let waiting = to(
+        &to(&to(&r.get(&asks), TaskState::Ready), TaskState::Running),
+        TaskState::WaitingApproval,
+    );
+    r.sc.repos.tasks.update(&waiting).unwrap();
+    let pending = action("act_000201", &asks.id, "awaiting_approval");
+    r.sc.repos.actions.insert(&pending).unwrap();
+
+    let c = r.coordinator(limits(4, 4), true);
+    c.start().unwrap();
+    r.until("the recovered task to finish", || {
+        r.get(&sent).state == TaskState::Succeeded
+    })
+    .await;
+    let prompt = r.engine.calls()[0].text.clone();
+    assert!(
+        prompt.contains("act_000200 mail.send \u{2192} boss@example.test: in_doubt (outcome unknown"),
+        "{prompt}"
+    );
+    assert!(prompt.ends_with("did not complete)"), "{prompt}");
+    assert_eq!(r.get(&asks).state, TaskState::WaitingApproval);
+    assert_eq!(r.engine.calls().len(), 1);
+
+    // The user decides; the next pass continues the waiting task.
+    let mut denied = pending.clone();
+    denied.state = ActionState::Denied;
+    r.sc.repos.actions.update(&denied, pending.state).unwrap();
+    c.tick().unwrap();
+    r.until("the decided task to finish", || {
+        r.get(&asks).state == TaskState::Succeeded
+    })
+    .await;
+    assert!(r.engine.calls()[1].text.contains("act_000201 mail.send"));
+    c.stop();
+}

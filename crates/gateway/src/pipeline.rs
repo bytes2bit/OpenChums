@@ -138,6 +138,27 @@ impl ActionPipeline {
                 Some(json!({"status":"refused"})),
             ));
         }
+        // An identical action whose outcome is unknown is not repeated until it is settled: by the
+        // connector's reconciliation or the user's answer (§10.6, INV-08, ADR-0033).
+        if is_external_effect(effect) {
+            let hash = payload_hash(&content);
+            if let Some(doubt) = self
+                .d
+                .actions
+                .list_by_state(&[ActionState::InDoubt], Some(&call.session.chum_id))?
+                .into_iter()
+                .find(|a| a.payload_hash == hash)
+            {
+                return Ok(text(
+                    format!(
+                        "Nothing was done: whether the identical {} ({}) happened is still unknown, so it is not repeated until that is settled. Do not retry.",
+                        doubt.tool, doubt.id
+                    ),
+                    true,
+                    Some(json!({"status":"refused","reason":"in_doubt","actionId":doubt.id})),
+                ));
+            }
+        }
         let decision = self.decide(&call.session, &call.tool, &content, effect)?;
         let (result, from_connector) = if !is_external_effect(effect) {
             self.run_internal(&call.session, &call.tool, &content, effect, &decision, client)
@@ -322,6 +343,130 @@ impl ActionPipeline {
         );
         Ok(denied)
     }
+    /// Settle an `in_doubt` action with its connector's `reconcile` (§10.6, INV-08): `succeeded` when the
+    /// provider has the effect, `failed` when it has no record of it. When the connector cannot tell or is
+    /// unavailable, the action stays `in_doubt` and the user is asked; it is never retried.
+    pub async fn reconcile(&self, id: &ActionId) -> PortResult<Action> {
+        let a = self.get(id)?;
+        if a.state != ActionState::InDoubt {
+            return Ok(a);
+        }
+        let (content, tool) = self.load(&a)?;
+        let outcome = match (self.d.executor)(tool_namespace(&a.tool), &Self::session_of(&a)) {
+            Some(client) => client
+                .reconcile(ConnectorToolCall {
+                    connector: tool_namespace(&tool.name).into(),
+                    tool: tool.name.as_str().split_once('.').unwrap().1.into(),
+                    arguments: content.payload.as_object().cloned().unwrap_or_default(),
+                    idempotency_key: a.idempotency_key.as_str().into(),
+                    effect: a.effect_class,
+                })
+                .await
+                .unwrap_or(ReconcileOutcome::Unknown),
+            None => ReconcileOutcome::Unknown,
+        };
+        let (to, why) = match outcome {
+            ReconcileOutcome::Succeeded => (
+                ActionState::Succeeded,
+                "reconciled: the provider has it, so it happened",
+            ),
+            ReconcileOutcome::NotFound => (
+                ActionState::Failed,
+                "reconciled: the provider has no record of it, so it did not happen",
+            ),
+            ReconcileOutcome::Unknown => {
+                self.ask_about(&a)?;
+                return Ok(a);
+            }
+        };
+        let settled = transition_action(&a, to, self.d.clock.now(), Some(why.into()))?;
+        self.d
+            .tx
+            .transaction(&mut || {
+                self.d.actions.update(&settled, a.state)?;
+                self.resolve_alerts_of(&settled)?;
+                self.audit_action(&settled, "action.reconcile", json!({"kind":"runtime"}))
+            })
+            .or_else(|e| self.settled_elsewhere(id, a.state, e).map(|_| ()))?;
+        self.get(id)
+    }
+
+    /// Reconcile every `in_doubt` action; at boot, before any task runs again.
+    pub async fn reconcile_in_doubt(&self) -> PortResult<Vec<Action>> {
+        let mut out = vec![];
+        for a in self.d.actions.list_by_state(&[ActionState::InDoubt], None)? {
+            out.push(self.reconcile(&a.id).await?);
+        }
+        Ok(out)
+    }
+
+    /// The user's answer for an `in_doubt` action no reconciliation settled: it happened or it did not.
+    pub fn resolve(&self, id: &ActionId, happened: bool, client_id: &ClientId) -> PortResult<Action> {
+        let a = self.get(id)?;
+        let settled = transition_action(
+            &a,
+            if happened {
+                ActionState::Succeeded
+            } else {
+                ActionState::Failed
+            },
+            self.d.clock.now(),
+            Some(
+                if happened {
+                    "the user confirmed it happened"
+                } else {
+                    "the user confirmed it did not happen"
+                }
+                .into(),
+            ),
+        )?;
+        self.d.tx.transaction(&mut || {
+            self.d.actions.update(&settled, a.state)?;
+            self.resolve_alerts_of(&settled)?;
+            self.audit_action(
+                &settled,
+                "action.resolve",
+                json!({"kind":"client","id":client_id}),
+            )
+        })?;
+        Ok(settled)
+    }
+
+    /// Raise an `action_in_doubt` alert unless one is already open for the action.
+    fn ask_about(&self, a: &Action) -> PortResult<()> {
+        let open = self
+            .d
+            .alerts
+            .list_by_chum(&a.chum_id, Some(&[AlertState::Unread, AlertState::Seen]))?
+            .iter()
+            .any(|x| x.kind == AlertKind::ActionInDoubt && x.action_id.as_ref() == Some(&a.id));
+        if open {
+            return Ok(());
+        }
+        let alert = self.make_alert(
+            a,
+            "action_in_doubt",
+            &format!("Did {} happen?", a.tool),
+            "Its outcome is unknown and the connector cannot check. Nothing will be retried until you say whether it happened.",
+        )?;
+        self.d.tx.transaction(&mut || self.d.alerts.insert(&alert))
+    }
+
+    /// Resolve the open alerts about an action once it is settled.
+    fn resolve_alerts_of(&self, a: &Action) -> PortResult<()> {
+        for mut alert in self
+            .d
+            .alerts
+            .list_by_chum(&a.chum_id, Some(&[AlertState::Unread, AlertState::Seen]))?
+        {
+            if alert.action_id.as_ref() == Some(&a.id) && alert.kind == AlertKind::ActionInDoubt {
+                alert.state = AlertState::Resolved;
+                self.d.alerts.update(&alert)?;
+            }
+        }
+        Ok(())
+    }
+
     pub async fn reconsider(&self, id: &ActionId) -> PortResult<Action> {
         let a = self.get(id)?;
         if !matches!(a.state, ActionState::Proposed | ActionState::Approved) {

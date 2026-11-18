@@ -1,6 +1,6 @@
 # Progress
 
-Next step: **S-080** (source spike in a temporary upstream checkout: pin a commit, inventory the harness, verify extraction; M3).
+Next step: **S-080**, pending the owner's reference deployment OS (D-27). The local M3 branch starts at `4d8fb29`.
 
 **M2 reached** (2026-11-18): SC-04 to SC-11 pass against the composed daemon (`crates/daemon/tests/scenarios_m2.rs`), the user acting through the typed SDK and sessions calling tools through the real gateway; SC-06 runs on the fake engine (its live OS-sandbox half is M3). The Client API (S-070 to S-074), client SDK (S-075) and `openchums` CLI (S-076) are in place.
 
@@ -102,6 +102,7 @@ ADR-0010 are superseded records from the TypeScript period.
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
 | --- | --- | --- | --- |
+| S-080 | 2026-11-18 | PLAN §4 lists the reference deployment OS as owner input for the source spike. AGENTS.md identifies the CachyOS development machine. SPEC §18 still lists the deployment OS as open. The choice determines which worker isolation implementation and limitations to assess for E2. | Owner identifies the reference deployment OS. |
 
 ## Decisions made along the way
 | ADR | Step | One-line summary |

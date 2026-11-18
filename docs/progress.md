@@ -105,7 +105,8 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-081c | 855bb6a | 2026-11-18 | Extracted Responses event and usage decoding. The independent harness and tests type-check for Windows MSVC using the owner-authorized Rust target. |
 | S-081d | 26f0e0d | 2026-11-18 | Headless stdio process and signed-out capability handshake. Corrupt input closes the bridge with content-free diagnostics. Authenticated turns and worker enforcement remain pending. |
 | S-081e | b04d145 | 2026-11-18 | Verified the bridge and its tests type-check for Windows MSVC. Measured executable linking and composed daemon build prerequisites below. |
-| S-081f | (this) | 2026-11-18 | Cross-linked the bridge and all three harness test executables for Windows x64. Compiled bundled SQLite with the Microsoft headers. Removing the SDK import path, CRT library path or C include flags independently broke the corresponding build. |
+| S-081f | 23498e0 | 2026-11-18 | Cross-linked the bridge and all three harness test executables for Windows x64. Compiled bundled SQLite with the Microsoft headers. Removing the SDK import path, CRT library path or C include flags independently broke the corresponding build. |
+| S-081g | (this) | 2026-11-18 | Extracted subscription model discovery and account headers (ADR-0036). Five tests exercise the trusted client using synthetic credentials and a loopback server. Fifteen temporary mutations broke their intended tests. No live discovery has run. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

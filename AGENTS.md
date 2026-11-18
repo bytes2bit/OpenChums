@@ -76,7 +76,7 @@ Extend this table in the same commit that introduces a path.
 | `connectors/files` (`openchums-connector-files`, bin of the same name) | present | builtin Files connector: a standalone standard MCP server crate (`rmcp`) with its package manifest in `package/` |
 | `connectors/<name>` | planned (M7) | further builtin connectors, each a standalone standard MCP server crate |
 | `harness/bridge` (`openchums-bridge`) | present (S-081d) | private stdio child, signed-out capabilities, shared bounded IPC |
-| `harness/`, `harness/codex-api` | present (S-081b) | separate checked Cargo workspace and lockfile, upstream licence/notices and reduced transport modules (quota and Responses event parsing) |
+| `harness/`, `harness/codex-api` | present (S-081b) | separate checked Cargo workspace and lockfile, upstream licence/notices and reduced transport modules (subscription model discovery over native TLS, quota and Responses event parsing) |
 
 ### Why this layout
 

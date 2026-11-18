@@ -41,3 +41,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0033](0033-reconciling-in-doubt-actions.md) Reconciling in-doubt actions before any retry | §10.6, INV-08 / S-078 | Default |
 | [0034](0034-reference-platforms-and-harness-extraction.md) Reference platforms and module-level extraction | D-04, D-27 / S-080 | Owner platforms, default extraction |
 | [0035](0035-headless-bridge-framing.md) Bounded length-prefixed bridge frames and turn correlation | D-04, D-10 / S-081a | Default |
+| [0036](0036-subscription-model-catalog.md) Subscription model discovery | D-33, INV-05, E6 / S-081g | Default |

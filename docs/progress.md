@@ -1,6 +1,6 @@
 # Progress
 
-Next step: **S-080**, pending the owner's reference deployment OS (D-27). The local M3 branch starts at `4d8fb29`.
+Next step: **S-081** (physical import and independent build) on the local `m3` branch. Windows is primary and Linux is fully supported (D-27).
 
 **M2 reached** (2026-11-18): SC-04 to SC-11 pass against the composed daemon (`crates/daemon/tests/scenarios_m2.rs`), the user acting through the typed SDK and sessions calling tools through the real gateway; SC-06 runs on the fake engine (its live OS-sandbox half is M3). The Client API (S-070 to S-074), client SDK (S-075) and `openchums` CLI (S-076) are in place.
 
@@ -98,11 +98,12 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-078a | 532e6e3 | 2026-11-18 | SC-10 groundwork (ADR-0033, SPEC §10.6 default): `ActionPipeline::reconcile`/`reconcile_in_doubt` ask the connector by idempotency key (`succeeded` → succeeded, `not_found` → failed; unknown, a failed check or no connector leave it `in_doubt` with one `action_in_doubt` alert), `resolve` records the user's answer; none calls the tool. While an action is `in_doubt` the gateway refuses an identical one (same payload hash). The daemon reconciles at boot before the scheduler and coordinator run. Coordinator: each pass resumes a `waiting_approval` task with nothing left to decide; a task that already proposed actions continues rather than starts over (its prompt lists in-doubt actions too). A first design that held tasks while an action was in doubt broke SC-02 and contradicted ADR-0025, so it was replaced by the duplicate guard; SC-02 is unchanged. `FakeReconcile::Error` added to testkit. `inv_08_an_in_doubt_action_is_reconciled_and_never_retried`, `a_recovered_task_is_told_of_its_in_doubt_action_and_a_decided_wait_resumes`; 8 mutations killed (one survivor fixed by testing a failing check). |
 | S-078b | b2fbc3e | 2026-11-18 | `action.resolve {actionId, outcome?}` (ADR-0033; SPEC §12.2 action row): only for an `in_doubt` action; without an outcome the runtime reconciles again (an unanswerable one raises the user's question), with `succeeded`/`failed` the user's word settles it, resolves its alert and is audited with the client; a waiting task with nothing left continues. `ActionControl::reconcile`/`resolve`. `action_resolve_reconciles_again_or_takes_the_users_word`; 3 mutations killed (the state guard first survived on a settled action and is now checked on a pending one). |
 | S-078 | b5eb09f | 2026-11-18 | **M2.** `scenarios_m2.rs` adds `sc_06_…` (offline: a session's spec holds only its gateway endpoint, token and workspace; `shell.exec`/`files.write` do not exist; the one effect is the gateway-recorded, alerted action; the session token opens neither the Client API nor the event intake, and after the session closes reaches nothing), `sc_10_…` twice (an effect whose answer was lost is reconciled at boot before the resumed session's first turn, which hears `succeeded (reconciled …)`, and nothing is sent again; when no connector can tell, the blind repeat is refused unrecorded and the user settles it with `action.resolve`) and `sc_11_…` (phone and laptop clients: the same conversation with the phone's client id, task and pending approval; the laptop approves; the phone resumes from its last sequence number and receives exactly the missed events, gap-free). `Local::restart` restarts on the same home. 4 mutations killed. |
+| S-080a | 3103fc6 | 2026-11-18 | Recorded the D-27 owner input needed for the source spike. |
+| S-080 | (this) | 2026-11-18 | ADR-0034 and pinned source audit. The 97-package upstream graph and E1–E6 source anchors are reproducible with `cargo xtask source-spike`. Native and live tests remain outstanding. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
 | --- | --- | --- | --- |
-| S-080 | 2026-11-18 | PLAN §4 lists the reference deployment OS as owner input for the source spike. AGENTS.md identifies the CachyOS development machine. SPEC §18 still lists the deployment OS as open. The choice determines which worker isolation implementation and limitations to assess for E2. | Owner identifies the reference deployment OS. |
 
 ## Decisions made along the way
 | ADR | Step | One-line summary |
@@ -132,6 +133,7 @@ ADR-0010 are superseded records from the TypeScript period.
 | 0031 | S-076 | `openchums` CLI: protocol + SDK + daemon library only; `init` pairs locally and stores the token 0600 in the home; runtime found by `client-api.url`; `start` runs it in the foreground; `approve` binds to the card's hash. |
 | 0032 | S-077a | In-process connectors (`DaemonOptions.in_process_connectors`): scripted `ConnectorClient`s served through the real gateway and pipeline for scenarios and embedders; never set in production. |
 | 0033 | S-078a | In-doubt actions: reconciled at boot before any task runs; `not_found` = did not happen; an identical action is refused while one is in doubt; tasks continue (ADR-0025) told of it; the user answers with `action.resolve`. |
+| 0034 | S-080 | Windows first and Linux fully supported. Extract selected Codex modules, verify the worker boundary natively on each reference OS. |
 
 ## Notes for the next session
 - Work happens on `main` (M1 and M2 were fast-forwarded into it on 2026-11-18). The private remote `origin` (`mehdii000/OpenChums`) is pushed only when the owner asks; never push anywhere public (D-28).

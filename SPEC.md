@@ -801,6 +801,7 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 | D-03 | Read-only work and internal memory updates are autonomous; external writes alert the user. |
 | D-04 | Source fork of `openai/codex`; extract/use only the harness and required dependencies. No upstream CLI/TUI, GUI, App Server or unrelated product features. The internal engine interface supports testing and integration, not substitution for the fork. |
 | D-05 | Use standard MCP and official SDKs. No MCP fork/private dialect. Existing MCP servers remain usable; OpenChums connector helpers and metadata are optional layers. |
+| D-27 | Reference deployment targets Windows first and fully supports Linux. Verify E2 separately on each OS. Use the §4.3 fallback whenever worker isolation cannot be enforced (ADR-0034). |
 | D-33 | Initial provider is OpenAI, using an eligible ChatGPT subscription through retained Codex auth/transport. Other providers and API-key billing are outside initial scope. |
 | D-34 | Configurable `gpt-luna-6` base; dynamically raise supported reasoning effort and/or use GPT-6.1 Terra or GPT-6.2 Sol (ADR-0026) when needed. No Astra. Validate exact IDs and account access. |
 | D-35 | OpenAI-tuned caching and bounded per-model continuations are required to reduce routine subscription usage. Measure actual behavior; never assume cross-model cache transfer or API discounts equal subscription quota savings. |
@@ -838,7 +839,6 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 | D-24 | Quiet hours, alert priority, and whether approvals can be given from notification channels | Notification connector polish in M7 |
 | D-25 | Container isolation for untrusted connector code | Third-party connector distribution |
 | D-26 | Gmail or Outlook first? Which account type? | Mail connector in M7 |
-| D-27 | Host OS of the reference deployment, and whether the engine sandbox (E2) is enforceable there | M3 on that OS |
 | D-28 | Licence/distribution terms for OpenChums-authored code, while preserving upstream licences/notices for extracted code | First public push; upstream attribution cannot wait for this decision |
 | D-30 | Reconcile with the unread original attachment | Any claim that this spec is complete |
 | D-31 | Visual identity: mascot, animation, themes, voices, identity sharing | Rich clients in M8 |
@@ -853,6 +853,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 owner clarification — reference deployment platforms (S-080)
+
+Windows is the primary target and Linux is fully supported. Native E2 enforcement remains a verification gate on both.
 
 ### v0.6 clarification — reconciling in-doubt actions (2026-11-18, S-078a)
 

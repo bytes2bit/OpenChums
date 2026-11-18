@@ -54,6 +54,7 @@ Extend this table in the same commit that introduces a path.
 | Path | Status | Logical components (PLAN names) |
 | --- | --- | --- |
 | `SPEC.md`, `PLAN.md`, `README.md` | present | contract, plan |
+| `docs/upstream/` | present | pinned extraction inventory, source evidence and Cargo dependency graph |
 | `docs/` | present | progress log, ADRs, generated docs, upstream provenance |
 | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, `rustfmt.toml` | present | root workspace (`crates/*`, `connectors/*`, `xtask`), pinned toolchain (1.99.1), `cargo xtask` alias |
 | `xtask/` | present | repository tooling: `check`, `deps`, `gen`, `check-commits` |
@@ -80,7 +81,7 @@ Extend this table in the same commit that introduces a path.
 
 - **Upstream shape.** `openai/codex` is a 174-crate Cargo workspace (`codex-rs/`, Rust 1.99.1). The
   `codex-core` + `codex-login` closure is 97 crates. It excludes `cli`, `tui`, `exec` and `app-server` but includes
-  the `codex-app-server-protocol` *types* crate (flagged for S-080). The harness stays a **separate** Cargo
+  the `codex-app-server-protocol` *types* crate (flagged for S-080). ADR-0034 selects a module-level extraction for Windows (primary) and Linux. The harness stays a **separate** Cargo
   workspace under `harness/`, which keeps upstream pins, lints and the lockfile isolated (easier rebases, no
   `links` conflicts such as `libsqlite3-sys`). The bridge crate there depends on `openchums-protocol` by path.
   The daemon runs the bridge as a child process over a versioned IPC contract using those shared types.
@@ -133,6 +134,7 @@ installed on this machine). The repository has no Node or pnpm.
 | Command | Status | Does |
 | --- | --- | --- |
 | `cargo xtask check` | present | The gate for every commit: `deps` → `gen --check` → `fmt --check` → `clippy --workspace --all-targets -D warnings` → `test --workspace`. Offline once dependencies are fetched. |
+| `cargo xtask source-spike <upstream-checkout>` | present | Reproduce the pinned S-080 source and dependency audit offline. |
 | `cargo xtask deps` | present | Enforces the dependency rules above (crate graph via `cargo metadata` + `core` source scan); its own tests show illegal dependencies fail. |
 | `cargo xtask gen [--root <directory>]` | present | Regenerates `docs/generated/` (entity JSON Schema + Markdown) from `openchums-protocol`. Commit the output. |
 | `cargo xtask gen --check` | present | Fails if generated files are stale (part of `check`). |

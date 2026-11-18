@@ -1,0 +1,28 @@
+licence	LICENSE	4606e72e042564097e8780d66c1d4dcb611869bd	Apache License
+licence	NOTICE	2805899d56d0332d175cfc613c67d45d6f006db7	Ratatui
+E1	codex-rs/core/src/tools/router.rs	f1121af3b5495d6fee2b65279600972ce8fb3b0d	dispatch_tool_call_with_state
+E1	codex-rs/core/src/tools/handlers/mcp.rs	b386b3e8957495b441261d22ffe123743ebaf6ef	McpHandlerDefinition
+E2-linux	codex-rs/linux-sandbox/src/bwrap.rs	f822a6daec315aef18fe58e662b2ab3c22cf600d	--unshare-net
+E2-linux	codex-rs/linux-sandbox/src/seccomp.rs	210c1f4dc158da13ea54e8a587d0168c0817fb29	seccomp
+E2-linux	codex-rs/linux-sandbox/src/launcher.rs	49256a9755284a1fd51e4c7d4ba8c687dd4d2532	exec_system_bwrap
+E2-windows	codex-rs/mxc-sandbox/src/availability.rs	5e32aea948dcbcc3ce2069c371655ba9e1d8bb6b	ProcessSecurityEnvironmentApi::load
+E2-windows	codex-rs/mxc-sandbox/src/policy.rs	be227e1ced766a101382aab9088fe9e1df2ebaf6	NetworkAction::Deny
+E2-windows	codex-rs/mxc-sandbox/src/native.rs	b0657fd3c1e27813c1e561e8486aa570af9f07a3	supports_native_denied_paths
+E2-windows	codex-rs/mxc-sandbox/README.md	bf4cd0fd0de957b92a94010d13c1315c54e33aff	Hard-link names retain independent path permissions
+E3	codex-rs/core/src/tools/orchestrator.rs	9ba96e57eea42bcd988b1d4d257d92149a50cc3a	request_approval(action
+E3	codex-rs/core/src/tools/approvals.rs	02d09571e043e8e7abc879d658c7880074664193	ApprovalResolutionSource
+E4	codex-rs/codex-api/src/sse/responses.rs	eafc92dd6914d00892b4cca3a862bfe6f33a0a92	input_tokens_details.unwrap_or_default()
+E4	codex-rs/codex-api/src/rate_limits.rs	4fcfc4ccd68aac340be71be3639e804e476d2ed1	resets_at: window.reset_at
+E5	codex-rs/core/src/session/turn.rs	04e3aab6c0ae27c9c01dc0f3d9ccdebe618b962f	pub(crate) async fn run_turn(
+E5	codex-rs/core/src/context_manager/sampling.rs	a576e91b6e7e7da072308d4ef7e94eed1f831514	pub(super) fn restore(
+E5	codex-rs/core/src/compact.rs	84a8b920d31e37c06284725d5a40f5be8eda096d	fn build_compacted_history(
+E6	codex-rs/login/src/device_code_auth.rs	14a8e57c2cb5c2a24aa6fe8df003a6e3e8b438e1	pub async fn complete_device_code_login(
+E6	codex-rs/login/src/server.rs	98295d8cf86be2fa2f67c37f150eff888fc1b47e	async fn exchange_code_for_tokens(
+E6	codex-rs/login/src/auth/manager.rs	4e8f825ab243034c0c10a572399fb88a929c074c	async fn refresh_and_persist_chatgpt_token(
+E6	codex-rs/login/src/auth/revoke.rs	fa82220ec76cf6913ffef0b60a85ab58c7bf3e83	async fn revoke_auth_tokens(
+E6	codex-rs/codex-api/src/endpoint/models.rs	99016987069c9d14b541a6e3a03dafe344f77e36	pub async fn list_models(
+E6	codex-rs/protocol/src/openai_models.rs	8653a1cbc9f304cec809263f1ebd3a353b4bb31b	pub supported_reasoning_levels:
+E6	codex-rs/codex-api/src/endpoint/responses.rs	e60876005d446c108c51e80d1ef5a9e6b0f96cb3	async fn stream_encoded(
+E6	codex-rs/codex-api/src/common.rs	4e6254345613bb41762d284c71de960e126fd225	pub prompt_cache_key:
+E6	codex-rs/codex-api/src/sse/responses_error.rs	b16822c14cd9a09addfad945ed660d48e90f46c0	retry_after_header
+E6	codex-rs/core/src/session/mod.rs	84408e7d19790d95ba7ac7b9c9f11e9e4fff12f8	fn get_service_tier(

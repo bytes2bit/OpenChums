@@ -34,6 +34,18 @@ pub const SECRETS_PASSPHRASE_ENV: &str = "OPENCHUMS_SECRETS_PASSPHRASE";
 /// The daemon's version, checked against connector manifests' runtime ranges.
 pub const RUNTIME_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// A connector served in this process instead of over MCP (ADR-0032): its tools join every session's tool
+/// list and its client executes them, through the same gateway, policy and outbox as any connector
+/// (INV-01). For tests and for an embedding application; production connectors are installed packages.
+#[derive(Clone)]
+pub struct InProcessConnector {
+    /// The tool namespace; neither `chum` nor an installed connector's name.
+    pub namespace: String,
+    /// Its tools, each named `<namespace>.<tool>`.
+    pub tools: Vec<ToolDescriptor>,
+    pub client: Arc<dyn ConnectorClient>,
+}
+
 /// What a daemon needs to start. Everything except the home has a production default.
 pub struct DaemonOptions {
     pub home: PathBuf,
@@ -51,6 +63,8 @@ pub struct DaemonOptions {
     /// The agent engine sessions run on. None until the Codex harness lands (M3); without one the daemon
     /// creates and schedules tasks but starts no session.
     pub engine: Option<Arc<dyn AgentEngine>>,
+    /// Connectors served in this process (ADR-0032); none in production.
+    pub in_process_connectors: Vec<InProcessConnector>,
 }
 
 impl DaemonOptions {
@@ -65,8 +79,26 @@ impl DaemonOptions {
             ids: None,
             log_sink: None,
             engine: None,
+            in_process_connectors: vec![],
         }
     }
+}
+
+fn check_in_process(all: &[InProcessConnector]) -> Result<(), StartError> {
+    let bad = |m: String| Err(StartError::new(StartErrorKind::Config, m));
+    let mut seen = std::collections::BTreeSet::new();
+    for c in all {
+        if c.namespace == RUNTIME_TOOL_NAMESPACE || c.namespace.is_empty() || !seen.insert(&c.namespace) {
+            return bad(format!(
+                "In-process connector namespace {:?} is reserved or repeated.",
+                c.namespace
+            ));
+        }
+        if let Some(t) = c.tools.iter().find(|t| tool_namespace(&t.name) != c.namespace) {
+            return bad(format!("Tool {} is outside namespace {}.", t.name, c.namespace));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -289,6 +321,8 @@ impl Daemon {
         let config = Config::load(&home.config).map_err(|e| StartError::new(StartErrorKind::Config, e.0))?;
         let sink = o.log_sink.unwrap_or_else(|| Box::new(std::io::stderr()));
         let engine = o.engine;
+        check_in_process(&o.in_process_connectors)?;
+        let in_process = Arc::new(o.in_process_connectors);
         let log = Arc::new(Logger::new(config.runtime.log_level, clock.clone(), sink));
         log.info(
             "daemon.starting",
@@ -391,6 +425,7 @@ impl Daemon {
             notifier: None,
         };
         let live = connectors.clone();
+        let served = in_process.clone();
         let pipeline = Arc::new(ActionPipeline::new(ActionPipelineDeps {
             clock: clock.clone(),
             ids: ids.clone(),
@@ -406,6 +441,8 @@ impl Daemon {
             executor: Arc::new(move |ns, session| {
                 if ns == RUNTIME_TOOL_NAMESPACE {
                     Some(runtime_tool_client(runtime_tools.clone(), session.clone()))
+                } else if let Some(c) = served.iter().find(|c| c.namespace == ns) {
+                    Some(c.client.clone())
                 } else {
                     live.client(ns)
                 }
@@ -417,10 +454,12 @@ impl Daemon {
             timers: Some(timers.clone()),
         }));
         let listed = connectors.clone();
+        let listed_here = in_process.clone();
         let dispatched = pipeline.clone();
         let gateway = Gateway::start(GatewayOptions::new(
             Arc::new(move |_| {
                 let mut tools = openchums_gateway::runtime_tools();
+                tools.extend(listed_here.iter().flat_map(|c| c.tools.clone()));
                 tools.extend(listed.tools());
                 tools
             }),

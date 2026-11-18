@@ -24,12 +24,19 @@ Client API (S-070, S-071, ADR-0027): the daemon wraps the repositories clients f
 `src/publish.rs`) so every write publishes its record on the Chum's stream inside the writer's transaction, composes
 `ClientApi` last with `work_methods` over `RuntimeHandle` (pause, `doctor` health checks, Chum directories,
 coordinator wake-ups) and `PipelineDecisions` (the pipeline's `deny`), writes `<home>/client-api.url` and stops it
-first. Contract tests in `tests/client_api.rs` check every request, result, error and event against the
-published schema (`tests/common/rpc.rs`).
+first. S-072 to S-074 add `conversation_methods` over the `Conversations` service (ADR-0028), `control_methods`
+(`action.*`, `grant.*`, `alert.*`; `PipelineDecisions` also approves, ADR-0029), `library_methods` (`skill.*`
+with `TaskSkillEvidence`, `memory.*` with corrections through `Conversations`) and `connector_methods` over
+`DaemonConnectors`, which acts as the calling client through `ConnectorRuntime` (ADR-0030). `pair_local(home,
+name)` pairs a client with local access to the home for `openchums init` (ADR-0031, `CLI_TOKEN_FILE`).
+`DaemonOptions.in_process_connectors` serves scripted connectors through the same gateway and pipeline
+(ADR-0032). Contract tests in `tests/client_api.rs` check every request, result, error and event against the
+published schema (`tests/common/rpc.rs`); `tests/sdk.rs` drives the daemon through the typed SDK.
 
 Dependencies: `protocol`, `core`, `util`, `store`, `gateway`, `connector-host`, `services`, `client-api`; `toml` 0.9.12 for
 `config.toml`; `jiff` for log timestamps; `rand` for IDs; `tokio` with `signal`. Dev-only: `testkit`,
-`engine` (the fake engine), `reqwest` (the emit endpoint in SC-03), `tempfile`.
+`engine` (the fake engine), `reqwest` (the emit endpoint in SC-03), `tempfile`, `client-sdk` (the scenario
+harness), `tokio-tungstenite` and `futures-util` (the contract-test client).
 
 Invariants: INV-05 (logs redacted, passphrase registered), INV-07 (recovery on open), INV-15 (scheduling is
 plain code), §13 (one host per home).
@@ -38,7 +45,8 @@ Validation: `cargo test -p openchums-daemon` (config, logging, IDs; `tests/openc
 against temporary homes; `tests/daemon.rs` runs `Daemon` in process on a fake clock; `tests/recovery.rs`
 kills a daemon process mid-turn with SIGKILL and restarts it, re-running its own test binary as the daemon
 with the fake engine; `tests/scenarios.rs` holds the M1 acceptance scenarios `sc_01_…` to `sc_03_…`;
-`tests/common` is the shared kill-and-restart process helper).
+`tests/in_process.rs` serves an in-process connector; `tests/common` holds the kill-and-restart process
+helper, the in-process `local_daemon` and the schema-checking RPC client).
 
 Scenarios: SC-01 (scheduled work runs with no client), SC-02 (killed mid-task, restarted, nothing lost),
 SC-03 (a duplicate event yields one task).

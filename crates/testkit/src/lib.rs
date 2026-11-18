@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 //! Deterministic offline test supports. Composition scenarios live in integration tests.
+pub mod bridge;
 mod clock;
 mod connector;
 mod home;

@@ -1,0 +1,175 @@
+//! The real bridge process for offline tests: built with its test-only `synthetic` feature and
+//! pointed at a scripted loopback Responses server (ADR-0039). No account, network or `codex`.
+use serde_json::{Value, json};
+use std::{
+    ffi::OsString,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::{Arc, Mutex, OnceLock},
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+};
+
+/// Builds `openchums-bridge --features synthetic` into its own target folder once per test process
+/// and returns the executable. Cargo's own lock serialises concurrent test binaries.
+pub fn synthetic_bridge() -> PathBuf {
+    static BUILT: OnceLock<PathBuf> = OnceLock::new();
+    BUILT
+        .get_or_init(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let harness = root.join("harness");
+            let target = harness.join("target/synthetic");
+            let status = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+                .args([
+                    "build",
+                    "--offline",
+                    "--locked",
+                    "-p",
+                    "openchums-bridge",
+                    "--features",
+                    "synthetic",
+                ])
+                .arg("--target-dir")
+                .arg(&target)
+                .current_dir(&harness)
+                .env_remove("RUSTFLAGS")
+                .status()
+                .expect("cargo runs");
+            assert!(status.success(), "the synthetic bridge did not build");
+            target
+                .join("debug")
+                .join(format!("openchums-bridge{}", std::env::consts::EXE_SUFFIX))
+        })
+        .clone()
+}
+
+/// The bridge arguments that select a synthetic Responses server.
+pub fn synthetic_args(addr: SocketAddr) -> Vec<OsString> {
+    vec!["--synthetic-responses".into(), addr.to_string().into()]
+}
+
+/// What the synthetic server answers to one request.
+pub enum Reply {
+    /// A streamed response made of these event objects.
+    Events(Vec<Value>),
+    /// An HTTP failure with this status line and JSON body.
+    Http(&'static str, Value),
+    /// Streams these events, then never completes.
+    Stall(Vec<Value>),
+}
+
+pub type Responder = Arc<dyn Fn(&Value) -> Reply + Send + Sync>;
+
+/// A scripted loopback Responses endpoint that records every request body.
+pub struct SyntheticResponses {
+    pub addr: SocketAddr,
+    pub requests: Arc<Mutex<Vec<Value>>>,
+}
+
+impl SyntheticResponses {
+    pub async fn start(responder: Responder) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let seen = requests.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let responder = responder.clone();
+                let seen = seen.clone();
+                tokio::spawn(async move {
+                    let mut head = Vec::new();
+                    while !head.ends_with(b"\r\n\r\n") {
+                        let Ok(byte) = socket.read_u8().await else { return };
+                        head.push(byte);
+                    }
+                    let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+                    let length: usize = head
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length: "))
+                        .and_then(|n| n.trim().parse().ok())
+                        .unwrap_or(0);
+                    let mut body = vec![0; length];
+                    if socket.read_exact(&mut body).await.is_err() {
+                        return;
+                    }
+                    let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                    let reply = responder(&request);
+                    seen.lock().unwrap().push(request);
+                    let (status, body, stall) = match reply {
+                        Reply::Events(events) => ("200 OK", sse(&events), false),
+                        Reply::Stall(events) => ("200 OK", sse(&events), true),
+                        Reply::Http(status, body) => {
+                            let body = body.to_string();
+                            let response = format!(
+                                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                body.len()
+                            );
+                            let _ = socket.write_all(response.as_bytes()).await;
+                            return;
+                        }
+                    };
+                    let response = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{body}"
+                    );
+                    let _ = socket.write_all(response.as_bytes()).await;
+                    if stall {
+                        let _ = socket.read_u8().await;
+                    }
+                });
+            }
+        });
+        Self { addr, requests }
+    }
+
+    pub fn requests(&self) -> Vec<Value> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+fn sse(events: &[Value]) -> String {
+    events.iter().map(|e| format!("data: {e}\n\n")).collect()
+}
+
+/// A completed response with these reported counters.
+pub fn completed(id: &str, usage: Value) -> Value {
+    json!({"type":"response.completed","response":{"id":id,"usage":usage}})
+}
+
+/// A model answer streamed as one delta and completed.
+pub fn answer(text: &str) -> Vec<Value> {
+    vec![
+        json!({"type":"response.output_text.delta","delta":text}),
+        json!({"type":"response.output_item.done","item":{"type":"message","role":"assistant","content":[{"type":"output_text","text":text}]}}),
+        completed(
+            "resp",
+            json!({"input_tokens":10,"input_tokens_details":{"cached_tokens":4},"output_tokens":2,"output_tokens_details":{"reasoning_tokens":1}}),
+        ),
+    ]
+}
+
+/// A response that ends with one function call.
+pub fn function_call(call_id: &str, name: &str, arguments: Value) -> Vec<Value> {
+    vec![
+        json!({"type":"response.output_item.done","item":{"type":"function_call","call_id":call_id,"name":name,"arguments":arguments.to_string()}}),
+        completed(
+            "resp",
+            json!({"input_tokens":8,"input_tokens_details":{"cached_tokens":0},"output_tokens":1,"output_tokens_details":{"reasoning_tokens":0}}),
+        ),
+    ]
+}
+
+/// The text of the last user message in a request.
+pub fn last_user_text(request: &Value) -> String {
+    request["input"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rev()
+        .find(|i| i["role"] == "user")
+        .and_then(|i| i["content"][0]["text"].as_str())
+        .unwrap_or_default()
+        .to_owned()
+}

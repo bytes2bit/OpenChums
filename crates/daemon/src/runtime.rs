@@ -60,7 +60,7 @@ pub struct DaemonOptions {
     pub ids: Option<Arc<dyn IdGen>>,
     /// Where log lines go; standard error by default.
     pub log_sink: Option<Box<dyn Write + Send>>,
-    /// The agent engine sessions run on. None until the Codex harness lands (M3); without one the daemon
+    /// The agent engine sessions run on; when None, `[engine] bridge` names one. Without either the daemon
     /// creates and schedules tasks but starts no session.
     pub engine: Option<Arc<dyn AgentEngine>>,
     /// Connectors served in this process (ADR-0032); none in production.
@@ -320,7 +320,19 @@ impl Daemon {
         }
         let config = Config::load(&home.config).map_err(|e| StartError::new(StartErrorKind::Config, e.0))?;
         let sink = o.log_sink.unwrap_or_else(|| Box::new(std::io::stderr()));
-        let engine = o.engine;
+        // A test or embedder may supply an engine; otherwise the configured bridge is the engine
+        // (ADR-0039), with its state in the home's harness folder.
+        let engine = o.engine.or_else(|| {
+            config.engine.bridge.clone().map(|program| {
+                Arc::new(openchums_engine::BridgeEngine::new(
+                    openchums_engine::BridgeConfig {
+                        program,
+                        extra_args: Vec::new(),
+                        state_dir: home.engine_state.clone(),
+                    },
+                )) as Arc<dyn AgentEngine>
+            })
+        });
         check_in_process(&o.in_process_connectors)?;
         let in_process = Arc::new(o.in_process_connectors);
         let log = Arc::new(Logger::new(config.runtime.log_level, clock.clone(), sink));
@@ -785,7 +797,7 @@ fn check(name: &str, status: HealthStatus, detail: impl Into<String>) -> HealthC
 impl RuntimeHandle {
     async fn engine_checks(&self) -> Vec<HealthCheck> {
         let Some(engine) = &self.engine else {
-            let none = "No model engine is configured, so tasks wait with model_unavailable; the Codex harness arrives in M3.";
+            let none = "No model engine is configured, so tasks wait with model_unavailable; set [engine] bridge in config.toml.";
             return vec![
                 check("engine", HealthStatus::Warn, none),
                 check(

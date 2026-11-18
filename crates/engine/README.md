@@ -15,9 +15,11 @@ reports auth/model/effort failures explicitly, supports interruption and records
 are omitted unless configured or supplied through an explicit usage override. `constant_script` reuses steps.
 
 `run_engine_contract(ContractHarness)` returns seven checks across E1–E6 as plain library results, shared by the
-fake engine and future bridge/doctor. It checks capabilities, usage attribution, gateway-only tools, explicit
+fake engine and the bridge engine. It checks capabilities, usage attribution, gateway-only tools, explicit
 sandbox reporting, runtime approval denial, interrupt/rebuild and refusal of unsupported effort. It does not
 claim to verify live OS isolation, entitlement or cache behavior.
+
+`BridgeEngine::new(BridgeConfig { program, extra_args, state_dir })` implements `AgentEngine` over the `openchums-bridge` child process (ADR-0039): private pipes, cleared environment, working directory in the harness state folder, replies matched by request ID, a new child after the old one dies. `kill_bridge` stops the child as a crash would. Its tests run the real bridge in `crates/testkit/tests/bridge_engine.rs` and `crates/daemon/tests/bridge.rs`.
 
 `connect_gateway` exposes a caller-owned official MCP client. `mcp_tool_invoker` opens one official `rmcp` streamable-HTTP client per call with the session's bearer token,
 returns structured content before ordinary MCP content, and closes the client. Transport failures produce an

@@ -44,3 +44,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0036](0036-subscription-model-catalog.md) Subscription model discovery | D-33, INV-05, E6 / S-081g | Default |
 | [0037](0037-medium-and-high-reasoning-effort.md) Medium by default and high for escalation | D-34, SC-28, SC-31 / S-081i | Settled (owner) |
 | [0038](0038-headless-turn-loop.md) The bridge's headless turn loop | D-04, E1, E4, E5 / S-081 | Default |
+| [0039](0039-daemon-runs-the-bridge.md) The daemon runs the bridge | D-04, E4, E5, INV-05 / S-082 | Default |

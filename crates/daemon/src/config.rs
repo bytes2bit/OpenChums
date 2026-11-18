@@ -99,6 +99,15 @@ impl Default for ConnectorsSection {
     }
 }
 
+/// The model engine (§4.3, ADR-0039).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct EngineSection {
+    /// The `openchums-bridge` executable. Without it the daemon has no engine and tasks wait with
+    /// `model_unavailable`.
+    pub bridge: Option<PathBuf>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Config {
@@ -106,6 +115,7 @@ pub struct Config {
     pub models: ModelsSection,
     pub secrets: SecretsSection,
     pub connectors: ConnectorsSection,
+    pub engine: EngineSection,
 }
 
 /// A configuration problem, in plain language. Configuration holds no secrets, but messages are still
@@ -165,6 +175,11 @@ impl Config {
                 ))
             })?;
         }
+        if self.engine.bridge.as_ref().is_some_and(|p| !p.is_absolute()) {
+            return Err(ConfigError(
+                "config.toml: [engine] bridge must be the absolute path of openchums-bridge.".into(),
+            ));
+        }
         if self.connectors.poll_interval_seconds < 60 {
             return Err(ConfigError(
                 "config.toml: [connectors] poll_interval_seconds must be at least 60.".into(),
@@ -202,6 +217,8 @@ store = "file"
 [connectors]
 poll_interval_seconds = 60
 builtin_dir = "/opt/openchums/connectors"
+[engine]
+bridge = "/opt/openchums/bin/openchums-bridge"
 "#,
         )
         .unwrap();
@@ -215,6 +232,11 @@ builtin_dir = "/opt/openchums/connectors"
             c.connectors.builtin_dir,
             Some(PathBuf::from("/opt/openchums/connectors"))
         );
+        assert_eq!(
+            c.engine.bridge,
+            Some(PathBuf::from("/opt/openchums/bin/openchums-bridge"))
+        );
+        assert!(Config::parse("[engine]\nbridge = \"openchums-bridge\"\n").is_err());
     }
 
     #[test]

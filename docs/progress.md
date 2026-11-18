@@ -1,6 +1,6 @@
 # Progress
 
-**Next step: S-082 on the existing local `m3` branch.** S-081 is complete: the bridge runs headless turns through the extracted Responses path and the session gateway (SC-27, synthetic transcript). Production still starts with `DaemonOptions.engine = None`; S-082 has the daemon run the bridge.
+**Next step: S-083 on the existing local `m3` branch.** S-082 is complete: `[engine] bridge` makes the daemon run the bridge (ADR-0039), and conversations run through it against a synthetic transport offline. The production bridge stays signed out until S-084.
 
 The owner settled effort routing in ADR-0037. Medium is the default and high is the ceiling. Runtime integration is due in S-084. Windows is primary and Linux is fully supported (D-27).
 
@@ -113,7 +113,8 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-081i | c304f7b | 2026-11-18 | Recorded the owner’s effort policy in ADR-0037 and clarified SC-31. Product implementation resumes at S-081. |
 | S-081j | f74684b | 2026-11-18 | Extracted the subscription Responses request and stream path: fixed endpoint, account headers, no service-tier field, bounded SSE decoding, content-free HTTP failure classes with reset and retry guidance. Loopback tests stream a synthetic response; 8 mutations killed. |
 | S-081 | ba71bdf | 2026-11-18 | Headless turn loop in the bridge (ADR-0038): Responses sampling with follow-up after gateway calls, the session gateway's MCP tools as the only functions, interrupt, usage and limit reporting. SC-27 runs a synthetic transcript and a loopback gateway through the bridge's `serve`, with no `codex` executable; the binary stays signed out until S-084. The two synchronous bridge tests were ported to the async loop. 12 mutations killed (a survivor led to a function-name collision test). |
-| S-082a | (this) | 2026-11-18 | Test-only bridge feature `synthetic`: `--synthetic-responses <loopback address>` signs the bridge in with synthetic credentials against a loopback Responses server, so root tests can run the real bridge process offline. A default build refuses the flag (`inv_18_a_default_build_refuses_the_synthetic_transport`; removing the feature gate fails it). The gate lints all features. |
+| S-082a | 6c3c15d | 2026-11-18 | Test-only bridge feature `synthetic`: `--synthetic-responses <loopback address>` signs the bridge in with synthetic credentials against a loopback Responses server, so root tests can run the real bridge process offline. A default build refuses the flag (`inv_18_a_default_build_refuses_the_synthetic_transport`; removing the feature gate fails it). The gate lints all features. |
+| S-082 | (this) | 2026-11-18 | `BridgeEngine` (ADR-0039): the daemon runs the bridge with private pipes, a cleared environment and the home's `engine/harness` folder; `[engine] bridge` configures it. Replies are matched by request ID; a dead child fails its callers and the next call starts a new one. Against the real bridge process: contract E2, E4, E5, E6 and E1 pass (E3 awaits S-083 approvals); a killed bridge's turn fails and a fresh process serves the rebuilt session; a composed-daemon conversation calls the daemon's gateway, then continues after a restart from runtime state. Fixed lost usage: a turn's several model requests are now summed into its one record. 8 mutations killed. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
@@ -157,6 +158,7 @@ Native Windows worker enforcement still needs a Windows host for S-083/S-085. Th
 | 0036 | S-081g | Discover subscription model slugs and efforts through one authenticated HTTPS catalog endpoint. |
 | 0037 | S-081i | Default to medium and cap escalation at high. Automatic high may fall back to medium with a recorded reason. Missing required choices block. |
 | 0038 | S-081 | Headless turn loop: sampling with follow-up after gateway calls, gateway tools as the only functions, no provider continuation, limits in milliseconds. |
+| 0039 | S-082 | The daemon runs the bridge: cleared environment, harness folder, request-ID matching, restart after a crash, per-turn usage sums. |
 
 ## Notes for the next session
 - Continue M3 exclusively on local `m3`, branched from `main` at `4d8fb29`. M1 and M2 are on `main`. Keep every other branch untouched. No push, publication or merge is authorized.

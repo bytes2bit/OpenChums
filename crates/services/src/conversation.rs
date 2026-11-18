@@ -51,6 +51,31 @@ fn actor(client: &ClientId) -> AuditActor {
 }
 
 /// The usage records of one turn, normalized (§15.2).
+/// One turn may send several model requests (a tool call, then the answer), each reporting usage.
+/// Usage is recorded per turn (§5), so the turn's reports are summed: a counter is reported only if
+/// every request reported it; otherwise it is unavailable rather than undercounted (E4).
+pub fn merge_turn_usage(reports: &[TurnUsage]) -> Option<TurnUsage> {
+    let first = reports.first()?;
+    let sum = |field: fn(&RawUsage) -> Option<NonNegInt>| {
+        reports
+            .iter()
+            .try_fold(0u64, |total, r| {
+                field(&r.usage).map(|n| total.saturating_add(n.get()))
+            })
+            .and_then(|total| NonNegInt::new(total).ok())
+    };
+    Some(TurnUsage {
+        model: first.model.clone(),
+        usage: RawUsage {
+            input_tokens: sum(|u| u.input_tokens),
+            cached_input_tokens: sum(|u| u.cached_input_tokens),
+            cache_write_tokens: sum(|u| u.cache_write_tokens),
+            output_tokens: sum(|u| u.output_tokens),
+            reasoning_tokens: sum(|u| u.reasoning_tokens),
+        },
+    })
+}
+
 pub fn turn_usage_records(
     turn: &SessionTurn,
     session: &SessionId,
@@ -59,8 +84,7 @@ pub fn turn_usage_records(
     category: UsageCategory,
     now: EpochMs,
 ) -> Vec<UsageRecord> {
-    turn.result
-        .usage
+    merge_turn_usage(&turn.result.usage)
         .iter()
         .map(|u| {
             let n = normalize_provider_usage(&ProviderUsage {
@@ -761,5 +785,39 @@ fn turn_failure_text(result: &TurnResult) -> String {
             None => "The model engine failed while answering.".into(),
         },
         None => "The model engine failed while answering.".into(),
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+
+    fn report(input: Option<u64>, cached: Option<u64>) -> TurnUsage {
+        let n = |v: Option<u64>| v.map(|v| NonNegInt::new(v).unwrap());
+        TurnUsage {
+            model: ModelSelection {
+                family: ModelFamily::Luna,
+                model_id: NonEmpty::new("gpt-luna-6").unwrap(),
+                effort: Effort::new("medium").unwrap(),
+            },
+            usage: RawUsage {
+                input_tokens: n(input),
+                cached_input_tokens: n(cached),
+                output_tokens: n(Some(1)),
+                ..Default::default()
+            },
+        }
+    }
+
+    #[test]
+    fn e4_a_turns_requests_are_summed_and_a_counter_one_request_lacks_is_unavailable() {
+        assert_eq!(merge_turn_usage(&[]), None);
+        let merged = merge_turn_usage(&[report(Some(8), None), report(Some(10), Some(4))]).unwrap();
+        assert_eq!(merged.usage.input_tokens.map(|n| n.get()), Some(18));
+        assert_eq!(merged.usage.output_tokens.map(|n| n.get()), Some(2));
+        assert_eq!(merged.usage.cached_input_tokens, None, "never a partial sum");
+        assert_eq!(merged.usage.reasoning_tokens, None);
+        let both = merge_turn_usage(&[report(Some(1), Some(0)), report(Some(1), Some(4))]).unwrap();
+        assert_eq!(both.usage.cached_input_tokens.map(|n| n.get()), Some(4));
     }
 }

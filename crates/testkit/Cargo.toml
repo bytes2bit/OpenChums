@@ -28,6 +28,10 @@ name = "plain-mcp-server"
 path = "src/bin/plain-mcp-server.rs"
 
 [[bin]]
+name = "env-probe"
+path = "src/bin/env-probe.rs"
+
+[[bin]]
 name = "event-mcp-server"
 path = "src/bin/event-mcp-server.rs"
 

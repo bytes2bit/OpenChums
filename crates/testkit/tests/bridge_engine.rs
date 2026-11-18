@@ -1,0 +1,287 @@
+//! S-082: the daemon's Codex engine runs the real bridge process (ADR-0039). The bridge is the
+//! test-only synthetic build, its model a scripted loopback Responses server and its gateway an
+//! ordinary MCP server over Streamable HTTP. Offline: no account, network or `codex`.
+use openchums_core::*;
+use openchums_engine::*;
+use openchums_protocol::*;
+use openchums_testkit::bridge::*;
+use serde_json::{Value, json};
+use std::{
+    io::{BufRead, BufReader},
+    process::{Child, Command, Stdio},
+    sync::Arc,
+    time::Duration,
+};
+
+const PLAIN: &str = env!("CARGO_BIN_EXE_plain-mcp-server");
+const GATEWAY_TOKEN: &str = "synthetic-gateway-token-0001";
+
+/// An ordinary MCP server standing in for the session gateway, killed on drop.
+struct Gateway(Child, String);
+impl Drop for Gateway {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+    }
+}
+fn gateway() -> Gateway {
+    let mut child = Command::new(PLAIN)
+        .arg("--http")
+        .env("PLAIN_HTTP_TOKEN", GATEWAY_TOKEN)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut url = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut url)
+        .unwrap();
+    Gateway(child, url.trim().to_owned())
+}
+
+fn spec(gateway: &Gateway) -> SessionSpec {
+    serde_json::from_value(json!({
+        "sessionId":"ses_000001","chumId":"chum_000001","kind":"task",
+        "model":{"family":"luna","modelId":"fixture-luna","effort":"medium"},
+        "prefix":{"text":"# Runtime instructions\nBe careful.","hash":"a".repeat(64)},
+        "gateway":{"url":gateway.1,"token":GATEWAY_TOKEN},
+        "workspaceDir":"/tmp/openchums-fixture-workspace"
+    }))
+    .unwrap()
+}
+
+fn turn(id: &str, text: &str) -> TurnInput {
+    TurnInput {
+        turn_id: TurnId::new(id).unwrap(),
+        text: text.into(),
+        model: None,
+    }
+}
+
+/// Answers by the last user message: `long` stalls mid-stream, `tool` calls `echo` once, and an
+/// effort outside `low`/`medium`/`high` is rejected as the provider would.
+fn responder() -> Responder {
+    Arc::new(|request: &Value| {
+        let effort = request["reasoning"]["effort"].as_str().unwrap_or_default();
+        if !["low", "medium", "high"].contains(&effort) {
+            return Reply::Http(
+                "400 Bad Request",
+                json!({"error":{"code":"unsupported_reasoning_effort"}}),
+            );
+        }
+        let called = request["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["type"] == "function_call_output");
+        match last_user_text(request).as_str() {
+            "long" => Reply::Stall(vec![
+                json!({"type":"response.output_text.delta","delta":"Working"}),
+            ]),
+            "tool" if !called => Reply::Events(function_call("call-1", "echo", json!({"text":"hi"}))),
+            _ => Reply::Events(answer("Twelve reports have arrived.")),
+        }
+    })
+}
+
+async fn engine(state: &std::path::Path) -> (BridgeEngine, SyntheticResponses) {
+    let responses = SyntheticResponses::start(responder()).await;
+    let engine = BridgeEngine::new(BridgeConfig {
+        program: synthetic_bridge(),
+        extra_args: synthetic_args(responses.addr),
+        state_dir: state.join("engine/harness"),
+    });
+    (engine, responses)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn e4_e6_the_bridge_engine_passes_the_contract_checks_it_owns() {
+    let home = tempfile::tempdir().unwrap();
+    let gateway = gateway();
+    let (engine, _responses) = engine(home.path()).await;
+    let mut unsupported = turn("turn_000002", "hello");
+    unsupported.model = Some(ModelSelection {
+        effort: Effort::new("ultra").unwrap(),
+        ..spec(&gateway).model
+    });
+    let results = run_engine_contract(ContractHarness {
+        engine: Arc::new(engine),
+        spec: spec(&gateway),
+        routine_turn: turn("turn_000001", "hello"),
+        approval_turn: turn("turn_000003", "tool"),
+        long_turn: turn("turn_000004", "long"),
+        unsupported_effort_turn: unsupported,
+        gateway_tools: [
+            "echo",
+            "add_note",
+            "whoami",
+            "env",
+            "crash",
+            "readFile",
+            "handshake",
+        ]
+        .map(String::from)
+        .to_vec(),
+    })
+    .await;
+    let failed: Vec<_> = results
+        .iter()
+        .filter(|r| !r.ok)
+        .map(|r| (r.id, r.detail.clone()))
+        .collect();
+    // E3 needs engine-side approvals, which come with sandboxed workers at S-083. Every other check
+    // passes against the real bridge process.
+    assert_eq!(
+        failed,
+        [("E3", Some("the engine never asked for approval".to_owned()))],
+        "{results:#?}"
+    );
+    assert!(
+        home.path().join("engine/harness").is_dir(),
+        "the harness state folder is the bridge's"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn e4_usage_keeps_each_reported_counter_and_gateway_calls_reach_the_gateway() {
+    let home = tempfile::tempdir().unwrap();
+    let gateway = gateway();
+    let (engine, responses) = engine(home.path()).await;
+    let session = engine.start_session(spec(&gateway)).await.unwrap();
+    let result = run_turn(session.as_ref(), turn("turn_000001", "tool"))
+        .await
+        .unwrap();
+    session.close().await.unwrap();
+    assert_eq!(result.status, TurnStatus::Completed);
+    assert_eq!(result.text, "Twelve reports have arrived.");
+    assert_eq!(
+        result
+            .tool_activity
+            .iter()
+            .map(|t| (t.tool.as_str(), t.phase, t.ok))
+            .collect::<Vec<_>>(),
+        [
+            ("echo", ToolActivityPhase::Started, None),
+            ("echo", ToolActivityPhase::Finished, Some(true))
+        ]
+    );
+    let n = |v: u64| Some(NonNegInt::new(v).unwrap());
+    assert_eq!(result.usage.len(), 2);
+    assert_eq!(
+        result.usage[0].usage,
+        RawUsage {
+            input_tokens: n(8),
+            cached_input_tokens: n(0),
+            cache_write_tokens: None,
+            output_tokens: n(1),
+            reasoning_tokens: n(0),
+        }
+    );
+    assert_eq!(
+        result.usage[1].usage,
+        RawUsage {
+            input_tokens: n(10),
+            cached_input_tokens: n(4),
+            cache_write_tokens: None,
+            output_tokens: n(2),
+            reasoning_tokens: n(1),
+        }
+    );
+    let requests = responses.requests();
+    assert_eq!(requests.len(), 2);
+    // The echo output came back from the gateway process into the follow-up request.
+    let output = requests[1]["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["type"] == "function_call_output")
+        .unwrap();
+    assert_eq!(output["output"], r#"{"text":"hi"}"#);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn e5_a_killed_bridge_fails_its_turn_and_a_fresh_process_rebuilds_from_the_spec() {
+    let home = tempfile::tempdir().unwrap();
+    let gateway = gateway();
+    let (engine, _responses) = engine(home.path()).await;
+    let session = engine.start_session(spec(&gateway)).await.unwrap();
+    let mut events = session.send(turn("turn_000001", "long"));
+    let first: EngineEvent = serde_json::from_value(events.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(
+        first,
+        EngineEvent::TextDelta {
+            text: "Working".into()
+        }
+    );
+    engine.kill_bridge().await;
+    let next = tokio::time::timeout(Duration::from_secs(10), events.next())
+        .await
+        .unwrap();
+    assert_eq!(next.unwrap_err().code(), ErrorCode::Unavailable);
+    assert!(
+        session.close().await.is_ok(),
+        "closing a session of a dead bridge is harmless"
+    );
+    // The runtime starts the session again from its own spec; a new process serves it.
+    let fresh = engine.start_session(spec(&gateway)).await.unwrap();
+    let result = run_turn(fresh.as_ref(), turn("turn_000002", "hello"))
+        .await
+        .unwrap();
+    assert_eq!(result.status, TurnStatus::Completed);
+    fresh.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sc_31_a_signed_out_bridge_blocks_with_auth_required() {
+    let home = tempfile::tempdir().unwrap();
+    let gateway = gateway();
+    let engine = BridgeEngine::new(BridgeConfig {
+        program: synthetic_bridge(),
+        extra_args: Vec::new(),
+        state_dir: home.path().join("engine/harness"),
+    });
+    let caps = engine.capabilities().await.unwrap();
+    assert_eq!(caps.auth.state, AuthState::SignedOut);
+    let error = engine.start_session(spec(&gateway)).await.err().unwrap();
+    assert_eq!(error.code(), ErrorCode::Blocked);
+    assert_eq!(error.blocked_reason(), Some(BlockedReason::AuthRequired));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn inv_05_the_bridge_child_gets_a_cleared_environment_and_the_harness_folder() {
+    let home = tempfile::tempdir().unwrap();
+    let report = home.path().join("probe.json");
+    let state = home.path().join("engine/harness");
+    let engine = BridgeEngine::new(BridgeConfig {
+        program: env!("CARGO_BIN_EXE_env-probe").into(),
+        extra_args: vec![report.clone().into()],
+        state_dir: state.clone(),
+    });
+    // The probe exits without answering, which the engine reports as unavailable.
+    assert_eq!(
+        engine.capabilities().await.unwrap_err().code(),
+        ErrorCode::Unavailable
+    );
+    let seen: Value = serde_json::from_str(&std::fs::read_to_string(&report).unwrap()).unwrap();
+    assert_eq!(seen["args"][0], "--stdio");
+    assert_eq!(
+        std::path::Path::new(seen["cwd"].as_str().unwrap())
+            .canonicalize()
+            .unwrap(),
+        state.canonicalize().unwrap()
+    );
+    let allowed = [
+        "SystemRoot",
+        "SYSTEMROOT",
+        "windir",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+    ];
+    let keys: Vec<&str> = seen["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k.as_str().unwrap())
+        .collect();
+    assert!(keys.iter().all(|k| allowed.contains(k)), "{keys:?}");
+    // The test process itself has a PATH; the bridge must not inherit it.
+    assert!(std::env::var_os("PATH").is_some() && !keys.contains(&"PATH"));
+}

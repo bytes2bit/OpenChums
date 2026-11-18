@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 //! Validated engine adapter boundary, offline scripted engine, shared conformance checks and MCP invoker.
+mod bridge;
 mod contract;
 mod fake;
 mod mcp_invoker;
+pub use bridge::*;
 pub use contract::*;
 pub use fake::*;
 pub use mcp_invoker::*;

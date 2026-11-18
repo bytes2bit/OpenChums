@@ -963,12 +963,13 @@ async fn usage_report(ctx: &mut Ctx<'_>, line: &Line) -> Result<(), CliError> {
     }
     for g in &r.groups {
         let mut line = format!(
-            "  {} {} {}: {} turns, {} tokens: uncached input {}, cache reads {}, cache writes {}, output {} \
-             (reasoning {})",
+            "  {} {} {}: {} turns ({} cold), {} tokens: uncached input {}, cache reads {}, cache writes {}, \
+             output {} (reasoning {})",
             enum_text(&g.category),
             g.model_id,
             g.effort,
             g.turns.get(),
+            g.cold_turns.get(),
             g.tokens.get(),
             metric_sum(&g.uncached_input),
             metric_sum(&g.cache_read),

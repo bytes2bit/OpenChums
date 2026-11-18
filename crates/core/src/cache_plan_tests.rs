@@ -134,3 +134,58 @@ fn inv_17_rotation_only_at_bounds() {
         Some("provider-ref")
     );
 }
+#[test]
+fn inv_17_a_fresh_engine_session_never_appends_and_keeps_an_unchanged_key() {
+    let (s, first) = plan_turn(&new_cache_plan(scope()), &luna());
+    let s = record_turn(&s, ModelFamily::Luna, 500, Some("r1".into())).unwrap();
+    for (fresh, kind) in [
+        (Fresh::Rebuilt, BoundaryKind::Rebuild),
+        (Fresh::Rotated, BoundaryKind::Rotation),
+    ] {
+        let (next, plan) = plan_session_turn(&s, &luna(), fresh);
+        assert!(!plan.appends);
+        assert_eq!(plan.boundaries.iter().map(|b| b.kind).collect::<Vec<_>>(), [kind]);
+        assert_eq!(plan.continuation.cache_key, first.continuation.cache_key);
+        let c = next.continuation(ModelFamily::Luna).unwrap();
+        assert_eq!((c.turns, c.tokens, c.r#ref.clone()), (0, 0, None));
+        assert!(plan.boundaries[0].measure_as_cold);
+    }
+    // A fresh session whose prefix also changed reports the prefix change, under a new key.
+    let mut changed = luna();
+    changed.prefix_hash = Sha256::new("2".repeat(64)).unwrap();
+    let (_, plan) = plan_session_turn(&s, &changed, Fresh::Rebuilt);
+    assert_eq!(
+        plan.boundaries.iter().map(|b| b.kind).collect::<Vec<_>>(),
+        [BoundaryKind::PrefixChange]
+    );
+    assert_ne!(plan.continuation.cache_key, first.continuation.cache_key);
+    // An effort change the transport cannot append is a boundary too, never assumed cache-neutral.
+    let mut higher = luna();
+    higher.effort = Effort::new("high").unwrap();
+    let (_, plan) = plan_session_turn(&s, &higher, Fresh::No);
+    assert_eq!(
+        plan.boundaries.iter().map(|b| b.kind).collect::<Vec<_>>(),
+        [BoundaryKind::EffortChange]
+    );
+    // Nothing changes for a live session's next turn.
+    let (_, plan) = plan_session_turn(&s, &luna(), Fresh::No);
+    assert!(plan.appends && plan.boundaries.is_empty());
+}
+#[test]
+fn stored_continuations_round_trip_and_every_boundary_has_a_recorded_name() {
+    let (s, _) = plan_turn(&new_cache_plan(scope()), &luna());
+    let s = record_turn(&s, ModelFamily::Luna, 700, None).unwrap();
+    let id = SessionId::new("ses_000001").unwrap();
+    let stored = continuation_state(&id, s.continuation(ModelFamily::Luna).unwrap()).unwrap();
+    assert_eq!(cache_plan_from(scope(), &[stored]), s);
+    for (k, r) in [
+        (BoundaryKind::NewContinuation, CacheBoundary::NewContinuation),
+        (BoundaryKind::PrefixChange, CacheBoundary::PrefixChange),
+        (BoundaryKind::ModelChange, CacheBoundary::ModelChange),
+        (BoundaryKind::EffortChange, CacheBoundary::EffortChange),
+        (BoundaryKind::Rotation, CacheBoundary::Rotation),
+        (BoundaryKind::Rebuild, CacheBoundary::Rebuild),
+    ] {
+        assert_eq!(k.recorded(), r);
+    }
+}

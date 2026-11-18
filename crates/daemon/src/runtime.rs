@@ -496,6 +496,8 @@ impl Daemon {
         connectors.boot().await.map_err(store)?;
 
         // Sessions run on the configured engine, each with its own workspace and gateway token (§7.1).
+        // The installation's identifier (created with the secret store) scopes cache keys (ADR-0051).
+        let installation_id = installation_id(&home)?;
         let health_engine = engine.clone();
         let sessions = engine.map(|engine| {
             SessionManager::new(SessionManagerDeps {
@@ -518,6 +520,7 @@ impl Daemon {
                 routes: repos.routing.clone(),
                 limits: DEFAULT_CONTINUATION_LIMITS,
                 budgets: DEFAULT_CONTEXT_BUDGETS,
+                installation_id: installation_id.clone(),
             })
         });
 
@@ -1182,7 +1185,8 @@ fn open_secrets(
     Ok((store, kind))
 }
 
-/// A stable identifier for this installation, created on first start; it names the keychain service.
+/// A stable identifier for this installation, created on first start; it names the keychain service and
+/// scopes cache keys (ADR-0051). It is random, never a credential or personal data.
 fn installation_id(home: &HomeLayout) -> Result<String, StartError> {
     let path = home.root.join("installation");
     if let Ok(existing) = std::fs::read_to_string(&path) {

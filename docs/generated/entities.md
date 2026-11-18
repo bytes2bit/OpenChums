@@ -322,10 +322,12 @@ String length constraints retain UTF-16 code-unit bounds (`x-length-unit`); stan
 
 | Field | Type | Required |
 | --- | --- | --- |
+| `cacheBoundary` | `new_continuation` \| `prefix_change` \| `model_change` \| `effort_change` \| `rotation` \| `rebuild` | no |
 | `cacheReadTokens` | { availability, value } \| { availability, value } \| { availability } | yes |
 | `cacheWriteTokens` | { availability, value } \| { availability, value } \| { availability } | yes |
 | `category` | `execution` \| `learning` \| `maintenance` \| `routing` | yes |
 | `chumId` | string (`^chum_[0-9a-z]{6,48}$`) | yes |
+| `continuationKey` | string (`^oc_[0-9a-f]{40}$`) | no |
 | `effort` | string (`^[a-z][a-z0-9_-]{0,31}$`) | yes |
 | `family` | `luna` \| `terra` \| `sol` | yes |
 | `inputTokens` | { availability, value } \| { availability, value } \| { availability } | yes |

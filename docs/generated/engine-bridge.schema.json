@@ -1287,6 +1287,16 @@
               "input": {
                 "additionalProperties": false,
                 "properties": {
+                  "cacheKey": {
+                    "allOf": [
+                      {
+                        "maxLength": 256,
+                        "type": "string",
+                        "x-length-unit": "utf16"
+                      }
+                    ],
+                    "description": "The opaque cache key for this turn's continuation (§7.6, ADR-0051). Present only when the engine reports the provider control as supported; the engine sends it with every request of the turn."
+                  },
                   "model": {
                     "additionalProperties": false,
                     "properties": {

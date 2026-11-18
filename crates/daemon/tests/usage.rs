@@ -70,6 +70,10 @@ async fn s_092_a_turns_counters_served_model_and_quota_reach_the_usage_report() 
         json!({"value": 5, "providerTurns": 1, "estimatedTurns": 0, "unavailableTurns": 0})
     );
     assert_eq!(report["quota"]["limits"][0]["primary"]["usedPercent"], 12.5);
+    // ADR-0051: the record names its continuation by its opaque key and marks the cold start.
+    assert!(record["continuationKey"].as_str().unwrap().starts_with("oc_"));
+    assert_eq!(record["cacheBoundary"], "new_continuation");
+    assert_eq!(group["coldTurns"], 1);
     assert_eq!(report["quotaReportedAt"], record["recordedAt"]);
     l.stop().await;
 }

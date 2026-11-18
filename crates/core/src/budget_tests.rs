@@ -232,6 +232,10 @@ fn s_092_cold_warm_routine_and_specialist_usage_compare_without_double_counting(
         Some("gpt-6-luna-2026-11"),
     );
     let specialist = record(terra, "high", turn(3000, 0, None), None);
+    let mut specialist_warm = specialist.clone();
+    specialist_warm.turn_id = TurnId::new("turn_000009").unwrap();
+    let mut specialist = specialist;
+    specialist.cache_boundary = Some(CacheBoundary::ModelChange);
     // Each run alone: the same work costs the same total; only the cached share differs.
     let (c, w) = (
         sum_usage(std::slice::from_ref(&cold)),
@@ -239,7 +243,9 @@ fn s_092_cold_warm_routine_and_specialist_usage_compare_without_double_counting(
     );
     assert_eq!((c.tokens, w.tokens), (2050, 2050));
     assert_eq!((c.cache_read_tokens, w.cache_read_tokens), (0, 1536));
-    let groups = usage_groups(&[cold, warm, specialist]);
+    let mut specialist_warmer = specialist_warm.clone();
+    specialist_warmer.turn_id = TurnId::new("turn_000010").unwrap();
+    let groups = usage_groups(&[cold, warm, specialist, specialist_warm, specialist_warmer]);
     assert_eq!(groups.len(), 2);
     let (base, spec) = (&groups[0], &groups[1]);
     assert_eq!(
@@ -268,13 +274,16 @@ fn s_092_cold_warm_routine_and_specialist_usage_compare_without_double_counting(
     );
     assert_eq!(
         (spec.family, spec.tokens, spec.turns),
-        (ModelFamily::Terra, 3050, 1)
+        (ModelFamily::Terra, 9150, 3)
     );
-    assert_eq!(spec.reasoning.unavailable, 1);
+    assert_eq!(spec.cold_turns, 1);
+    assert_eq!(spec.reasoning.unavailable, 3);
     // The groups add up to the totals: nothing is counted twice or dropped.
     let all = sum_usage(&[
         record(luna, "medium", turn(2000, 0, Some(10)), None),
         record(luna, "medium", turn(2000, 1536, Some(10)), None),
+        record(terra, "high", turn(3000, 0, None), None),
+        record(terra, "high", turn(3000, 0, None), None),
         record(terra, "high", turn(3000, 0, None), None),
     ]);
     assert_eq!(all.tokens, base.tokens + spec.tokens);

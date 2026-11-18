@@ -642,6 +642,7 @@ async fn inv_01_inv_02_fake_engine_external_write_passes_real_mcp_gateway_and_wa
             turn_id: TurnId::new("turn_000001").unwrap(),
             text: "go".into(),
             model: None,
+            cache_key: None,
         },
     )
     .await

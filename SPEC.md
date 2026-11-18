@@ -255,7 +255,7 @@ JSON boundaries MUST reject malformed Unicode, including unpaired UTF-16 surroga
 | Session | id, chum_id, kind, task_id?, state, tainted, engine ref, model continuation refs, prefix version, usage | Runtime history is canonical; provider continuation refs are disposable. |
 | ModelRoute | task_id, session_id, model role, resolved model id, effort, reason, budget, continuation ref? | Selection is constrained by account capabilities and the configured allowlist. |
 | PromptPrefixVersion | id, chum_id, profile hash, instructions hash, skill pins, tool-schema hash, serialization version | Immutable; opaque cache identifiers contain no raw user data. |
-| UsageRecord | turn_id, task_id, routine_id?, category, model, served model?, effort, input/output tokens, cache-read/write tokens?, reasoning tokens?, quota snapshot?, metric availability | Provider-reported counters and local estimates stay distinguishable; never stores credentials or prompt bodies. |
+| UsageRecord | turn_id, task_id, routine_id?, category, model, served model?, effort, input/output tokens, cache-read/write tokens?, reasoning tokens?, quota snapshot?, continuation key?, cache boundary?, metric availability | Provider-reported counters and local estimates stay distinguishable; never stores credentials or prompt bodies. |
 | Message | per-Chum sequence number, session_id, role, content ref, client id | The conversation log. Owned by the runtime (INV-07). |
 | MemoryRecord | id, chum_id, kind, subject_key, statement, epistemic label, provenance, scope, superseded_by?, last_used_at | At most one active record per (chum_id, subject_key). |
 | SkillVersion | name, version, content hash, status, metadata | Immutable once written. |
@@ -372,6 +372,8 @@ The objective is low subscription usage while retaining dynamic model capability
 4. **Use supported provider controls.** Verify `prompt_cache_key`, explicit breakpoints, retention and other cache settings on the actual subscription path before enabling them. Stable opaque identifiers are scoped by installation, Chum, related continuation, model and relevant prefix/configuration version. Keys are neither credentials nor permission boundaries; they cannot force a hit, transfer cache between models, or prove usage savings.
 5. **Keep authority independent.** Pin a session's minimal authorized tool-schema version rather than continuously shuffling tools. New capabilities create a new version; removals/revocations take effect at the gateway immediately. Never include extra tools, private data or stale authority just to improve reuse.
 6. **Optimize measured work.** Avoid speculative cache-warming calls, padding, duplicate specialist analysis and unnecessary model dispatch. Measure cold/warm same-model runs, effort changes, model switches/returns and rotation. Provider eviction or unsupported controls must degrade to correct bounded execution; missing counters are reported as unavailable.
+
+`[DEFAULT]` (ADR-0051): every turn is planned on its session's per-model continuation; keys are opaque hashes scoped by installation, Chum, starting session, model and prefix version; continuation records and per-turn cold boundaries (new continuation, prefix, model or effort change, rotation, rebuild) are stored; the key is sent only when the engine reports `prompt_cache_key` supported, which stays unverified until the live replay.
 
 Caching reduces repeated prompt processing; it is not an answer cache and MUST NOT suppress a fresh observation, required validation or approval. API cache pricing and subscription quota accounting are distinct. Only measured subscription behavior can support a quota-savings claim (§15.2, SC-29–SC-30).
 
@@ -856,6 +858,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — cache keys and continuations (2026-11-18, S-096)
+
+§5 `UsageRecord` gains the continuation key and the cache boundary. ADR-0051 plans each turn on per-model continuations with opaque scoped keys, records continuation state and cold boundaries, and sends the key only once the engine reports the control supported.
 
 ### v0.6 clarification — maintenance and retention (2026-11-18, S-093)
 

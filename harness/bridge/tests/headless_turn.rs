@@ -819,14 +819,25 @@ async fn sc_30_each_model_keeps_its_own_continuation_and_the_base_survives_a_spe
     daemon.send(1, json!({"op":"start","spec":spec(&endpoint)})).await;
     daemon.next().await;
     let sol = json!({"family":"sol","modelId":"fixture-sol","effort":"high"});
-    for (id, turn, text, model) in [
-        (2, "turn_000001", "Routine one", None),
-        (3, "turn_000002", "Analyse deeply", Some(sol)),
-        (4, "turn_000003", "Routine two", None),
+    let base_key = format!("oc_{}", "a".repeat(40));
+    let sol_key = format!("oc_{}", "b".repeat(40));
+    for (id, turn, text, model, key) in [
+        (2, "turn_000001", "Routine one", None, Some(base_key.clone())),
+        (
+            3,
+            "turn_000002",
+            "Analyse deeply",
+            Some(sol),
+            Some(sol_key.clone()),
+        ),
+        (4, "turn_000003", "Routine two", None, None),
     ] {
         let mut input = json!({"turnId": turn, "text": text});
         if let Some(m) = model {
             input["model"] = m;
+        }
+        if let Some(k) = key {
+            input["cacheKey"] = json!(k);
         }
         daemon
             .send(id, json!({"op":"send","sessionId":"ses_000001","input":input}))
@@ -860,4 +871,12 @@ async fn sc_30_each_model_keeps_its_own_continuation_and_the_base_survives_a_spe
         ["You are a Chum.", "Routine one", "base-1", "Routine two"],
         "the base continuation is intact and holds no specialist turn"
     );
+    // SC-29: the base continuation only appends; its earlier input is resent unchanged, in order.
+    let first = bodies[0]["input"].as_array().unwrap();
+    let later = bodies[2]["input"].as_array().unwrap();
+    assert_eq!(&later[..first.len()], &first[..]);
+    // ADR-0051: each turn carries the runtime's key for its own continuation, and none when not given.
+    assert_eq!(bodies[0]["prompt_cache_key"], base_key.as_str());
+    assert_eq!(bodies[1]["prompt_cache_key"], sol_key.as_str());
+    assert!(bodies[2].get("prompt_cache_key").is_none());
 }

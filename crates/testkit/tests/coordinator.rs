@@ -83,6 +83,7 @@ impl Rig {
             routes: self.sc.repos.routing.clone(),
             limits: DEFAULT_CONTINUATION_LIMITS,
             budgets: DEFAULT_CONTEXT_BUDGETS,
+            installation_id: "inst-test".into(),
         });
         let events = self.events.clone();
         Coordinator::new(CoordinatorDeps {

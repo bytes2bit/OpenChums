@@ -33,6 +33,8 @@ pub struct SessionManagerDeps {
     pub routes: Arc<dyn RoutingRepository>,
     pub limits: ContinuationLimits,
     pub budgets: ContextBudgets,
+    /// An opaque identifier of this installation; it scopes cache keys (§7.6 rule 4).
+    pub installation_id: String,
 }
 
 /// A session to create.
@@ -51,12 +53,29 @@ pub struct SessionTurn {
     pub result: TurnResult,
     /// The session that replaced this one after the turn reached its limit (§7.2).
     pub rotated_to: Option<SessionId>,
+    /// The continuation the turn extended and whether it started cold (ADR-0051).
+    pub cache: Option<TurnCache>,
+}
+
+/// What a turn did to its model continuation (§7.6, ADR-0051).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TurnCache {
+    pub key: CacheKey,
+    /// Set when the turn started the continuation cold.
+    pub boundary: Option<CacheBoundary>,
+    /// Whether the key went to the provider (only when the engine reports the control supported).
+    pub sent: bool,
 }
 
 struct Live {
     engine: Arc<dyn EngineSession>,
     /// What the changing part of the start-up context is built from, until the first turn sends it.
     pending: Option<Pending>,
+    /// The model and prefix the engine session runs with, and its per-model continuations (§7.6).
+    model: ModelSelection,
+    prefix_hash: Sha256,
+    cache: CachePlanState,
+    fresh: Fresh,
 }
 
 /// The changing part of the start-up context (task brief, memories, dialogue) is read from the store when
@@ -82,7 +101,7 @@ const MODELS_TTL_MS: i64 = 5 * 60 * 1000;
 
 pub struct SessionManager {
     d: SessionManagerDeps,
-    models: Mutex<Option<(i64, Vec<AvailableModel>)>>,
+    capabilities: Mutex<Option<(i64, EngineCapabilities)>>,
     live: Mutex<HashMap<SessionId, Live>>,
 }
 
@@ -104,21 +123,26 @@ impl SessionManager {
         Arc::new(Self {
             d,
             live: Mutex::new(HashMap::new()),
-            models: Mutex::new(None),
+            capabilities: Mutex::new(None),
         })
     }
 
-    /// The models the account can use, from the engine's capabilities, reused for a few minutes.
-    async fn models(&self) -> PortResult<Vec<AvailableModel>> {
+    /// The engine's capabilities (models, cache controls), reused for a few minutes.
+    async fn capabilities(&self) -> PortResult<EngineCapabilities> {
         let now = self.d.clock.now().get();
-        if let Some((at, models)) = self.models.lock().expect("models").as_ref()
+        if let Some((at, caps)) = self.capabilities.lock().expect("capabilities").as_ref()
             && now - at < MODELS_TTL_MS
         {
-            return Ok(models.clone());
+            return Ok(caps.clone());
         }
-        let models = self.d.engine.capabilities().await?.models;
-        *self.models.lock().expect("models") = Some((now, models.clone()));
-        Ok(models)
+        let caps = self.d.engine.capabilities().await?;
+        *self.capabilities.lock().expect("capabilities") = Some((now, caps.clone()));
+        Ok(caps)
+    }
+
+    /// The models the account can use.
+    async fn models(&self) -> PortResult<Vec<AvailableModel>> {
+        Ok(self.capabilities().await?.models)
     }
 
     /// Chooses the model this session starts on and records why (§7.5, SC-28). A blocked route stops
@@ -247,11 +271,19 @@ impl SessionManager {
                 return Err(e);
             }
         };
+        let (cache, fresh) = match self.cache_state(session) {
+            Ok(c) => c,
+            Err(e) => {
+                self.d.host.close(&session.id);
+                return Err(e);
+            }
+        };
+        let prefix_hash = packet.fingerprint.prefix_hash.clone();
         let spec = SessionSpec {
             session_id: session.id.clone(),
             chum_id: session.chum_id.clone(),
             kind: session.kind,
-            model,
+            model: model.clone(),
             prefix: EnginePrefix {
                 text: packet.prefix,
                 hash: packet.fingerprint.prefix_hash,
@@ -269,6 +301,10 @@ impl SessionManager {
                         handoff: handoff.cloned(),
                         tools: env.tools,
                     }),
+                    model,
+                    prefix_hash,
+                    cache,
+                    fresh,
                 },
                 prefix_version,
             }),
@@ -347,6 +383,27 @@ impl SessionManager {
                 true,
             )?
             .suffix)
+    }
+
+    /// The session's continuations when its engine session starts: its own stored ones (the engine thread
+    /// was rebuilt), or a successor's inheritance of its predecessor's (rotation), or none (ADR-0051).
+    fn cache_state(&self, session: &Session) -> PortResult<(CachePlanState, Fresh)> {
+        let scope = CacheScope {
+            installation_id: self.d.installation_id.clone(),
+            chum_id: session.chum_id.to_string(),
+            continuation_scope: session.id.to_string(),
+        };
+        let own = self.d.routes.continuations(&session.id)?;
+        if !own.is_empty() {
+            return Ok((cache_plan_from(scope, &own), Fresh::Rebuilt));
+        }
+        if let Some(previous) = &session.previous_session_id {
+            let inherited = self.d.routes.continuations(previous)?;
+            if !inherited.is_empty() {
+                return Ok((cache_plan_from(scope, &inherited), Fresh::Rotated));
+            }
+        }
+        Ok((new_cache_plan(scope), Fresh::No))
     }
 
     /// The session's context packet and its interned prefix version.
@@ -474,13 +531,25 @@ impl SessionManager {
     /// counted, and a session at its turn or token limit is rotated (§7.2).
     pub async fn send(&self, id: &SessionId, text: &str, handlers: TurnHandlers) -> PortResult<SessionTurn> {
         self.ensure_live(id).await?;
-        let (engine, pending) = {
+        let caps = self.capabilities().await?;
+        let (engine, pending, plan, planned) = {
             let mut all = self.live.lock().expect("live sessions");
             let live = all
                 .get_mut(id)
                 .ok_or_else(|| err(ErrorCode::Unavailable, format!("Session {id} is not running.")))?;
-            (live.engine.clone(), live.pending.take())
+            let request = TurnRequest {
+                family: live.model.family,
+                model_id: live.model.model_id.to_string(),
+                effort: live.model.effort.clone(),
+                prefix_hash: live.prefix_hash.clone(),
+                appended_effort_update: caps.cache.appended_effort_update,
+            };
+            let (planned, plan) = plan_session_turn(&live.cache, &request, live.fresh);
+            (live.engine.clone(), live.pending.take(), plan, planned)
         };
+        let key = CacheKey::new(plan.continuation.cache_key.clone())
+            .map_err(|_| err(ErrorCode::Internal, "A cache key could not be formed."))?;
+        let sent = caps.cache.prompt_cache_key == Support::Supported;
         let pending = match pending {
             Some(p) => match self.pending_context(id, &p) {
                 Ok(context) => (!context.is_empty()).then_some(context),
@@ -506,6 +575,7 @@ impl SessionManager {
                 None => text.to_owned(),
             },
             model: None,
+            cache_key: sent.then(|| Text::new(key.to_string()).expect("a cache key fits")),
         };
         let result = match run_turn_with_handlers(engine.as_ref(), input, handlers).await {
             Ok(r) => r,
@@ -516,14 +586,33 @@ impl SessionManager {
                 return Err(e);
             }
         };
+        // The continuation grew by this turn; the store keeps it, so a rebuilt engine session knows it.
+        let size = input_tokens(&result);
+        let family = plan.continuation.family;
+        let added = size.saturating_sub(plan.continuation.tokens);
+        let recorded = record_turn(&planned, family, added, None)?;
+        let state = recorded
+            .continuation(family)
+            .and_then(|c| continuation_state(id, c))
+            .ok_or_else(|| err(ErrorCode::Internal, "A continuation could not be recorded."))?;
+        if let Some(live) = self.live.lock().expect("live sessions").get_mut(id) {
+            live.cache = recorded;
+            live.fresh = Fresh::No;
+        }
         let mut counted = None;
         self.d.tx.transaction(&mut || {
             let mut s = self.session(id)?;
             s.turns = NonNegInt::new(s.turns.get().saturating_add(1)).expect("non-negative turns");
             self.d.sessions.update(&s)?;
+            self.d.routes.save_continuation(&state)?;
             counted = Some(s);
             Ok(())
         })?;
+        let cache = Some(TurnCache {
+            key,
+            boundary: plan.boundaries.first().map(|b| b.kind.recorded()),
+            sent,
+        });
         let counted = counted.expect("counted in the transaction");
         let rotated_to = if needs_rotation(&counted, input_tokens(&result), self.d.limits) {
             Some(self.rotate(id).await?)
@@ -534,6 +623,7 @@ impl SessionManager {
             turn_id,
             result,
             rotated_to,
+            cache,
         })
     }
 
@@ -612,6 +702,7 @@ impl SessionManager {
             turn_id,
             text: HANDOFF_REQUEST.into(),
             model: None,
+            cache_key: None,
         };
         let result = run_turn(engine.as_ref(), input).await.ok()?;
         if result.status != TurnStatus::Completed {

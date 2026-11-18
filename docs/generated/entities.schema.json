@@ -2541,6 +2541,23 @@
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
       "properties": {
+        "cacheBoundary": {
+          "allOf": [
+            {
+              "description": "Why a turn's continuation starts cold for cache measurement (§7.6, ADR-0051).",
+              "enum": [
+                "new_continuation",
+                "prefix_change",
+                "model_change",
+                "effort_change",
+                "rotation",
+                "rebuild"
+              ],
+              "type": "string"
+            }
+          ],
+          "description": "Set when the turn started its continuation cold: its cache figures measure a cold start."
+        },
         "cacheReadTokens": {
           "oneOf": [
             {
@@ -2679,6 +2696,15 @@
         "chumId": {
           "pattern": "^chum_[0-9a-z]{6,48}$",
           "type": "string"
+        },
+        "continuationKey": {
+          "allOf": [
+            {
+              "pattern": "^oc_[0-9a-f]{40}$",
+              "type": "string"
+            }
+          ],
+          "description": "The opaque key of the continuation this turn extended (ADR-0051), recorded whether or not it was sent."
         },
         "effort": {
           "pattern": "^[a-z][a-z0-9_-]{0,31}$",

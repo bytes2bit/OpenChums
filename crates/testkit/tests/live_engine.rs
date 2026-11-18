@@ -143,6 +143,7 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
                     turn_id: TurnId::new(format!("turn_live{n:06}")).unwrap(),
                     text: "Reply with the single word OK.".into(),
                     model: None,
+                    cache_key: None,
                 };
                 let started = std::time::Instant::now();
                 let result =
@@ -199,6 +200,7 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
                 turn_id: TurnId::new(format!("turn_live{n:06}")).unwrap(),
                 text: "A train leaves at 09:47 and arrives at 13:12 the same day. How many minutes is the journey? Reply with the number only.".into(),
                 model: None,
+                cache_key: None,
             };
             let started = std::time::Instant::now();
             let result = tokio::time::timeout(Duration::from_secs(180), run_turn(session.as_ref(), input))
@@ -245,6 +247,7 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
                 serde_json::to_string(&["sh", "-c", command]).unwrap()
             ),
             model: None,
+            cache_key: None,
         };
         let handlers = TurnHandlers {
             on_approval: Some(Arc::new(|_| Box::pin(async { ApprovalDecision::Approve }))),

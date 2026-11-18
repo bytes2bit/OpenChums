@@ -425,12 +425,14 @@ pub(crate) async fn run(
         functions.push(exec_function());
     }
     for _ in 0..MAX_SAMPLING_REQUESTS {
-        let request = ResponsesRequest::new(
+        let mut request = ResponsesRequest::new(
             model.model_id.to_string(),
             model.effort.to_string(),
             history.clone(),
             functions.clone(),
         );
+        // The runtime's opaque key for this continuation, only when it decided to send one (ADR-0051).
+        request.prompt_cache_key = input.cache_key.as_ref().map(|k| k.to_string());
         let replies = crate::auth::Replies {
             tx: &events.tx,
             request_id: events.request_id,

@@ -11,6 +11,7 @@ fn turn(text: &str) -> TurnInput {
         turn_id: TurnId::new("turn_000001").unwrap(),
         text: text.into(),
         model: None,
+        cache_key: None,
     }
 }
 fn script() -> FakeScript {

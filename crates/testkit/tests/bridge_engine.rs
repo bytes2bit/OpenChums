@@ -57,6 +57,7 @@ fn turn(id: &str, text: &str) -> TurnInput {
         turn_id: TurnId::new(id).unwrap(),
         text: text.into(),
         model: None,
+        cache_key: None,
     }
 }
 

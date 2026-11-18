@@ -179,6 +179,7 @@ impl WorkDeps {
                             .filter_map(|m| NonEmpty::new(m.clone()).ok())
                             .collect(),
                         turns: n(g.turns)?,
+                        cold_turns: n(g.cold_turns)?,
                         tokens: n(g.tokens)?,
                         uncached_input: sum(&g.uncached_input)?,
                         cache_read: sum(&g.cache_read)?,

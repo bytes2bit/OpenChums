@@ -79,6 +79,7 @@ async fn scenario_boots_migrated_store_and_engine_in_under_second() {
             turn_id: s.ids.next::<TurnId>().unwrap(),
             text: "go".into(),
             model: None,
+            cache_key: None,
         },
     )
     .await

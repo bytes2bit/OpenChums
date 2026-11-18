@@ -117,6 +117,8 @@ pub fn turn_usage_records(
                     Ok(serde_json::Value::Object(o)) => Some(o),
                     _ => None,
                 }),
+                continuation_key: turn.cache.as_ref().map(|c| c.key.clone()),
+                cache_boundary: turn.cache.as_ref().and_then(|c| c.boundary),
                 recorded_at: now,
             }
         })

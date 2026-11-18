@@ -71,3 +71,7 @@ Validation: `cargo test -p openchums-testkit --test event_router --test schedule
   wrote enough records and deletes the transcripts of sessions that ended more than the retention ago
   (archived, audited); `start()` ticks now and every hour; `stop()`. The coordinator runs maintenance tasks in
   `maintenance` sessions and records their usage under `maintenance`.
+- Cache planning (ADR-0051): every `send` plans the turn on the session's per-model continuation
+  (`plan_session_turn`), stores its `ContinuationState`, passes the key to the engine only when it reports
+  `prompt_cache_key` supported, and returns `SessionTurn.cache` (`TurnCache`: key, cold boundary, sent);
+  usage records carry the key and boundary. `SessionManagerDeps.installation_id` scopes keys.

@@ -142,6 +142,7 @@ impl Rig {
                 max_tokens: 50_000,
             },
             budgets: DEFAULT_CONTEXT_BUDGETS,
+            installation_id: "inst-test".into(),
         })
     }
     fn task(&self, input: Value) -> Task {

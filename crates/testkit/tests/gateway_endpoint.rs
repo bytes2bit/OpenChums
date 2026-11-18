@@ -58,6 +58,7 @@ async fn inv_01_e1_fake_engine_reaches_read_tool_only_through_gateway() {
             turn_id: TurnId::new("turn_000001").unwrap(),
             text: "go".into(),
             model: None,
+            cache_key: None,
         },
     )
     .await

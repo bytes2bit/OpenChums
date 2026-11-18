@@ -259,6 +259,8 @@ record!(UsageGroupReport, UsageGroupReportWire, |_:&UsageGroupReport| Ok(()), {
     /// The models the provider said served these turns (`OpenAI-Model`).
     served_models:Vec<NonEmpty>,
     turns:NonNegInt,
+    /// Turns that started their continuation cold (a recorded cache boundary); the rest appended warm.
+    cold_turns:NonNegInt,
     /// Uncached input, cache reads, cache writes and output; reasoning is inside output.
     tokens:NonNegInt,
     uncached_input:MetricSum,

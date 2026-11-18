@@ -117,6 +117,9 @@ pub struct UsageGroup {
     pub effort: String,
     pub served_models: BTreeSet<String>,
     pub turns: u64,
+    /// Turns that started their continuation cold (a recorded cache boundary, ADR-0051); the others
+    /// appended to a warm continuation, so cold and warm results can be told apart (§15.2).
+    pub cold_turns: u64,
     pub tokens: u64,
     pub uncached_input: MetricTotal,
     pub cache_read: MetricTotal,
@@ -142,6 +145,7 @@ pub fn usage_groups(records: &[UsageRecord]) -> Vec<UsageGroup> {
             effort: r.effort.to_string(),
             served_models: BTreeSet::new(),
             turns: 0,
+            cold_turns: 0,
             tokens: 0,
             uncached_input: MetricTotal::default(),
             cache_read: MetricTotal::default(),
@@ -150,6 +154,9 @@ pub fn usage_groups(records: &[UsageRecord]) -> Vec<UsageGroup> {
             reasoning: MetricTotal::default(),
         });
         g.turns += 1;
+        if r.cache_boundary.is_some() {
+            g.cold_turns += 1;
+        }
         if let Some(m) = &r.served_model_id {
             g.served_models.insert(m.to_string());
         }

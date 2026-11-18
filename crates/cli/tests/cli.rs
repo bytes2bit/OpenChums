@@ -512,7 +512,7 @@ async fn usage_reports_totals_and_unmeasured_counters() {
     // S-092: per category, model and effort, each counter with how it was measured.
     assert!(
         out.contains(
-            "  execution gpt-6-luna medium: 1 turns, 940 tokens: uncached input 900, cache reads unmeasured, \
+            "  execution gpt-6-luna medium: 1 turns (0 cold), 940 tokens: uncached input 900, cache reads unmeasured, \
              cache writes unmeasured, output 40 (estimated in 1 turns) (reasoning 5)\n"
         ),
         "{out}"
@@ -555,9 +555,25 @@ async fn usage_compares_routine_and_specialist_runs_and_shows_the_reported_quota
     let quota = json!({"servedModelId": "gpt-6-luna-2026-11", "quotaSnapshot": {"limits": [{"limitId": "codex",
         "primary": {"usedPercent": 12.5, "windowMinutes": 300, "resetsAt": 1_795_000_000_000u64}}]}});
     for r in [
-        turn(1, "luna", "gpt-6-luna", "medium", 2000, 0, json!({})),
+        turn(
+            1,
+            "luna",
+            "gpt-6-luna",
+            "medium",
+            2000,
+            0,
+            json!({"cacheBoundary": "new_continuation"}),
+        ),
         turn(2, "luna", "gpt-6-luna", "medium", 2000, 1536, quota),
-        turn(3, "terra", "gpt-6.1-terra", "high", 3000, 0, json!({})),
+        turn(
+            3,
+            "terra",
+            "gpt-6.1-terra",
+            "high",
+            3000,
+            0,
+            json!({"cacheBoundary": "new_continuation"}),
+        ),
     ] {
         rt.daemon.repos.usage.insert(&r).unwrap();
     }
@@ -568,14 +584,14 @@ async fn usage_compares_routine_and_specialist_runs_and_shows_the_reported_quota
     );
     assert!(
         out.contains(
-            "  execution gpt-6-luna medium: 2 turns, 4100 tokens: uncached input 2464, cache reads 1536, \
+            "  execution gpt-6-luna medium: 2 turns (1 cold), 4100 tokens: uncached input 2464, cache reads 1536, \
              cache writes unmeasured, output 100 (reasoning 14); served as gpt-6-luna-2026-11\n"
         ),
         "{out}"
     );
     assert!(
         out.contains(
-            "  execution gpt-6.1-terra high: 1 turns, 3050 tokens: uncached input 3000, cache reads 0, \
+            "  execution gpt-6.1-terra high: 1 turns (1 cold), 3050 tokens: uncached input 3000, cache reads 0, \
              cache writes unmeasured, output 50 (reasoning 7)\n"
         ),
         "{out}"

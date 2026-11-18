@@ -466,6 +466,18 @@ pub enum SkillStatus {
     Retired,
 }
 
+/// Why a turn's continuation starts cold for cache measurement (§7.6, ADR-0051).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CacheBoundary {
+    NewContinuation,
+    PrefixChange,
+    ModelChange,
+    EffortChange,
+    Rotation,
+    Rebuild,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionState {
@@ -850,6 +862,14 @@ record!(UsageRecord, UsageRecordWire, |_:&UsageRecord| Ok(()), {
     #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
     #[schemars(with="JsonObject")]
     quota_snapshot:Option<JsonObject>,
+    /// The opaque key of the continuation this turn extended (ADR-0051), recorded whether or not it was sent.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="CacheKey")]
+    continuation_key:Option<CacheKey>,
+    /// Set when the turn started its continuation cold: its cache figures measure a cold start.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="CacheBoundary")]
+    cache_boundary:Option<CacheBoundary>,
     recorded_at:EpochMs,
 });
 

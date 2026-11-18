@@ -66,6 +66,7 @@ impl Rig {
                 routes: sc.repos.routing.clone(),
                 limits: DEFAULT_CONTINUATION_LIMITS,
                 budgets: DEFAULT_CONTEXT_BUDGETS,
+                installation_id: "inst-test".into(),
             })
         });
         let conv = Conversations::new(ConversationDeps {

@@ -114,6 +114,8 @@ Additional public domain APIs (S-015–S-025):
 - Housekeeping rules (`housekeeping.rs`, ADR-0050): `plan_consolidation`, `last_consolidation`,
   `is_maintenance_task`, `session_kind_for_task`, `usage_category_for_task`, `maintenance_budget`,
   `maintenance_route_policy`, `transcript_expired`, `TRANSCRIPT_RETENTION_MS`, `CONSOLIDATION_THRESHOLD`.
+- Cache plan for sessions (ADR-0051): `plan_session_turn(state, request, Fresh)`, `BoundaryKind::Rebuild`,
+  `BoundaryKind::recorded`, `continuation_state`, `cache_plan_from`.
 - Retrieval (ADR-0048): `memory_query(task, handoff, pending)`, `memory_in_scope` and `select_memories` (in
   scope, active, at most `MEMORY_RETRIEVAL_LIMIT`).
 - `apply_label_ceiling`, `plan_memory_write` and `phrase_with_label` retain provenance/taint ceilings,

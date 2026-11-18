@@ -206,6 +206,15 @@ pub struct TurnInput {
     )]
     #[schemars(with = "ModelSelection")]
     pub model: Option<ModelSelection>,
+    /// The opaque cache key for this turn's continuation (§7.6, ADR-0051). Present only when the engine
+    /// reports the provider control as supported; the engine sends it with every request of the turn.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "Text<0, 256>")]
+    pub cache_key: Option<Text<0, 256>>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

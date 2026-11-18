@@ -19,6 +19,20 @@ pub enum BoundaryKind {
     ModelChange,
     EffortChange,
     Rotation,
+    /// The engine continuation was lost (a restart, a dropped engine session) and rebuilt from the store.
+    Rebuild,
+}
+impl BoundaryKind {
+    pub fn recorded(self) -> CacheBoundary {
+        match self {
+            Self::NewContinuation => CacheBoundary::NewContinuation,
+            Self::PrefixChange => CacheBoundary::PrefixChange,
+            Self::ModelChange => CacheBoundary::ModelChange,
+            Self::EffortChange => CacheBoundary::EffortChange,
+            Self::Rotation => CacheBoundary::Rotation,
+            Self::Rebuild => CacheBoundary::Rebuild,
+        }
+    }
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Boundary {
@@ -209,6 +223,93 @@ pub fn rotation_due(c: &Continuation, limits: ContinuationLimits) -> Option<Boun
         None
     }
 }
+/// Why an engine session is fresh at its first turn (ADR-0051).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Fresh {
+    /// The engine session already ran turns of this continuation.
+    No,
+    /// The session's engine session was started again from the store.
+    Rebuilt,
+    /// The session replaced another one (§7.2) and inherited its continuation.
+    Rotated,
+}
+
+/// Plan a session's turn (§7.6, ADR-0051): [`plan_turn`] on the session's state, except that the first turn
+/// of a fresh engine session never appends. When the key would otherwise be kept (same model and prefix), it
+/// stays, so the provider may still reuse the versioned prefix, but the turn is measured cold and the
+/// continuation's turn and token counts start again.
+pub fn plan_session_turn(
+    state: &CachePlanState,
+    r: &TurnRequest,
+    fresh: Fresh,
+) -> (CachePlanState, TurnPlan) {
+    let (mut next, mut plan) = plan_turn(state, r);
+    if fresh != Fresh::No && plan.appends {
+        let kind = if fresh == Fresh::Rotated {
+            BoundaryKind::Rotation
+        } else {
+            BoundaryKind::Rebuild
+        };
+        plan.appends = false;
+        plan.boundaries.insert(
+            0,
+            Boundary {
+                kind,
+                family: r.family,
+                detail: match kind {
+                    BoundaryKind::Rotation => "a fresh session continues the work".into(),
+                    _ => "the engine continuation was rebuilt from the store".into(),
+                },
+                measure_as_cold: true,
+            },
+        );
+        plan.continuation.turns = 0;
+        plan.continuation.tokens = 0;
+        plan.continuation.r#ref = None;
+        if let Some(c) = next.continuations.iter_mut().find(|c| c.family == r.family) {
+            *c = plan.continuation.clone();
+        }
+    }
+    (next, plan)
+}
+
+/// A session's stored continuation record (§5 `ContinuationState`).
+pub fn continuation_state(session: &SessionId, c: &Continuation) -> Option<ContinuationState> {
+    Some(ContinuationState {
+        session_id: session.clone(),
+        family: c.family,
+        model_id: NonEmpty::new(c.model_id.clone()).ok()?,
+        prefix_hash: c.prefix_hash.clone(),
+        effort: c.effort.clone(),
+        cache_key: CacheKey::new(c.cache_key.clone()).ok()?,
+        turns: NonNegInt::new(c.turns).ok()?,
+        tokens: NonNegInt::new(c.tokens).ok()?,
+        r#ref: c.r#ref.clone().and_then(|r| Text::new(r).ok()),
+        generation: NonNegInt::new(c.generation).ok()?,
+    })
+}
+
+/// The plan state stored records describe.
+pub fn cache_plan_from(scope: CacheScope, stored: &[ContinuationState]) -> CachePlanState {
+    CachePlanState {
+        scope,
+        continuations: stored
+            .iter()
+            .map(|s| Continuation {
+                family: s.family,
+                model_id: s.model_id.to_string(),
+                prefix_hash: s.prefix_hash.clone(),
+                effort: s.effort.clone(),
+                cache_key: s.cache_key.to_string(),
+                turns: s.turns.get(),
+                tokens: s.tokens.get(),
+                r#ref: s.r#ref.as_ref().map(|r| r.to_string()),
+                generation: s.generation.get(),
+            })
+            .collect(),
+    }
+}
+
 #[cfg(test)]
 #[path = "cache_plan_tests.rs"]
 mod tests;

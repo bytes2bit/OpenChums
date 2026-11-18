@@ -56,6 +56,7 @@ Extend this table in the same commit that introduces a path.
 | `SPEC.md`, `PLAN.md`, `README.md` | present | contract, plan |
 | `docs/upstream/` | present | pinned extraction inventory, source evidence and Cargo dependency graph |
 | `docs/` | present | progress log, ADRs, generated docs, upstream provenance |
+| `docs/evidence/` | present | owner-run live evidence records, without credentials (S-085 on Linux) |
 | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, `rustfmt.toml` | present | root workspace (`crates/*`, `connectors/*`, `xtask`), pinned toolchain (1.99.1), `cargo xtask` alias |
 | `xtask/` | present | repository tooling: `check`, `deps`, `gen`, `check-commits` |
 | `.github/workflows/ci.yml` | present | CI: `cargo xtask check` and the commit-message check |

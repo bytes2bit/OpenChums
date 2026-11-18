@@ -51,7 +51,19 @@ fn sc_27_headless_process_negotiates_with_empty_path_and_no_account() {
                     }
                 );
                 assert!(c.models.is_empty());
-                assert!(!c.sandbox.workers_enforced);
+                // The process reports what this host enforces, even with an empty PATH (E2).
+                let host = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(openchums_bridge::worker::WorkerSandbox::detect())
+                    .is_some();
+                assert_eq!(c.sandbox.workers_enforced, host);
+                assert_eq!(
+                    host,
+                    cfg!(target_os = "linux"),
+                    "Linux test hosts need the worker sandbox"
+                );
                 assert_eq!(c.cache.prompt_cache_key, Support::Unverified);
             }
             (9, BridgeReply::Error { error }) => assert_eq!(error.code(), ErrorCode::NotFound),

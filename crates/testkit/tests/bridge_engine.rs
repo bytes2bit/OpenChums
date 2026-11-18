@@ -38,12 +38,16 @@ fn gateway() -> Gateway {
 }
 
 fn spec(gateway: &Gateway) -> SessionSpec {
+    spec_in(gateway, "/tmp/openchums-fixture-workspace")
+}
+
+fn spec_in(gateway: &Gateway, workspace: &str) -> SessionSpec {
     serde_json::from_value(json!({
         "sessionId":"ses_000001","chumId":"chum_000001","kind":"task",
         "model":{"family":"luna","modelId":"fixture-luna","effort":"medium"},
         "prefix":{"text":"# Runtime instructions\nBe careful.","hash":"a".repeat(64)},
         "gateway":{"url":gateway.1,"token":GATEWAY_TOKEN},
-        "workspaceDir":"/tmp/openchums-fixture-workspace"
+        "workspaceDir":workspace
     }))
     .unwrap()
 }
@@ -56,7 +60,8 @@ fn turn(id: &str, text: &str) -> TurnInput {
     }
 }
 
-/// Answers by the last user message: `long` stalls mid-stream, `tool` calls `echo` once, and an
+/// Answers by the last user message: `long` stalls mid-stream, `tool` calls `echo` once, `worker`
+/// asks the built-in worker to run `true` once, and an
 /// effort outside `low`/`medium`/`high` is rejected as the provider would.
 fn responder() -> Responder {
     Arc::new(|request: &Value| {
@@ -77,6 +82,11 @@ fn responder() -> Responder {
                 json!({"type":"response.output_text.delta","delta":"Working"}),
             ]),
             "tool" if !called => Reply::Events(function_call("call-1", "echo", json!({"text":"hi"}))),
+            "worker" if !called => Reply::Events(function_call(
+                "call-2",
+                "builtin__exec",
+                json!({"command":["true"]}),
+            )),
             _ => Reply::Events(answer("Twelve reports have arrived.")),
         }
     })
@@ -93,10 +103,12 @@ async fn engine(state: &std::path::Path) -> (BridgeEngine, SyntheticResponses) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn e4_e6_the_bridge_engine_passes_the_contract_checks_it_owns() {
+async fn e1_e6_the_bridge_engine_passes_the_engine_contract() {
     let home = tempfile::tempdir().unwrap();
     let gateway = gateway();
     let (engine, _responses) = engine(home.path()).await;
+    let workspace = home.path().join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
     let mut unsupported = turn("turn_000002", "hello");
     unsupported.model = Some(ModelSelection {
         effort: Effort::new("ultra").unwrap(),
@@ -104,9 +116,9 @@ async fn e4_e6_the_bridge_engine_passes_the_contract_checks_it_owns() {
     });
     let results = run_engine_contract(ContractHarness {
         engine: Arc::new(engine),
-        spec: spec(&gateway),
+        spec: spec_in(&gateway, workspace.to_str().unwrap()),
         routine_turn: turn("turn_000001", "hello"),
-        approval_turn: turn("turn_000003", "tool"),
+        approval_turn: turn("turn_000003", "worker"),
         long_turn: turn("turn_000004", "long"),
         unsupported_effort_turn: unsupported,
         gateway_tools: [
@@ -127,13 +139,16 @@ async fn e4_e6_the_bridge_engine_passes_the_contract_checks_it_owns() {
         .filter(|r| !r.ok)
         .map(|r| (r.id, r.detail.clone()))
         .collect();
-    // E3 needs engine-side approvals, which come with sandboxed workers at S-083. Every other check
-    // passes against the real bridge process.
-    assert_eq!(
-        failed,
-        [("E3", Some("the engine never asked for approval".to_owned()))],
-        "{results:#?}"
-    );
+    // On Linux the bridge runs approved workers under bubblewrap, so every check passes against the
+    // real process. Elsewhere built-ins are disabled (E2) and the engine never asks (E3 pending).
+    if cfg!(target_os = "linux") {
+        assert!(failed.is_empty(), "{results:#?}");
+    } else {
+        assert_eq!(
+            failed,
+            [("E3", Some("the engine never asked for approval".to_owned()))]
+        );
+    }
     assert!(
         home.path().join("engine/harness").is_dir(),
         "the harness state folder is the bridge's"

@@ -17,6 +17,10 @@ use rmcp::{
 use serde_json::{Value, json};
 use std::{collections::HashMap, time::Duration};
 
+/// The built-in worker's function name and the tool name reported for it.
+pub const EXEC_FUNCTION: &str = "builtin__exec";
+pub const EXEC_TOOL: &str = "builtin.exec";
+
 /// Bounds one turn's model requests, as upstream bounds follow-up sampling.
 pub const MAX_SAMPLING_REQUESTS: usize = 32;
 const GATEWAY_TIMEOUT: Duration = Duration::from_secs(120);
@@ -85,6 +89,10 @@ impl GatewayTools {
             functions,
             names,
         })
+    }
+
+    pub fn has_function(&self, function: &str) -> bool {
+        self.names.contains_key(function)
     }
 
     /// The gateway tool a function name stands for.
@@ -159,6 +167,69 @@ impl Events {
 
 pub(crate) fn developer_message(text: &str) -> Value {
     json!({"type":"message","role":"developer","content":[{"type":"input_text","text":text}]})
+}
+
+fn exec_function() -> Value {
+    json!({
+        "type": "function",
+        "name": EXEC_FUNCTION,
+        "description": "Run a program in the task workspace. It has no network and no credentials, can write only inside the workspace, and stops after 60 seconds. The runtime approves each run.",
+        "strict": false,
+        "parameters": {
+            "type": "object",
+            "properties": {"command": {"type": "array", "items": {"type": "string"}, "minItems": 1}},
+            "required": ["command"]
+        }
+    })
+}
+
+/// Asks the runtime to approve one worker run and waits for its answer (E3). Nothing runs unless
+/// the answer is approve; an interrupted turn drops the wait and so runs nothing.
+async fn approved(session: &Session, events: &Events, call_id: &str, argv: &[String]) -> bool {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let approval_id = format!("exec-{call_id}");
+    *session.approval.lock().expect("approval lock") = Some((approval_id.clone(), tx));
+    let mut summary = format!("Run {argv:?} in the task workspace.");
+    if summary.len() > 400 {
+        let mut end = 400;
+        while !summary.is_char_boundary(end) {
+            end -= 1;
+        }
+        summary.truncate(end);
+    }
+    events
+        .emit(EngineEvent::ApprovalRequest {
+            request_id: NonEmpty::new(approval_id).expect("non-empty"),
+            kind: EngineApprovalKind::Exec,
+            summary,
+        })
+        .await;
+    matches!(rx.await, Ok(ApprovalDecision::Approve))
+}
+
+/// The built-in worker: parse, ask, then run sandboxed in the session's workspace.
+async fn exec(session: &Session, events: &Events, call_id: &str, arguments: &str) -> (bool, String) {
+    let Some(worker) = &session.worker else {
+        return (false, "Unknown tool.".into());
+    };
+    let argv: Option<Vec<String>> = serde_json::from_str::<Value>(arguments)
+        .ok()
+        .and_then(|v| serde_json::from_value(v.get("command")?.clone()).ok())
+        .filter(|a: &Vec<String>| !a.is_empty());
+    let Some(argv) = argv else {
+        return (false, "The command must be a non-empty list of strings.".into());
+    };
+    let workspace = std::path::Path::new(session.spec.workspace_dir.as_str());
+    if !workspace.is_dir() {
+        return (false, "The task workspace does not exist.".into());
+    }
+    if !approved(session, events, call_id, &argv).await {
+        return (false, "The runtime declined to run this command.".into());
+    }
+    let out = worker.run(workspace, &argv, crate::worker::WORKER_TIMEOUT).await;
+    let ok = out.exit_code == Some(0);
+    let report = json!({"exitCode": out.exit_code, "stdout": out.stdout, "stderr": out.stderr, "timedOut": out.timed_out});
+    (ok, report.to_string())
 }
 
 fn user_message(text: &str) -> Value {
@@ -314,12 +385,16 @@ pub(crate) async fn run(
     let model = input.model.clone().unwrap_or_else(|| session.spec.model.clone());
     let mut history = session.history.lock().await;
     history.push(user_message(&input.text));
+    let mut functions = session.tools.functions().to_vec();
+    if session.worker.is_some() {
+        functions.push(exec_function());
+    }
     for _ in 0..MAX_SAMPLING_REQUESTS {
         let request = ResponsesRequest::new(
             model.model_id.to_string(),
             model.effort.to_string(),
             history.clone(),
-            session.tools.functions().to_vec(),
+            functions.clone(),
         );
         let mut stream = match client.stream(&request, session.spec.session_id.as_str()).await {
             Ok(stream) => stream,
@@ -375,8 +450,12 @@ pub(crate) async fn run(
         for (call_id, name, arguments) in calls {
             let call =
                 NonEmpty::new(call_id.clone()).unwrap_or_else(|_| NonEmpty::new("call").expect("static"));
-            let tool = NonEmpty::new(session.tools.tool_name(&name))
-                .unwrap_or_else(|_| NonEmpty::new("tool").expect("static"));
+            let reported = if name == EXEC_FUNCTION && session.worker.is_some() {
+                EXEC_TOOL
+            } else {
+                session.tools.tool_name(&name)
+            };
+            let tool = NonEmpty::new(reported).unwrap_or_else(|_| NonEmpty::new("tool").expect("static"));
             events
                 .emit(EngineEvent::ToolActivity {
                     call_id: call.clone(),
@@ -385,7 +464,11 @@ pub(crate) async fn run(
                     ok: None,
                 })
                 .await;
-            let (ok, output) = session.tools.call(&name, &arguments).await;
+            let (ok, output) = if name == EXEC_FUNCTION {
+                exec(session, events, &call_id, &arguments).await
+            } else {
+                session.tools.call(&name, &arguments).await
+            };
             events
                 .emit(EngineEvent::ToolActivity {
                     call_id: call,

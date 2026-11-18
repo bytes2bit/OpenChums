@@ -22,3 +22,4 @@ synthetic = ["codex-api/loopback"]
 codex-api = { path = "../codex-api", features = ["loopback"] }
 rmcp = { workspace = true, features = ["server", "transport-streamable-http-server"] }
 axum.workspace = true
+tempfile = "=3.27.0"

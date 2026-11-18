@@ -1,6 +1,6 @@
 # Progress
 
-**Next step: S-083 on the existing local `m3` branch.** S-082 is complete: `[engine] bridge` makes the daemon run the bridge (ADR-0039), and conversations run through it against a synthetic transport offline. The production bridge stays signed out until S-084.
+**Next step: S-084 on the existing local `m3` branch.** S-083 is complete: Linux workers run under bubblewrap after runtime approval, and the full E1–E6 contract passes against the real bridge offline (ADR-0040). Windows keeps built-ins disabled until a Windows host verifies native enforcement. S-084 brings ChatGPT sign-in, model discovery and routing into the runtime.
 
 The owner settled effort routing in ADR-0037. Medium is the default and high is the ceiling. Runtime integration is due in S-084. Windows is primary and Linux is fully supported (D-27).
 
@@ -114,7 +114,8 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-081j | f74684b | 2026-11-18 | Extracted the subscription Responses request and stream path: fixed endpoint, account headers, no service-tier field, bounded SSE decoding, content-free HTTP failure classes with reset and retry guidance. Loopback tests stream a synthetic response; 8 mutations killed. |
 | S-081 | ba71bdf | 2026-11-18 | Headless turn loop in the bridge (ADR-0038): Responses sampling with follow-up after gateway calls, the session gateway's MCP tools as the only functions, interrupt, usage and limit reporting. SC-27 runs a synthetic transcript and a loopback gateway through the bridge's `serve`, with no `codex` executable; the binary stays signed out until S-084. The two synchronous bridge tests were ported to the async loop. 12 mutations killed (a survivor led to a function-name collision test). |
 | S-082a | 6c3c15d | 2026-11-18 | Test-only bridge feature `synthetic`: `--synthetic-responses <loopback address>` signs the bridge in with synthetic credentials against a loopback Responses server, so root tests can run the real bridge process offline. A default build refuses the flag (`inv_18_a_default_build_refuses_the_synthetic_transport`; removing the feature gate fails it). The gate lints all features. |
-| S-082 | (this) | 2026-11-18 | `BridgeEngine` (ADR-0039): the daemon runs the bridge with private pipes, a cleared environment and the home's `engine/harness` folder; `[engine] bridge` configures it. Replies are matched by request ID; a dead child fails its callers and the next call starts a new one. Against the real bridge process: contract E2, E4, E5, E6 and E1 pass (E3 awaits S-083 approvals); a killed bridge's turn fails and a fresh process serves the rebuilt session; a composed-daemon conversation calls the daemon's gateway, then continues after a restart from runtime state. Fixed lost usage: a turn's several model requests are now summed into its one record. 8 mutations killed. |
+| S-082 | c0a5985 | 2026-11-18 | `BridgeEngine` (ADR-0039): the daemon runs the bridge with private pipes, a cleared environment and the home's `engine/harness` folder; `[engine] bridge` configures it. Replies are matched by request ID; a dead child fails its callers and the next call starts a new one. Against the real bridge process: contract E2, E4, E5, E6 and E1 pass (E3 awaits S-083 approvals); a killed bridge's turn fails and a fresh process serves the rebuilt session; a composed-daemon conversation calls the daemon's gateway, then continues after a restart from runtime state. Fixed lost usage: a turn's several model requests are now summed into its one record. 8 mutations killed. |
+| S-083 | (this) | 2026-11-18 | Sandboxed workers (ADR-0040): the bridge offers `builtin.exec` only where bubblewrap enforcement is probed at start, runs it in the task workspace with no network (not even host loopback), no credentials, a cleared environment and no view of other processes, and only after the runtime approves that run for that turn; the runtime denies by default. Real OS tests: network, credential, environment, /proc and out-of-workspace writes refused, workspace writes kept, deadline enforced; an approved worker cannot reach the gateway while the model transport carries the follow-up; deny, a stray answer and an interrupt run nothing. The engine contract E1–E6 now passes in full against the real bridge on Linux. Requests still carry no service tier (D-38). CI installs bubblewrap. 11 mutations killed; one equivalent (`--clearenv` is a second layer; removing both layers fails). |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
@@ -123,7 +124,7 @@ ADR-0010 are superseded records from the TypeScript period.
 
 The owner authorized SDK acquisition and accepted its licence. The reference Linux machine has the x64 SDK 10.0.26100 and the 14.44 desktop CRT in `~/.local/share/openchums-cross/sysroot`. The adjacent `msvc-env.sh` configures clang-cl, llvm-lib, lld-link and target include/library paths for the current shell. xwin 0.10.0 is a user-local build tool (published 2026-08-12). Cargo linked the bridge, both unit-test binaries and the stdio integration-test binary. LLVM identified the bridge as an AMD64 PE executable. The bundled SQLite library also built. Windows execution remains unverified.
 
-Native Windows worker enforcement still needs a Windows host for S-083/S-085. The E0463 build blocker is resolved.
+Native Windows worker enforcement still needs a Windows host (S-085). Until then the Windows bridge reports `workersEnforced: false` and offers no built-in (the E2 fallback, ADR-0040); the Windows PSEC sandbox is not extracted. The E0463 build blocker is resolved.
 
 ## Decisions made along the way
 | ADR | Step | One-line summary |
@@ -159,6 +160,7 @@ Native Windows worker enforcement still needs a Windows host for S-083/S-085. Th
 | 0037 | S-081i | Default to medium and cap escalation at high. Automatic high may fall back to medium with a recorded reason. Missing required choices block. |
 | 0038 | S-081 | Headless turn loop: sampling with follow-up after gateway calls, gateway tools as the only functions, no provider continuation, limits in milliseconds. |
 | 0039 | S-082 | The daemon runs the bridge: cleared environment, harness folder, request-ID matching, restart after a crash, per-turn usage sums. |
+| 0040 | S-083 | Sandboxed `builtin.exec`: offered only where bubblewrap enforcement is probed; no network, credentials or outside writes; each run needs the runtime's approval, denied by default. |
 
 ## Notes for the next session
 - Continue M3 exclusively on local `m3`, branched from `main` at `4d8fb29`. M1 and M2 are on `main`. Keep every other branch untouched. No push, publication or merge is authorized.

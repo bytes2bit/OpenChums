@@ -186,11 +186,16 @@ impl Daemon {
     }
 }
 
+/// A signed-in bridge without the built-in worker: these tests are about the gateway path.
 fn bridge(addr: std::net::SocketAddr) -> Daemon {
+    let client = ResponsesClient::loopback(addr, "synthetic-access-token", "synthetic-account").unwrap();
+    bridge_with(Harness::with_client(client).without_workers())
+}
+
+fn bridge_with(harness: Harness) -> Daemon {
     let (to_bridge, bridge_in) = tokio::io::duplex(1 << 20);
     let (bridge_out, from_bridge) = tokio::io::duplex(1 << 20);
-    let client = ResponsesClient::loopback(addr, "synthetic-access-token", "synthetic-account").unwrap();
-    tokio::spawn(serve(bridge_in, bridge_out, Harness::with_client(client)));
+    tokio::spawn(serve(bridge_in, bridge_out, harness));
     Daemon {
         to_bridge,
         from_bridge,
@@ -198,6 +203,10 @@ fn bridge(addr: std::net::SocketAddr) -> Daemon {
 }
 
 fn spec(gateway: &GatewayEndpoint) -> Value {
+    spec_in(gateway, "/tmp/openchums-fixture-workspace")
+}
+
+fn spec_in(gateway: &GatewayEndpoint, workspace: &str) -> Value {
     json!({
         "sessionId": "ses_000001",
         "chumId": "chum_000001",
@@ -205,7 +214,7 @@ fn spec(gateway: &GatewayEndpoint) -> Value {
         "model": {"family": "luna", "modelId": "fixture-luna", "effort": "medium"},
         "prefix": {"text": "You are a Chum.", "hash": "0".repeat(64)},
         "gateway": gateway,
-        "workspaceDir": "/tmp/openchums-fixture-workspace",
+        "workspaceDir": workspace,
     })
 }
 
@@ -502,4 +511,267 @@ async fn e1_gateway_tools_whose_function_names_collide_refuse_the_session() {
         let started = matches!(daemon.next().await.body, BridgeReply::Ack {});
         assert_eq!(started, ok);
     }
+}
+
+#[cfg(target_os = "linux")]
+/// A signed-in bridge that probes for the worker sandbox, as production does.
+fn bridge_with_workers(addr: std::net::SocketAddr) -> Daemon {
+    let client = ResponsesClient::loopback(addr, "synthetic-access-token", "synthetic-account").unwrap();
+    bridge_with(Harness::with_client(client))
+}
+
+fn exec_call(command: &[&str]) -> Vec<Value> {
+    vec![
+        json!({"type":"response.output_item.done","item":{"type":"function_call","call_id":"call-x","name":"builtin__exec","arguments":json!({"command":command}).to_string()}}),
+        completed("r1", 1),
+    ]
+}
+
+#[cfg(target_os = "linux")]
+/// Reads frames of the send `turn` until an approval request, answering nothing.
+async fn until_approval(daemon: &mut Daemon) -> (String, EngineApprovalKind) {
+    loop {
+        let frame = daemon.next().await;
+        if let BridgeReply::Event {
+            event: EngineEvent::ApprovalRequest { request_id, kind, .. },
+            ..
+        } = frame.body
+        {
+            return (request_id.to_string(), kind);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+/// Collects the remaining frames: the answer's acknowledgement and the turn's events.
+async fn rest_of_turn(daemon: &mut Daemon, send: u64) -> (Vec<BridgeReply>, Vec<EngineEvent>) {
+    let (mut others, mut events) = (Vec::new(), Vec::new());
+    loop {
+        let frame = daemon.next().await;
+        if frame.request_id.get() != send {
+            others.push(frame.body);
+            continue;
+        }
+        let BridgeReply::Event { event, .. } = frame.body else {
+            panic!("{:?}", frame.body)
+        };
+        let end = matches!(event, EngineEvent::TurnEnd { .. });
+        events.push(event);
+        if end {
+            return (others, events);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn sc_06_an_approved_worker_cannot_reach_the_gateway_while_the_model_transport_works() {
+    let (endpoint, gateway_state) = gateway().await;
+    let port = endpoint
+        .url
+        .split(':')
+        .nth(2)
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap()
+        .to_owned();
+    let connect = format!("exec 3<>/dev/tcp/127.0.0.1/{port} && echo connected");
+    let (addr, bodies) = responses(vec![
+        exec_call(&["bash", "-c", &connect]),
+        vec![
+            json!({"type":"response.output_text.delta","delta":"Done."}),
+            json!({"type":"response.completed","response":{"id":"r2"}}),
+        ],
+    ])
+    .await;
+    let workspace = tempfile::tempdir().unwrap();
+    let mut daemon = bridge_with_workers(addr);
+    daemon.send(1, json!({"op":"capabilities"})).await;
+    let BridgeReply::Capabilities { capabilities } = daemon.next().await.body else {
+        panic!()
+    };
+    assert!(
+        capabilities.sandbox.workers_enforced,
+        "{:?}",
+        capabilities.sandbox
+    );
+    daemon
+        .send(
+            2,
+            json!({"op":"start","spec":spec_in(&endpoint, workspace.path().to_str().unwrap())}),
+        )
+        .await;
+    assert!(matches!(daemon.next().await.body, BridgeReply::Ack {}));
+    daemon
+        .send(
+            3,
+            json!({"op":"send","sessionId":"ses_000001","input":{"turnId":"turn_000001","text":"Try it"}}),
+        )
+        .await;
+    let (approval, kind) = until_approval(&mut daemon).await;
+    assert_eq!(kind, EngineApprovalKind::Exec);
+    daemon
+        .send(4, json!({"op":"answer","sessionId":"ses_000001","turnId":"turn_000001","approvalId":approval,"decision":"approve"}))
+        .await;
+    let (others, events) = rest_of_turn(&mut daemon, 3).await;
+    assert!(matches!(others.as_slice(), [BridgeReply::Ack {}]));
+    assert!(events.iter().any(|e| matches!(e, EngineEvent::ToolActivity { tool, ok: Some(false), .. } if tool.as_str() == "builtin.exec")));
+    assert!(matches!(
+        events.last(),
+        Some(EngineEvent::TurnEnd {
+            status: TurnStatus::Completed,
+            ..
+        })
+    ));
+    // The follow-up request reached the model transport, which stays outside the sandbox.
+    let bodies = bodies.lock().unwrap().clone();
+    assert_eq!(bodies.len(), 2);
+    let output = bodies[1]["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["type"] == "function_call_output")
+        .unwrap()["output"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(!output.contains("connected"), "{output}");
+    assert!(gateway_state.calls.lock().unwrap().is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn e3_a_denied_or_interrupted_approval_runs_nothing() {
+    let (endpoint, _) = gateway().await;
+    let workspace = tempfile::tempdir().unwrap();
+    let touch = ["sh", "-c", "echo ran > marker.txt"];
+    let (addr, bodies) = responses(vec![
+        exec_call(&touch),
+        vec![json!({"type":"response.completed","response":{"id":"r2"}})],
+        exec_call(&touch),
+    ])
+    .await;
+    let mut daemon = bridge_with_workers(addr);
+    daemon
+        .send(
+            1,
+            json!({"op":"start","spec":spec_in(&endpoint, workspace.path().to_str().unwrap())}),
+        )
+        .await;
+    daemon.next().await;
+    daemon
+        .send(
+            2,
+            json!({"op":"send","sessionId":"ses_000001","input":{"turnId":"turn_000001","text":"Deny it"}}),
+        )
+        .await;
+    let (approval, _) = until_approval(&mut daemon).await;
+    // An answer for another approval or turn is refused and decides nothing.
+    daemon
+        .send(3, json!({"op":"answer","sessionId":"ses_000001","turnId":"turn_000009","approvalId":approval,"decision":"approve"}))
+        .await;
+    assert!(
+        matches!(daemon.next().await.body, BridgeReply::Error { error } if error.code() == ErrorCode::NotFound)
+    );
+    daemon
+        .send(4, json!({"op":"answer","sessionId":"ses_000001","turnId":"turn_000001","approvalId":approval,"decision":"deny"}))
+        .await;
+    let (_, events) = rest_of_turn(&mut daemon, 2).await;
+    assert!(matches!(
+        events.last(),
+        Some(EngineEvent::TurnEnd {
+            status: TurnStatus::Completed,
+            ..
+        })
+    ));
+    let output = bodies.lock().unwrap()[1]["input"][3]["output"].clone();
+    assert_eq!(output, "The runtime declined to run this command.");
+    assert!(!workspace.path().join("marker.txt").exists());
+    // Interrupted while waiting: the turn ends and a late approval finds nothing to approve.
+    daemon
+        .send(
+            5,
+            json!({"op":"send","sessionId":"ses_000001","input":{"turnId":"turn_000002","text":"Again"}}),
+        )
+        .await;
+    let (approval, _) = until_approval(&mut daemon).await;
+    daemon
+        .send(
+            6,
+            json!({"op":"interrupt","sessionId":"ses_000001","turnId":"turn_000002"}),
+        )
+        .await;
+    let end = daemon.next().await;
+    assert!(matches!(
+        end.body,
+        BridgeReply::Event {
+            event: EngineEvent::TurnEnd {
+                status: TurnStatus::Interrupted,
+                ..
+            },
+            ..
+        }
+    ));
+    assert!(matches!(daemon.next().await.body, BridgeReply::Ack {}));
+    daemon
+        .send(7, json!({"op":"answer","sessionId":"ses_000001","turnId":"turn_000002","approvalId":approval,"decision":"approve"}))
+        .await;
+    assert!(
+        matches!(daemon.next().await.body, BridgeReply::Error { error } if error.code() == ErrorCode::NotFound)
+    );
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!workspace.path().join("marker.txt").exists());
+}
+
+#[tokio::test]
+async fn e2_without_a_worker_sandbox_the_built_in_is_not_offered() {
+    let (endpoint, _) = gateway().await;
+    let (addr, bodies) = responses(vec![
+        exec_call(&["true"]),
+        vec![json!({"type":"response.completed","response":{"id":"r2"}})],
+    ])
+    .await;
+    let mut daemon = bridge(addr);
+    daemon.send(1, json!({"op":"capabilities"})).await;
+    let BridgeReply::Capabilities { capabilities } = daemon.next().await.body else {
+        panic!()
+    };
+    assert!(!capabilities.sandbox.workers_enforced);
+    assert!(capabilities.sandbox.detail.contains("disabled"));
+    daemon.send(2, json!({"op":"start","spec":spec(&endpoint)})).await;
+    daemon.next().await;
+    daemon
+        .send(
+            3,
+            json!({"op":"send","sessionId":"ses_000001","input":{"turnId":"turn_000001","text":"Go"}}),
+        )
+        .await;
+    let events = daemon.turn(3).await;
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, EngineEvent::ApprovalRequest { .. }))
+    );
+    let bodies = bodies.lock().unwrap().clone();
+    assert!(
+        bodies[0]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["name"] != "builtin__exec")
+    );
+    assert_eq!(bodies[1]["input"][3]["output"], "Unknown tool.");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn e1_a_gateway_tool_cannot_shadow_the_built_in_worker() {
+    let (addr, _) = responses(Vec::new()).await;
+    let (endpoint, _) = gateway_with(vec!["builtin.exec"]).await;
+    let mut daemon = bridge_with_workers(addr);
+    daemon.send(1, json!({"op":"start","spec":spec(&endpoint)})).await;
+    assert!(
+        matches!(daemon.next().await.body, BridgeReply::Error { error } if error.code() == ErrorCode::Conflict)
+    );
 }

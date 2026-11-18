@@ -28,6 +28,10 @@ fn responder() -> Responder {
             .unwrap()
             .iter()
             .any(|i| i["type"] == "function_call_output");
+        if text.contains("tally") && !called {
+            let command = json!({"command": ["sh", "-c", "echo ran > marker.txt"]});
+            return Reply::Events(function_call("call-2", "builtin__exec", command));
+        }
         if text.contains("look") && !called {
             return Reply::Events(function_call(
                 "call-1",
@@ -201,6 +205,39 @@ async fn the_configured_bridge_is_the_engine_and_reports_its_sign_in_state() {
     );
     assert_ne!(find("auth")["status"], "ok", "{checks}");
     assert!(l.daemon.home.engine_state.is_dir());
+    c.close().await;
+    l.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn e3_the_runtime_answers_worker_approvals_and_by_default_nothing_runs() {
+    let responses = SyntheticResponses::start(responder()).await;
+    let l = local_daemon(|o| o.engine = Some(bridge_engine(&o.home, &responses))).await;
+    let c = l.sdk().await;
+    let chum = c
+        .call::<ChumCreate>(ChumCreateParams {
+            name: Text::new("Ledger").unwrap(),
+            timezone: TimeZone::new("Europe/Paris").unwrap(),
+            locale: Locale::new("en-GB").unwrap(),
+            appearance: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let texts = chat(&c, &chum, "Please run the tally.", 1).await;
+    assert_eq!(texts[1], "Re: Please run the tally.");
+    let requests = responses.requests();
+    let output = requests[1]["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["type"] == "function_call_output")
+        .unwrap()["output"]
+        .clone();
+    // Built-in workers need the runtime's approval (ADR-0040), which it withholds by default.
+    assert_eq!(output, "The runtime declined to run this command.");
+    let workspace = l.daemon.home.chums.join(chum.as_str()).join("workspace");
+    assert!(!workspace.join("marker.txt").exists());
     c.close().await;
     l.stop().await;
 }

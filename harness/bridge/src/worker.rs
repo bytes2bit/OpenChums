@@ -1,0 +1,162 @@
+//! Sandboxed workers for the `builtin.exec` tool (E2, ADR-0040).
+//!
+//! On Linux a worker runs under the system bubblewrap with the restricted-read layout of the pinned
+//! `linux-sandbox/src/bwrap.rs` (`create_bwrap_flags`, `create_filesystem_args`): an empty root, the
+//! platform's read-only system folders, a minimal `/dev`, a fresh `/proc`, the task workspace as the
+//! only writable path, and new user, PID, IPC and network namespaces with every capability dropped.
+//! It has no network (not even the host's loopback), no credentials and a cleared environment. The
+//! trusted model transport stays in the bridge process, outside the sandbox.
+//!
+//! Elsewhere, and wherever the probe at start fails, there is no worker sandbox and the built-in is
+//! not offered (E2 fallback). Native Windows enforcement awaits verification on a Windows host.
+use std::{path::Path, process::Stdio, time::Duration};
+
+/// Bounds what a worker can return to the model.
+pub const MAX_WORKER_OUTPUT: usize = 64 * 1024;
+pub const WORKER_TIMEOUT: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Debug)]
+pub struct WorkerSandbox {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    bwrap: std::path::PathBuf,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct WorkerOutput {
+    pub exit_code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    pub timed_out: bool,
+}
+
+/// Read-only system folders, as upstream's `LINUX_PLATFORM_DEFAULT_READ_ROOTS`.
+#[cfg(target_os = "linux")]
+const READ_ROOTS: &[&str] = &[
+    "/bin",
+    "/sbin",
+    "/usr",
+    "/etc",
+    "/lib",
+    "/lib64",
+    "/nix/store",
+    "/run/current-system/sw",
+];
+
+/// Only fixed system locations: the bridge's environment is cleared, and a `PATH` lookup would let
+/// a writable folder substitute the sandbox itself.
+#[cfg(target_os = "linux")]
+const BWRAP: &[&str] = &["/usr/bin/bwrap", "/bin/bwrap"];
+
+impl WorkerSandbox {
+    /// The worker sandbox, if this host enforces it: bubblewrap must exist and a probe that needs
+    /// every namespace must succeed.
+    pub async fn detect() -> Option<Self> {
+        #[cfg(target_os = "linux")]
+        {
+            for candidate in BWRAP {
+                let sandbox = Self {
+                    bwrap: candidate.into(),
+                };
+                if !sandbox.bwrap.is_file() {
+                    continue;
+                }
+                let probe = std::env::temp_dir();
+                let ran = sandbox
+                    .run(&probe, &["true".into()], Duration::from_secs(10))
+                    .await;
+                if ran.exit_code == Some(0) {
+                    return Some(sandbox);
+                }
+            }
+            None
+        }
+        #[cfg(not(target_os = "linux"))]
+        None
+    }
+
+    /// The bubblewrap arguments for one command in `workspace`.
+    #[cfg(target_os = "linux")]
+    pub fn args(&self, workspace: &Path, argv: &[String]) -> Vec<std::ffi::OsString> {
+        let mut args: Vec<std::ffi::OsString> = vec!["--new-session".into(), "--die-with-parent".into()];
+        args.extend(["--tmpfs".into(), "/".into(), "--dev".into(), "/dev".into()]);
+        for root in READ_ROOTS {
+            let path = Path::new(root);
+            match std::fs::symlink_metadata(path) {
+                Ok(m) if m.file_type().is_symlink() => {
+                    if let Ok(target) = std::fs::read_link(path) {
+                        args.extend(["--symlink".into(), target.into(), path.into()]);
+                    }
+                }
+                Ok(m) if m.is_dir() => args.extend(["--ro-bind".into(), path.into(), path.into()]),
+                _ => {}
+            }
+        }
+        args.extend(["--bind".into(), workspace.into(), workspace.into()]);
+        args.extend([
+            "--unshare-user".into(),
+            "--unshare-pid".into(),
+            "--unshare-ipc".into(),
+        ]);
+        args.extend(["--unshare-net".into(), "--proc".into(), "/proc".into()]);
+        args.extend(["--chdir".into(), workspace.into(), "--clearenv".into()]);
+        args.extend(["--setenv".into(), "PATH".into(), "/usr/bin:/bin".into()]);
+        args.extend(["--setenv".into(), "HOME".into(), workspace.into()]);
+        args.extend(["--cap-drop".into(), "ALL".into(), "--".into()]);
+        args.extend(argv.iter().map(Into::into));
+        args
+    }
+
+    /// Runs `argv` in the sandbox with the workspace as its folder. Output is bounded and the
+    /// worker is killed at the deadline.
+    pub async fn run(&self, workspace: &Path, argv: &[String], deadline: Duration) -> WorkerOutput {
+        #[cfg(target_os = "linux")]
+        {
+            let spawned = tokio::process::Command::new(&self.bwrap)
+                .args(self.args(workspace, argv))
+                .env_clear()
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true)
+                .spawn();
+            let Ok(child) = spawned else {
+                return failed("The worker sandbox could not start.");
+            };
+            match tokio::time::timeout(deadline, child.wait_with_output()).await {
+                Ok(Ok(output)) => WorkerOutput {
+                    exit_code: output.status.code(),
+                    stdout: bounded(&output.stdout),
+                    stderr: bounded(&output.stderr),
+                    timed_out: false,
+                },
+                Ok(Err(_)) => failed("The worker failed."),
+                Err(_) => WorkerOutput {
+                    exit_code: None,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    timed_out: true,
+                },
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (workspace, argv, deadline, Stdio::null());
+            failed("No worker sandbox exists on this platform.")
+        }
+    }
+}
+
+fn failed(message: &str) -> WorkerOutput {
+    WorkerOutput {
+        exit_code: None,
+        stdout: String::new(),
+        stderr: message.into(),
+        timed_out: false,
+    }
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn bounded(bytes: &[u8]) -> String {
+    let end = bytes.len().min(MAX_WORKER_OUTPUT);
+    String::from_utf8_lossy(&bytes[..end]).into_owned()
+}

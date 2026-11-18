@@ -75,7 +75,7 @@ Extend this table in the same commit that introduces a path.
 | `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | present | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
 | `connectors/files` (`openchums-connector-files`, bin of the same name) | present | builtin Files connector: a standalone standard MCP server crate (`rmcp`) with its package manifest in `package/` |
 | `connectors/<name>` | planned (M7) | further builtin connectors, each a standalone standard MCP server crate |
-| `harness/bridge` (`openchums-bridge`) | present (S-081) | private stdio child over shared bounded IPC; library `serve` with the headless turn loop (ADR-0038): Responses sampling, the session gateway's MCP tools as the only functions (`rmcp` client), interrupt; signed out until S-084 |
+| `harness/bridge` (`openchums-bridge`) | present (S-081) | private stdio child over shared bounded IPC; library `serve` with the headless turn loop (ADR-0038): Responses sampling, the session gateway's MCP tools as the only functions (`rmcp` client), interrupt; `worker` runs the approved `builtin.exec` under bubblewrap on Linux (ADR-0040); signed out until S-084 |
 | `harness/`, `harness/codex-api` | present (S-081b) | separate checked Cargo workspace and lockfile, upstream licence/notices and reduced transport modules (subscription model discovery and the Responses request/stream path over native TLS, quota and Responses event parsing); feature `loopback` exists only for tests |
 
 ### Why this layout
@@ -145,7 +145,7 @@ installed on this machine). The repository has no Node or pnpm.
 | `cargo test --no-run --locked --offline --manifest-path harness/Cargo.toml --workspace --target x86_64-pc-windows-msvc` | present | Link the Windows bridge and harness test executables from Linux with the Microsoft SDK and CRT. On the reference Linux host, first source `~/.local/share/openchums-cross/msvc-env.sh` in the build shell. |
 | `cargo run --locked --manifest-path harness/Cargo.toml -p openchums-bridge -- --stdio` | present | Start the bridge on private stdio pipes. |
 | `cargo build --offline --manifest-path harness/Cargo.toml -p openchums-bridge --features synthetic --target-dir harness/target/synthetic` | present | The test-only bridge with `--synthetic-responses <loopback address>` (synthetic credentials, loopback Responses server). Root tests build it on demand; no release build enables the feature. |
-| `cargo test --locked --manifest-path harness/Cargo.toml` | present | Independent harness tests. |
+| `cargo test --locked --manifest-path harness/Cargo.toml` | present | Independent harness tests. On Linux the worker tests need bubblewrap (`/usr/bin/bwrap`) and unprivileged user namespaces; they fail without them. |
 | `cargo fmt` | present | Applies formatting (`rustfmt.toml`). |
 | `cargo test -p <crate>` | present | One crate's tests. |
 | `cargo run -p openchums-cli -- [--home DIR] <command>` | present | The `openchums` CLI (`help` lists commands): `init` pairs it locally, `start` runs the runtime in the foreground, the rest call the Client API. |

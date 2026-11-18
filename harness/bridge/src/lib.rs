@@ -6,6 +6,7 @@
 //! the function calls it ends with, append their outputs and sample again until the model answers
 //! without a call. The only tools are the session gateway's (E1); a call reaches nothing else.
 mod turn;
+pub mod worker;
 
 use codex_api::responses_client::ResponsesClient;
 use openchums_protocol::*;
@@ -16,26 +17,52 @@ use std::{
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    sync::mpsc,
+    sync::{mpsc, oneshot},
     task::AbortHandle,
 };
+use worker::WorkerSandbox;
 
 pub use turn::{GatewayTools, function_name};
 
 /// What the bridge can use to reach the model. Without a client it is signed out.
 pub struct Harness {
     client: Option<Arc<ResponsesClient>>,
+    workers: Workers,
+}
+
+enum Workers {
+    /// Probe the host for the worker sandbox when serving starts.
+    Detect,
+    Disabled,
+    Ready(Option<WorkerSandbox>),
 }
 
 impl Harness {
     pub fn signed_out() -> Self {
-        Self { client: None }
+        Self {
+            client: None,
+            workers: Workers::Detect,
+        }
     }
 
     /// A bridge that streams through an authenticated client.
     pub fn with_client(client: ResponsesClient) -> Self {
         Self {
             client: Some(Arc::new(client)),
+            workers: Workers::Detect,
+        }
+    }
+
+    /// Never offer the built-in worker, whatever the host supports.
+    pub fn without_workers(mut self) -> Self {
+        self.workers = Workers::Disabled;
+        self
+    }
+
+    fn worker(&self) -> Option<&WorkerSandbox> {
+        match &self.workers {
+            Workers::Ready(w) => w.as_ref(),
+            _ => None,
         }
     }
 }
@@ -53,6 +80,9 @@ pub(crate) struct Session {
     tools: GatewayTools,
     history: tokio::sync::Mutex<Vec<serde_json::Value>>,
     active: Mutex<Option<ActiveTurn>>,
+    worker: Option<WorkerSandbox>,
+    /// The engine-side approval the running turn waits for: its ID and where the answer goes.
+    approval: Mutex<Option<(String, oneshot::Sender<ApprovalDecision>)>>,
 }
 
 impl Session {
@@ -86,8 +116,11 @@ fn error(code: ErrorCode, message: &str) -> BridgeReply {
 pub async fn serve(
     mut input: impl AsyncRead + Unpin,
     mut output: impl AsyncWrite + Unpin + Send + 'static,
-    harness: Harness,
+    mut harness: Harness,
 ) -> io::Result<()> {
+    if matches!(harness.workers, Workers::Detect) {
+        harness.workers = Workers::Ready(WorkerSandbox::detect().await);
+    }
     let (tx, mut rx) = mpsc::channel::<BridgeFrame<BridgeReply>>(256);
     let writer = tokio::spawn(async move {
         while let Some(frame) = rx.recv().await {
@@ -147,7 +180,34 @@ async fn read_loop(
                 Some(BridgeReply::Ack {})
             }
             // Engine-side approvals come from sandboxed workers (S-083); none can be pending yet.
-            BridgeCommand::Answer { .. } => Some(error(ErrorCode::NotFound, "No approval is pending.")),
+            BridgeCommand::Answer {
+                session_id,
+                turn_id,
+                approval_id,
+                decision,
+            } => {
+                let waiting = sessions.get(&session_id).and_then(|s| {
+                    let current = s
+                        .active
+                        .lock()
+                        .expect("turn lock")
+                        .as_ref()
+                        .map(|t| t.turn_id.clone());
+                    let mut approval = s.approval.lock().expect("approval lock");
+                    let matches = current.as_ref() == Some(&turn_id)
+                        && approval
+                            .as_ref()
+                            .is_some_and(|(id, _)| id == approval_id.as_str());
+                    if matches { approval.take() } else { None }
+                });
+                Some(match waiting {
+                    Some((_, answer)) => {
+                        let _ = answer.send(decision);
+                        BridgeReply::Ack {}
+                    }
+                    None => error(ErrorCode::NotFound, "No approval is pending."),
+                })
+            }
             BridgeCommand::Close { session_id } => Some(match sessions.remove(&session_id) {
                 Some(session) => {
                     if let Some(turn) = session.active.lock().expect("turn lock").take() {
@@ -192,6 +252,11 @@ async fn start(
         Ok(tools) => tools,
         Err(message) => return error(ErrorCode::Unavailable, message),
     };
+    let worker = harness.worker().cloned();
+    if worker.is_some() && tools.has_function(turn::EXEC_FUNCTION) {
+        tools.close().await;
+        return error(ErrorCode::Conflict, "A gateway tool shadows the built-in worker.");
+    }
     let history = vec![turn::developer_message(&spec.prefix.text)];
     sessions.insert(
         spec.session_id.clone(),
@@ -200,6 +265,8 @@ async fn start(
             tools,
             history: tokio::sync::Mutex::new(history),
             active: Mutex::new(None),
+            worker,
+            approval: Mutex::new(None),
         }),
     );
     BridgeReply::Ack {}
@@ -283,8 +350,12 @@ fn capabilities(harness: &Harness) -> EngineCapabilities {
             quota: false,
         },
         sandbox: SandboxCapabilities {
-            workers_enforced: false,
-            detail: "Worker enforcement has not been established.".into(),
+            workers_enforced: harness.worker().is_some(),
+            detail: match harness.worker() {
+                Some(_) => "Workers run under bubblewrap: no network, no credentials, writes only in the task workspace.",
+                None => "No worker sandbox is enforced on this host, so built-in workers are disabled (E2).",
+            }
+            .into(),
         },
     }
 }

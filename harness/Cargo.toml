@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["codex-api"]
+members = ["codex-api", "bridge"]
 
 [workspace.package]
 edition = "2024"

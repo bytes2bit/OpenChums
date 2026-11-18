@@ -75,7 +75,8 @@ Extend this table in the same commit that introduces a path.
 | `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | present | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
 | `connectors/files` (`openchums-connector-files`, bin of the same name) | present | builtin Files connector: a standalone standard MCP server crate (`rmcp`) with its package manifest in `package/` |
 | `connectors/<name>` | planned (M7) | further builtin connectors, each a standalone standard MCP server crate |
-| `harness/`, `harness/codex-api` | present (S-081b) | separate checked Cargo workspace and lockfile, upstream licence/notices and reduced transport modules (quota and Responses event parsing); headless bridge pending |
+| `harness/bridge` (`openchums-bridge`) | present (S-081d) | private stdio child, signed-out capabilities, shared bounded IPC |
+| `harness/`, `harness/codex-api` | present (S-081b) | separate checked Cargo workspace and lockfile, upstream licence/notices and reduced transport modules (quota and Responses event parsing) |
 
 ### Why this layout
 
@@ -141,6 +142,7 @@ installed on this machine). The repository has no Node or pnpm.
 | `cargo xtask check-commits [<range>]` | present | Validates commit messages (PLAN §1.3) over a git range (default: all of `HEAD`). |
 | `git config core.hooksPath .githooks` | present | Enables the local `commit-msg` hook (already set in this clone). |
 | `cargo check --locked --offline --manifest-path harness/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc` | present | Type-check the harness including its tests against the Windows standard library. Native enforcement needs a Windows test host. |
+| `cargo run --locked --manifest-path harness/Cargo.toml -p openchums-bridge -- --stdio` | present | Start the bridge on private stdio pipes. |
 | `cargo test --locked --manifest-path harness/Cargo.toml` | present | Independent harness tests. |
 | `cargo fmt` | present | Applies formatting (`rustfmt.toml`). |
 | `cargo test -p <crate>` | present | One crate's tests. |

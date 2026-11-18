@@ -102,7 +102,8 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-080 | 51891a4 | 2026-11-18 | ADR-0034 and pinned source audit. The 97-package upstream graph and E1–E6 source anchors are reproducible with `cargo xtask source-spike`. Native and live tests remain outstanding. |
 | S-081a | c0377a9 | 2026-11-18 | Shared bridge frames, strict version and length validation, generated IPC schema and endpoint correlation contract (ADR-0035). |
 | S-081b | 8481a02 | 2026-11-18 | First physical import: pinned quota decoding and its five upstream tests, Apache licence and NOTICE, separate harness workspace and lockfile, both workspaces built and tested by the root gate. |
-| S-081c | (this) | 2026-11-18 | Extracted Responses event and usage decoding. The independent harness and tests type-check for Windows MSVC using the owner-authorized Rust target. |
+| S-081c | 855bb6a | 2026-11-18 | Extracted Responses event and usage decoding. The independent harness and tests type-check for Windows MSVC using the owner-authorized Rust target. |
+| S-081d | (this) | 2026-11-18 | Headless stdio process and signed-out capability handshake. Corrupt input closes the bridge with content-free diagnostics. Authenticated turns and worker enforcement remain pending. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

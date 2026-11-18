@@ -8,6 +8,8 @@ fn check_package(root: &Path, pkg: &Value) -> Result<(), String> {
     let manifest = Path::new(pkg["manifest_path"].as_str().ok_or("manifest missing")?);
     if pkg["source"].is_null() {
         let path = match name {
+            "openchums-bridge" => "harness/bridge/Cargo.toml",
+            "openchums-protocol" => "crates/protocol/Cargo.toml",
             "codex-api" => "harness/codex-api/Cargo.toml",
             _ => return Err(format!("unreviewed harness path dependency: {name}")),
         };

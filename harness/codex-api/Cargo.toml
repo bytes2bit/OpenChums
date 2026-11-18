@@ -12,6 +12,7 @@ serde.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
 tokio.workspace = true
+base64 = "=0.22.1"
 
 [features]
 # Lets tests point the Responses client at a synthetic loopback server. Never enabled in a build.

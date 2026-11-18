@@ -32,6 +32,10 @@ when the output is untrusted or the session is, with the session's task in its p
 replaced by a text reference and `structuredContent.staged` lists `{uri, artifact, mediaType, size}`. A blob
 that cannot be stored withholds the result.
 
+Redaction (INV-05, S-077b): last at that delivery point, `redact_result` replaces every registered secret and
+credential-shaped string (`sk-…`, `Bearer …`, JWTs) in the result's text and structured content with
+`[REDACTED]`, so a tool that echoes a credential cannot hand it to the session.
+
 The official SDK is configured with `legacy_session_mode(false)` and `json_response(true)`, verified
 against its source and real loopback tests. JSON responses may fall back to standard SSE when the SDK
 requires it. Dotted names such as `files.read` are exercised through the SDK. Unknown sessions and bad

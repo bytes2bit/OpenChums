@@ -83,6 +83,28 @@ pub(crate) fn short(s: &str, max: usize) -> String {
         })
         .collect()
 }
+/// Replace every registered secret and credential-shaped string in a tool result with `[REDACTED]`, in
+/// text and structured content alike (INV-05).
+pub fn redact_result(mut r: ToolCallResult) -> ToolCallResult {
+    fn walk(v: &mut Value) {
+        match v {
+            Value::String(s) => {
+                let clean = openchums_util::redact(s);
+                if clean != *s {
+                    *s = clean;
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(walk),
+            Value::Object(o) => o.values_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    r.content.iter_mut().for_each(walk);
+    if let Some(v) = r.structured_content.as_mut() {
+        walk(v);
+    }
+    r
+}
 impl ActionPipeline {
     pub fn new(d: ActionPipelineDeps) -> Self {
         Self {
@@ -125,7 +147,13 @@ impl ActionPipeline {
             self.advance(action, &call.tool, &content, decision, client, true)
                 .await?
         };
-        Ok(self.deliver(&call.session, &call.tool, result, from_connector))
+        // No credential the runtime knows reaches a session, whichever tool echoes it (INV-05).
+        Ok(redact_result(self.deliver(
+            &call.session,
+            &call.tool,
+            result,
+            from_connector,
+        )))
     }
     /// Staging (§7.4, ADR-0021): each embedded resource blob in a connector result is stored as an
     /// artifact of the session's Chum and replaced by a text reference, so file contents land in the Chum's

@@ -659,3 +659,29 @@ async fn inv_01_inv_02_fake_engine_external_write_passes_real_mcp_gateway_and_wa
     s.close().await.unwrap();
     gateway.stop().await;
 }
+#[tokio::test]
+async fn inv_05_a_tool_that_echoes_a_credential_delivers_it_redacted() {
+    let f = Fixture::new();
+    let secret = "notes-connector-token-7G2kQ9";
+    openchums_util::register_secret(secret);
+    f.conn.set_result(Some(ToolCallResult {
+        content: vec![
+            json!({"type": "text", "text": format!("token={secret}; Bearer abcdefghijklmnopqrstuv")}),
+        ],
+        is_error: false,
+        structured_content: Some(json!({"auth": {"token": secret}, "list": [secret, "fine"]})),
+    }));
+    let r = f
+        .pipeline
+        .handle(f.call(read(), json!({"path": "notes.txt"})))
+        .await
+        .unwrap();
+    let all = serde_json::to_string(&r).unwrap();
+    assert!(!all.contains(secret), "{all}");
+    assert!(!all.contains("abcdefghijklmnopqrstuv"), "{all}");
+    assert_eq!(text_of(&r), "token=[REDACTED]; [REDACTED]");
+    assert_eq!(
+        r.structured_content.unwrap()["list"],
+        json!(["[REDACTED]", "fine"])
+    );
+}

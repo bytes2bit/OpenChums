@@ -95,6 +95,9 @@ pub trait MessageRepository: Send + Sync {
         limit: Option<usize>,
     ) -> PortResult<Vec<Message>>;
     fn list_by_session(&self, id: &SessionId) -> PortResult<Vec<Message>>;
+    /// Delete a session's transcript (§15.4): its messages and the stream events that carried them.
+    /// Returns how many messages were deleted.
+    fn delete_transcript(&self, id: &SessionId) -> PortResult<u64>;
 }
 #[derive(Clone, Debug)]
 pub struct StreamEvent {
@@ -126,6 +129,8 @@ pub trait MemoryRepository: Send + Sync {
     fn search(&self, id: &ChumId, query: &str, limit: usize) -> PortResult<Vec<MemoryRecord>>;
     fn mark_used(&self, ids: &[MemoryId], at: EpochMs) -> PortResult<()>;
     fn history(&self, id: &ChumId, key: &str) -> PortResult<Vec<MemoryRecord>>;
+    /// How many records (active or superseded) the Chum wrote at or after `at`.
+    fn count_created_since(&self, id: &ChumId, at: EpochMs) -> PortResult<u64>;
     fn get(&self, id: &MemoryId) -> PortResult<Option<MemoryRecord>>;
     fn delete(&self, id: &MemoryId) -> PortResult<()>;
 }

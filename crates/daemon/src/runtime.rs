@@ -222,6 +222,7 @@ pub struct Daemon {
     pub events: Arc<EventIntake>,
     pub router: Arc<EventRouter>,
     pub scheduler: Arc<Scheduler>,
+    pub housekeeping: Arc<Housekeeping>,
     /// Present when an engine is configured.
     pub sessions: Option<Arc<SessionManager>>,
     pub coordinator: Arc<Coordinator>,
@@ -581,6 +582,39 @@ impl Daemon {
         scheduler.start().map_err(store)?;
         coordinator.start().map_err(store)?;
 
+        // Memory consolidation tasks and transcript retention, in plain code (§8.2, §15.4, ADR-0050).
+        let housekeeping_log = log.clone();
+        let kick = Arc::downgrade(&coordinator);
+        let housekeeping = Housekeeping::new(HousekeepingDeps {
+            tx: Arc::new(db.clone()),
+            chums: repos.chums.clone(),
+            tasks: repos.tasks.clone(),
+            sessions: repos.sessions.clone(),
+            messages: repos.messages.clone(),
+            memories: repos.memories.clone(),
+            audit: repos.audit.clone(),
+            ids: ids.clone(),
+            clock: clock.clone(),
+            timers: timers.clone(),
+            retention_ms: TRANSCRIPT_RETENTION_MS,
+            observer: Some(Arc::new(move |r: &HousekeepingReport| {
+                housekeeping_log.info(
+                    "housekeeping.done",
+                    json!({
+                        "maintenanceTasks": r.maintenance,
+                        "transcriptsDeleted": r.transcripts.iter()
+                            .map(|(s, n)| json!({"session": s, "messages": n})).collect::<Vec<_>>(),
+                    }),
+                );
+                if !r.maintenance.is_empty()
+                    && let Some(c) = kick.upgrade()
+                {
+                    let _ = c.tick();
+                }
+            })),
+        });
+        housekeeping.start().map_err(store)?;
+
         // The user's messages are routed by rules to the foreground session (§7.3, ADR-0028).
         let runtime = tokio::runtime::Handle::current();
         let wake = Arc::downgrade(&coordinator);
@@ -685,6 +719,7 @@ impl Daemon {
             events,
             router,
             scheduler,
+            housekeeping,
             sessions,
             coordinator,
             conversations,
@@ -722,6 +757,7 @@ impl Daemon {
         self.client_api.stop().await;
         let _ = std::fs::remove_file(self.home.root.join(CLIENT_API_URL_FILE));
         self.scheduler.stop();
+        self.housekeeping.stop();
         self.coordinator.stop();
         if let Some(sessions) = &self.sessions {
             sessions.shutdown().await;

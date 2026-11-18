@@ -71,6 +71,16 @@ impl MemoryRepository for SqliteMemoryRepository {
             [id.as_str(), key],
         )
     }
+    fn count_created_since(&self, id: &ChumId, at: EpochMs) -> StoreResult<u64> {
+        let n: i64 = self.0.with_conn(|c| {
+            c.query_row(
+                "SELECT count(*) FROM memories WHERE chum_id=? AND created_at>=?",
+                params![id.as_str(), at.get()],
+                |r| r.get(0),
+            )
+        })?;
+        Ok(n as u64)
+    }
     fn get(&self, id: &MemoryId) -> StoreResult<Option<MemoryRecord>> {
         one(&self.0, "SELECT data FROM memories WHERE id=?", [id.as_str()])
     }

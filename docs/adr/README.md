@@ -55,3 +55,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0047](0047-session-start-up-context.md) What a session starts from | D-20, D-35, INV-06, INV-07, INV-17 / S-090 | Default |
 | [0048](0048-memory-retrieval-at-session-start.md) Memory retrieval at session start | §8.2, INV-06, INV-11, INV-16 / S-091 | Default |
 | [0049](0049-usage-metering.md) Metering usage without double counting | §15.2, E4, D-35 / S-092 | Default |
+| [0050](0050-maintenance-and-retention.md) Maintenance work and transcript retention | D-18, §8.2, §15.4, INV-15 / S-093 | Default |

@@ -29,6 +29,9 @@ pub use coordinator::*;
 mod conversation;
 pub use conversation::*;
 
+mod housekeeping;
+pub use housekeeping::*;
+
 mod canonical;
 pub use canonical::*;
 mod action;

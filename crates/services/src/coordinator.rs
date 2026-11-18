@@ -494,7 +494,7 @@ impl Coordinator {
                 manager
                     .create(NewSession {
                         chum_id: task.chum_id.clone(),
-                        kind: SessionKind::Task,
+                        kind: session_kind_for_task(&task),
                         task_id: Some(id.clone()),
                     })
                     .await?
@@ -619,7 +619,7 @@ impl Coordinator {
             session,
             &task.chum_id,
             Some(task),
-            UsageCategory::Execution,
+            usage_category_for_task(task),
             now,
         ) {
             self.d.usage.insert(&r)?;

@@ -139,6 +139,18 @@ impl MessageRepository for SqliteMessageRepository {
             [id.as_str()],
         )
     }
+    fn delete_transcript(&self, id: &SessionId) -> StoreResult<u64> {
+        self.0.transaction(|| {
+            self.0.execute(
+                "DELETE FROM stream_events WHERE kind='message.created' AND json_extract(data,'$.message.sessionId')=?",
+                [id.as_str()],
+            )?;
+            let deleted = self
+                .0
+                .with_conn(|c| c.execute("DELETE FROM messages WHERE session_id=?", [id.as_str()]))?;
+            Ok(deleted as u64)
+        })
+    }
 }
 #[derive(Clone)]
 pub struct SqliteEventStream(Database);

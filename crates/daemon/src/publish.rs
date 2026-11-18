@@ -146,6 +146,10 @@ impl MessageRepository for Messages {
     fn list_by_session(&self, id: &SessionId) -> PortResult<Vec<Message>> {
         self.0.list_by_session(id)
     }
+    fn delete_transcript(&self, id: &SessionId) -> PortResult<u64> {
+        // The session's own update (archived) is published by the session repository.
+        self.0.delete_transcript(id)
+    }
 }
 
 struct Actions(Arc<dyn ActionRepository>, Arc<ChangeFeed>);
@@ -245,6 +249,9 @@ impl MemoryRepository for Memories {
     }
     fn history(&self, id: &ChumId, key: &str) -> PortResult<Vec<MemoryRecord>> {
         self.0.history(id, key)
+    }
+    fn count_created_since(&self, id: &ChumId, at: EpochMs) -> PortResult<u64> {
+        self.0.count_created_since(id, at)
     }
     fn get(&self, id: &MemoryId) -> PortResult<Option<MemoryRecord>> {
         self.0.get(id)

@@ -66,3 +66,8 @@ limits, budgets, usage per turn); SC-01 to SC-03 at M1; §7.3 routing (`tests/co
 
 Validation: `cargo test -p openchums-testkit --test event_router --test scheduler --test sessions --test coordinator --test conversation`;
 `cargo test -p openchums-core schedule session coordinator conversation`.
+
+- `Housekeeping::new(HousekeepingDeps)` (ADR-0050): `tick()` queues memory consolidation tasks for Chums that
+  wrote enough records and deletes the transcripts of sessions that ended more than the retention ago
+  (archived, audited); `start()` ticks now and every hour; `stop()`. The coordinator runs maintenance tasks in
+  `maintenance` sessions and records their usage under `maintenance`.

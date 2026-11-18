@@ -397,7 +397,7 @@ scope:       chum | responsibility:<id> | skill:<name>
 - **Retrieval.** SQLite full-text search ranked with recency and use. An embedding index MAY be added later behind the same interface. Retrieval is deterministic for a fixed store and query. `[DEFAULT]` (ADR-0048): a session's first turn retrieves up to 12 active, in-scope records by its task title, handoff goal and questions and the user's waiting messages, and marks them used.
 - **Speaking.** The Chum's language MUST respect labels: "I expect 12 reports today" for a forecast; "Twelve reports have arrived" only for an observation (INV-11).
 - **User control.** The user can list, correct and delete any memory through the Client API. Deletion is real deletion plus a contentless audit entry.
-- **Maintenance.** Consolidation runs as `maintenance` sessions on a separate budget, and its usage is reported separately from task execution.
+- **Maintenance.** Consolidation runs as `maintenance` sessions on a separate budget, and its usage is reported separately from task execution. `[DEFAULT]` (ADR-0050): housekeeping queues at most one consolidation task a day for a Chum that wrote at least 20 records since the last one, so an idle Chum never consolidates; the task runs on the base model in a `maintenance` session with its own budget.
 
 Permissions, grants and credentials are not memory. They live in protected configuration and cannot be reached by `chum.memory.*`.
 
@@ -731,7 +731,7 @@ Structured logs with secrets redacted. A per-task timeline (trigger, sessions, m
 
 ### 15.4 Retention `[DEFAULT]` (D-18)
 
-Session transcripts are archived outside active context and deleted after 90 days. Outputs, provenance and audit entries are kept. The user can delete any session, memory or artifact immediately, and can scrap a learning session entirely, which discards its draft skill.
+Session transcripts are archived outside active context and deleted after 90 days. Outputs, provenance and audit entries are kept. `[DEFAULT]` (ADR-0050): hourly housekeeping deletes the messages and message events of sessions that ended 90 days ago, archives them and writes a contentless audit entry. The user can delete any session, memory or artifact immediately, and can scrap a learning session entirely, which discards its draft skill.
 
 ---
 
@@ -856,6 +856,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — maintenance and retention (2026-11-18, S-093)
+
+ADR-0050 says when consolidation is due (20 new records, at most daily, never for an idle Chum), how a maintenance task runs (its own session kind, category, budget and base-only route) and what retention deletes (messages and their stream events) and keeps.
 
 ### v0.6 clarification — usage metering (2026-11-18, S-092)
 

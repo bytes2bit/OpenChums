@@ -7,11 +7,13 @@
 mod conversation;
 mod coordinator;
 mod event_router;
+mod housekeeping;
 mod scheduler;
 mod sessions;
 
 pub use conversation::*;
 pub use coordinator::*;
 pub use event_router::*;
+pub use housekeeping::*;
 pub use scheduler::*;
 pub use sessions::*;

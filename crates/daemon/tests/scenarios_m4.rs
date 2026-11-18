@@ -7,7 +7,7 @@ use openchums_client_sdk::Client;
 use openchums_core::*;
 use openchums_engine::*;
 use openchums_protocol::*;
-use openchums_testkit::FakeConnector;
+use openchums_testkit::{FakeConnector, HistorySpec, generate_history};
 use serde_json::{Value, json};
 use std::{
     sync::{Arc, Mutex},
@@ -183,6 +183,19 @@ impl World {
         }
         panic!("task {id} never stopped running");
     }
+    /// Wake the coordinator until the task stops running.
+    async fn until_done(&self, task: &Task) -> Task {
+        let d = &self.l.daemon;
+        for _ in 0..1000 {
+            let _ = d.coordinator.tick();
+            let t = d.repos.tasks.get(&task.id).unwrap().unwrap();
+            if !matches!(t.state, TaskState::Queued | TaskState::Ready | TaskState::Running) {
+                return t;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("task {} never stopped running", task.id);
+    }
     async fn stop(self) {
         self.c.close().await;
         self.l.stop().await;
@@ -332,5 +345,226 @@ async fn sc_24_two_chums_cannot_read_each_others_memory_skills_workspace_or_gran
         .unwrap()
         .grants;
     assert!(atlas_grants.is_empty());
+    w.stop().await;
+}
+
+/// What a routine run cost: the start-up packet's size as the engine received it, and the input tokens the
+/// engine reported for the run's turn.
+fn routine_run(w: &World, chum: &ChumId, task: &Task) -> (usize, u64, String) {
+    let sessions = w.l.daemon.repos.sessions.list_by_task(&task.id).unwrap();
+    assert_eq!(sessions.len(), 1);
+    let (spec, first) = w
+        .turns_of(chum)
+        .into_iter()
+        .find(|(s, _)| s.session_id == sessions[0].id)
+        .expect("the routine ran");
+    let usage =
+        w.l.daemon
+            .repos
+            .usage
+            .list(&UsageRepositoryFilter {
+                task_id: Some(task.id.clone()),
+                ..Default::default()
+            })
+            .unwrap();
+    let input = usage
+        .iter()
+        .map(|u| match (&u.input_tokens, &u.cache_read_tokens) {
+            (Metric::Provider { value }, Metric::Provider { value: c }) => value.get() + c.get(),
+            (Metric::Provider { value }, _) => value.get(),
+            _ => panic!("the fake engine reports input tokens"),
+        })
+        .sum();
+    let packet = APPROX_TOKEN_ESTIMATOR.estimate(&spec.prefix.text) + APPROX_TOKEN_ESTIMATOR.estimate(&first);
+    (packet, input, first)
+}
+
+fn within_ten_percent(before: u64, after: u64) -> bool {
+    after.abs_diff(before) * 10 <= before
+}
+
+#[tokio::test]
+async fn sc_12_unrelated_history_growth_leaves_the_routine_packet_and_token_use_within_ten_percent() {
+    let w = world(Arc::new(|_: &TurnInput, _: &FakeTurnContext| {
+        vec![FakeStep::Say("Done.".into())]
+    }))
+    .await;
+    let chum = w.chum("Ledger").await;
+    let d = &w.l.daemon;
+    // A little related memory, so the routine's retrieval has something to find each time.
+    let raw = openchums_store::repositories(&d.db, &d.home, d.ids.clone());
+    for (key, statement) in [
+        (
+            "report.daily.input_folder",
+            "Daily report inputs arrive in ~/Inbox/Reports.",
+        ),
+        (
+            "report.daily.recipient",
+            "The daily report goes to the warehouse manager.",
+        ),
+    ] {
+        let r: MemoryRecord = serde_json::from_value(json!({"id": d.ids.next::<MemoryId>().unwrap(),
+            "chumId": chum, "kind": "fact", "subjectKey": key, "statement": statement,
+            "epistemic": "user_stated", "provenance": [{"kind": "message", "ref": "msg_000001"}],
+            "scope": "chum", "createdAt": w.l.clock.now()}))
+        .unwrap();
+        raw.memories
+            .apply(&MemoryWrite::Insert {
+                record: r,
+                supersedes: None,
+            })
+            .unwrap();
+    }
+    let run = |n: u32| {
+        let now = w.l.clock.now();
+        let id = d.ids.next::<TaskId>().unwrap();
+        let t: Task = serde_json::from_value(json!({"id": id, "chumId": chum,
+            "idempotencyKey": format!("routine-{n}"), "title": "Prepare the daily report", "state": "queued",
+            "leases": [], "budget": {}, "routePolicy": {}, "createdAt": now, "updatedAt": now}))
+        .unwrap();
+        d.repos.tasks.insert_if_new(&t).unwrap();
+        t
+    };
+    let first = run(1);
+    w.until_done(&first).await;
+    let (packet_before, input_before, text_before) = routine_run(&w, &chum, &first);
+
+    // Unrelated history grows by 10,000 memories and 1,000 archived sessions (SC-12).
+    let generated = generate_history(
+        &raw,
+        &d.db,
+        d.ids.as_ref(),
+        &chum,
+        w.l.clock.now(),
+        24 * 60 * 60 * 1000,
+        HistorySpec {
+            memories: 10_000,
+            archived_sessions: 1_000,
+            messages_per_session: 4,
+            seed: 12,
+        },
+    )
+    .unwrap();
+    assert_eq!((generated.memories, generated.sessions.len()), (10_000, 1_000));
+
+    let second = run(2);
+    w.until_done(&second).await;
+    let (packet_after, input_after, text_after) = routine_run(&w, &chum, &second);
+    assert!(
+        within_ten_percent(packet_before as u64, packet_after as u64),
+        "packet {packet_before} -> {packet_after}\n{text_after}"
+    );
+    assert!(
+        within_ten_percent(input_before, input_after),
+        "input tokens {input_before} -> {input_after}"
+    );
+    // The same related records are retrieved, and none of the generated history.
+    for kept in ["~/Inbox/Reports", "warehouse manager"] {
+        assert!(
+            text_before.contains(kept) && text_after.contains(kept),
+            "{text_after}"
+        );
+    }
+    for word in ["lighthouse", "glacier", "falcon", "history.item"] {
+        assert!(
+            !text_after.contains(word),
+            "{word} leaked into the packet:\n{text_after}"
+        );
+    }
+    w.stop().await;
+}
+
+const COUNT_FILE: &str = "date,reports\n2026-11-17,11\n";
+
+#[tokio::test]
+async fn sc_13_a_forecast_and_an_observation_about_the_same_thing_are_reported_with_their_labels() {
+    let w = world(Arc::new(|input: &TurnInput, _: &FakeTurnContext| {
+        if input.text.ends_with("Track today's report count.") {
+            vec![
+                call(
+                    "chum.memory.propose",
+                    json!({"kind": "fact", "subjectKey": "report.daily.count.expected",
+                    "statement": "Twelve daily reports are expected today.", "epistemic": "forecast"}),
+                ),
+                call(
+                    "chum.artifact.put",
+                    json!({"mediaType": "text/csv", "text": COUNT_FILE}),
+                ),
+                call(
+                    "chum.memory.propose",
+                    json!({"kind": "fact", "subjectKey": "report.daily.count.arrived",
+                    "statement": "Eleven daily reports have arrived.", "epistemic": "observed",
+                    "provenance": [{"kind": "artifact", "ref": sha256_hex(COUNT_FILE).as_str()}]}),
+                ),
+                FakeStep::Say("Tracking.".into()),
+            ]
+        } else if input.text.contains("Summarise the daily reports count") {
+            vec![
+                call("chum.memory.search", json!({"query": "daily reports count"})),
+                FakeStep::Say("Summarised.".into()),
+            ]
+        } else {
+            vec![FakeStep::Say("ok".into())]
+        }
+    }))
+    .await;
+    let chum = w.chum("Ledger").await;
+    w.say(&chum, "Track today's report count.").await;
+
+    // Both records exist side by side, each with its own label (INV-11).
+    let found =
+        w.c.call::<MemorySearch>(MemorySearchParams {
+            chum_id: chum.clone(),
+            query: Text::new("daily reports").unwrap(),
+            limit: None,
+        })
+        .await
+        .unwrap()
+        .memories;
+    let label = |key: &str| {
+        found
+            .iter()
+            .find(|m| m.subject_key.as_str() == key)
+            .unwrap_or_else(|| panic!("{key} missing: {found:?}"))
+            .epistemic
+    };
+    assert_eq!(label("report.daily.count.expected"), EpistemicLabel::Forecast);
+    assert_eq!(label("report.daily.count.arrived"), EpistemicLabel::Observed);
+
+    // A later task starts with both, labelled, and the session's own search phrases each by its label.
+    let now = w.l.clock.now();
+    let id = w.l.daemon.ids.next::<TaskId>().unwrap();
+    let task: Task = serde_json::from_value(json!({"id": id, "chumId": chum, "idempotencyKey": "k-summary",
+        "title": "Summarise the daily reports count", "state": "queued", "leases": [], "budget": {},
+        "routePolicy": {}, "createdAt": now, "updatedAt": now}))
+    .unwrap();
+    w.l.daemon.repos.tasks.insert_if_new(&task).unwrap();
+    w.until_done(&task).await;
+    let session = w.l.daemon.repos.sessions.list_by_task(&id).unwrap()[0].id.clone();
+    let (_, first) = w
+        .turns_of(&chum)
+        .into_iter()
+        .find(|(s, _)| s.session_id == session)
+        .unwrap();
+    assert!(
+        first.contains("[forecast] Twelve daily reports are expected today."),
+        "{first}"
+    );
+    assert!(
+        first.contains("[observed] Eleven daily reports have arrived."),
+        "{first}"
+    );
+    let searched = w.results_of(&chum, "chum.memory.search")[0].to_string();
+    assert!(searched.contains("\"epistemic\":\"forecast\""), "{searched}");
+    assert!(searched.contains("\"epistemic\":\"observed\""), "{searched}");
+    // As the session reads them: the forecast is an expectation, the observation a plain fact.
+    assert_eq!(
+        phrase_with_label(
+            EpistemicLabel::Forecast,
+            "Twelve daily reports are expected today.",
+            None
+        ),
+        "Expected (not yet observed): Twelve daily reports are expected today."
+    );
     w.stop().await;
 }

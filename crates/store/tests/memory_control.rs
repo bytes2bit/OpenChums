@@ -139,9 +139,14 @@ fn fts5_search_deterministic_scoped_and_active_only() {
 #[test]
 fn queries_cannot_inject_fts_syntax() {
     let f = Fixture::new();
+    // Operators arrive as quoted words, never as syntax; the short `OR` is not a content word.
     assert_eq!(
         fts_query("report\" OR chum_id:* NEAR("),
-        Some("\"report\"* OR \"or\"* OR \"chum_id\"* OR \"near\"*".into())
+        Some("\"report\"* OR \"chum_id\"* OR \"near\"*".into())
+    );
+    assert_eq!(
+        fts_query("\"AND\" NOT( reportage* \"x\""),
+        Some("\"reportage\"*".into())
     );
     assert!(fts_query("  ").is_none());
     assert!(
@@ -149,6 +154,26 @@ fn queries_cannot_inject_fts_syntax() {
             .search(&id(A), "\") OR 1=1 --", 10)
             .unwrap()
             .is_empty()
+    );
+}
+#[test]
+fn sc_12_function_words_and_short_tokens_never_match_unrelated_records() {
+    let f = Fixture::new();
+    remember(&f, 1, A, "a.one", "The falcon near the harbor guards it", T0);
+    remember(&f, 2, A, "a.two", "Daily report inputs arrive in the inbox", T0);
+    assert_eq!(
+        fts_query("Prepare the daily report for us"),
+        Some("\"prepare\"* OR \"daily\"* OR \"report\"*".into())
+    );
+    let hits = memory_repository(&f.db)
+        .search(&id(A), "Prepare the daily report for us", 10)
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].subject_key.as_str(), "a.two");
+    assert!(fts_query("the of a to it is").is_none());
+    assert_eq!(
+        fts_query("Où sont les rapports du jour ?"),
+        Some("\"rapports\"* OR \"jour\"*".into())
     );
 }
 #[test]

@@ -4,6 +4,21 @@ use openchums_protocol::*;
 use regex::Regex;
 use rusqlite::{OptionalExtension, params};
 use std::{collections::BTreeSet, sync::OnceLock};
+/// Function words that would match nearly every record (English and French, the supported locales). A
+/// query keeps only content words, so unrelated history cannot enter a context packet through them
+/// (INV-06, SC-12, ADR-0048).
+const STOP_WORDS: &[&str] = &[
+    "about", "after", "all", "also", "and", "any", "are", "been", "before", "but", "can", "could", "did",
+    "does", "for", "from", "had", "has", "have", "her", "his", "how", "into", "its", "may", "more", "not",
+    "now", "our", "out", "she", "should", "than", "that", "the", "their", "them", "then", "there", "these",
+    "they", "this", "those", "was", "were", "what", "when", "where", "which", "who", "why", "will", "with",
+    "would", "you", "your", "aux", "avec", "ces", "dans", "des", "elle", "elles", "est", "eux", "ils", "les",
+    "leur", "leurs", "lui", "mais", "mes", "moi", "mon", "nos", "notre", "nous", "par", "pas", "pour", "que",
+    "qui", "sans", "ses", "son", "sont", "sur", "tes", "toi", "ton", "une", "vos", "votre", "vous",
+];
+
+/// The full-text query for free text: each content word quoted as a prefix term, joined with OR. Words
+/// shorter than three characters and function words are left out; `None` when nothing is left.
 pub fn fts_query(text: &str) -> Option<String> {
     static WORDS: OnceLock<Regex> = OnceLock::new();
     let lower = text.to_lowercase();
@@ -12,6 +27,7 @@ pub fn fts_query(text: &str) -> Option<String> {
         .get_or_init(|| Regex::new(r"[\p{L}\p{N}_]+").expect("FTS words"))
         .find_iter(&lower)
         .map(|m| m.as_str())
+        .filter(|w| w.chars().count() >= 3 && !STOP_WORDS.contains(w))
         .filter(|w| seen.insert(*w))
         .take(32)
         .map(|w| format!("\"{w}\"*"))

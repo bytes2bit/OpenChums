@@ -20,3 +20,7 @@ Sessions could propose and search memory through `chum.memory.propose` and `chum
 ## Consequences
 
 A fact stated in one session reaches a later, unrelated session when its work shares words with the fact. Retrieval is lexical: a fact phrased differently from the task is missed until an embedding index exists (§8.2 allows one behind the same interface). The packet's size stays bounded by the limits and budget, whatever the number of records (INV-06, SC-12 in S-095).
+
+## Revision (S-095)
+
+SC-12 showed unrelated history entering the packet: the query's function words ("the", "of") matched almost every record, so a routine's packet grew with the number of unrelated records until the retrieval limit filled. Full-text queries (retrieval and `chum.memory.search`) now keep only content words: words of at least three characters that are not English or French function words. A query left with no content word retrieves nothing.

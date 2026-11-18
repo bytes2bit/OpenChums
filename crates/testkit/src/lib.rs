@@ -3,10 +3,12 @@
 pub mod bridge;
 mod clock;
 mod connector;
+mod history;
 mod home;
 mod ids;
 pub use clock::*;
 pub use connector::*;
+pub use history::*;
 pub use home::*;
 pub use ids::*;
 mod scenario;

@@ -26,6 +26,9 @@ pub use session::*;
 mod coordinator;
 pub use coordinator::*;
 
+mod conversation;
+pub use conversation::*;
+
 mod canonical;
 pub use canonical::*;
 mod action;

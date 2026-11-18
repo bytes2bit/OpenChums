@@ -47,6 +47,9 @@ pub struct CoordinatorDeps {
     pub sessions: Arc<dyn SessionRepository>,
     pub leases: Arc<dyn LeaseRepository>,
     pub usage: Arc<dyn UsageRepository>,
+    /// The user's answers to a task's question arrive as messages in its session (§6.1 `waiting_input`).
+    pub messages: Arc<dyn MessageRepository>,
+    pub ids: Arc<dyn IdGen>,
     /// None when no engine is configured: tasks then wait with `model_unavailable`.
     pub manager: Option<Arc<SessionManager>>,
     pub clock: Arc<dyn Clock>,
@@ -446,12 +449,20 @@ impl Coordinator {
             task: id.clone(),
             session: session.clone(),
         });
-        let prompt = if resumed {
-            TASK_CONTINUE_PROMPT
+        // The user's answers the session has not seen yet go to it with the continue prompt.
+        let pending = if resumed {
+            pending_user_messages(&self.d.messages.list_by_session(&session)?)
         } else {
-            TASK_START_PROMPT
+            vec![]
         };
-        let turn = manager.send(&session, prompt, TurnHandlers::default()).await?;
+        let prompt = if !pending.is_empty() {
+            answered_task_prompt(&pending)
+        } else if resumed {
+            TASK_CONTINUE_PROMPT.to_owned()
+        } else {
+            TASK_START_PROMPT.to_owned()
+        };
+        let turn = manager.send(&session, &prompt, TurnHandlers::default()).await?;
         let session = turn.rotated_to.clone().unwrap_or(session);
         self.record_usage(&task, &session, &turn)?;
         let now = self.d.clock.now();
@@ -472,6 +483,11 @@ impl Coordinator {
                     next
                 }
             };
+            // A question to the user, or a reply to delivered answers, is kept with the session's messages,
+            // so the user sees it and the answers are never delivered twice.
+            if !pending.is_empty() || next.state == TaskState::WaitingInput {
+                self.reply(&task.chum_id, &session, &turn.result.text, now)?;
+            }
             self.d.tasks.update(&next)?;
             self.d.leases.release(id)?;
             finished = Some(next);
@@ -486,6 +502,33 @@ impl Coordinator {
             task: id.clone(),
             state: finished.state,
         });
+        Ok(())
+    }
+
+    /// Store the session's reply as a Chum message, or a marker when the turn said nothing.
+    fn reply(&self, chum: &ChumId, session: &SessionId, text: &str, now: EpochMs) -> PortResult<()> {
+        let text = text.trim();
+        let (role, body) = if text.is_empty() {
+            (MessageRole::System, ANSWER_DELIVERED_NOTE)
+        } else {
+            (MessageRole::Chum, text)
+        };
+        self.d.messages.append(&Message {
+            id: self
+                .d
+                .ids
+                .next()
+                .map_err(|_| internal("A message id could not be generated."))?,
+            chum_id: chum.clone(),
+            seq: PositiveInt::new(1).expect("placeholder; the store assigns it"),
+            session_id: session.clone(),
+            role,
+            content: MessageContent::Text {
+                text: message_body(body),
+            },
+            client_id: None,
+            created_at: now,
+        })?;
         Ok(())
     }
 

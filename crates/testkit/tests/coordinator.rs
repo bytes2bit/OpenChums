@@ -88,6 +88,8 @@ impl Rig {
             sessions: self.sc.repos.sessions.clone(),
             leases: self.sc.repos.leases.clone(),
             usage: self.sc.repos.usage.clone(),
+            messages: self.sc.repos.messages.clone(),
+            ids: self.sc.ids.clone(),
             manager: with_engine.then_some(manager),
             clock: self.sc.clock.clone(),
             timers: self.sc.clock.clone(),
@@ -511,5 +513,103 @@ async fn a_recovered_task_whose_lease_was_taken_waits_for_it() {
     assert!(blocked.message.as_str().contains("Payroll export"));
     assert!(waiting.leases.is_empty());
     assert!(r.engine.calls().is_empty());
+    c.stop();
+}
+
+/// The user's answer reaches a task that asked a question (§6.1 `waiting_input`), once.
+#[tokio::test]
+async fn a_task_waiting_for_input_continues_with_the_users_answer() {
+    let r = Rig::new();
+    let t = r.task("Reconcile statements", json!({}));
+    let tasks = r.sc.repos.tasks.clone();
+    let turns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let n = turns.clone();
+    let id = t.id.clone();
+    r.behave(move |_| {
+        let turn = n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let ask = |say: &str| {
+            let mut next = tasks.get(&id).unwrap().unwrap();
+            next.state = TaskState::WaitingInput;
+            tasks.update(&next).unwrap();
+            if say.is_empty() {
+                vec![]
+            } else {
+                vec![FakeStep::Say(say.into())]
+            }
+        };
+        match turn {
+            0 => ask("Which sheet should I use?"),
+            // Asks again without saying anything.
+            1 => ask(""),
+            _ => vec![FakeStep::Say("Matched with the second sheet.".into())],
+        }
+    });
+    let c = r.coordinator(limits(4, 4), true);
+    c.start().unwrap();
+    let finished = |n: usize| {
+        r.events()
+            .iter()
+            .filter(|e| matches!(e, CoordinatorEvent::Finished { .. }))
+            .count()
+            == n
+    };
+    r.until("the question", || finished(1)).await;
+    let session = r.get(&t).owner_session_id.unwrap();
+    let texts = |role: MessageRole| -> Vec<String> {
+        r.sc.repos
+            .messages
+            .list_by_session(&session)
+            .unwrap()
+            .iter()
+            .filter(|m| m.role == role)
+            .map(message_text)
+            .collect()
+    };
+    assert_eq!(texts(MessageRole::Chum), ["Which sheet should I use?"]);
+
+    // The user answers, as conversation.send does: a message in the task's session, and the task runs.
+    let answer = |text: &str| {
+        let m: Message = serde_json::from_value(json!({"id": r.sc.ids.next::<MessageId>().unwrap(),
+            "chumId": r.chum.id, "seq": 1, "sessionId": session, "role": "user",
+            "content": {"text": text}, "createdAt": r.sc.clock.now()}))
+        .unwrap();
+        r.sc.repos.messages.append(&m).unwrap();
+        let task = r.get(&t);
+        let next = transition_task(
+            &task,
+            TaskState::Running,
+            TransitionOptions {
+                at: r.sc.clock.now(),
+                blocked: None,
+            },
+        )
+        .unwrap()
+        .task;
+        r.sc.repos.tasks.update(&next).unwrap();
+        c.tick().unwrap();
+    };
+    answer("The second sheet.");
+    r.until("the second question", || finished(2)).await;
+    assert_eq!(r.get(&t).state, TaskState::WaitingInput);
+    let second = r.engine.calls().last().unwrap().text.clone();
+    assert!(second.starts_with(TASK_CONTINUE_PROMPT), "{second}");
+    assert!(second.ends_with("The second sheet."), "{second}");
+    // A silent turn still marks the answer as delivered.
+    assert_eq!(texts(MessageRole::System), [ANSWER_DELIVERED_NOTE]);
+
+    answer("Use the totals row.");
+    r.until("the task to finish", || r.get(&t).state == TaskState::Succeeded)
+        .await;
+    let third = r.engine.calls().last().unwrap().text.clone();
+    assert!(third.ends_with("Use the totals row."), "{third}");
+    assert!(
+        !third.contains("The second sheet."),
+        "an answer is delivered once: {third}"
+    );
+    assert_eq!(
+        texts(MessageRole::Chum),
+        ["Which sheet should I use?", "Matched with the second sheet."]
+    );
+    assert_eq!(r.sc.repos.sessions.list_by_task(&t.id).unwrap().len(), 1);
     c.stop();
 }

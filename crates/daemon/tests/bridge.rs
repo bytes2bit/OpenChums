@@ -219,6 +219,12 @@ async fn the_configured_bridge_is_the_engine_and_reports_its_sign_in_state() {
         "{checks}"
     );
     assert_ne!(find("auth")["status"], "ok", "{checks}");
+    // Signed out, the account lists no model: every configured role is reported unavailable.
+    assert_eq!(find("models")["status"], "fail", "{checks}");
+    assert!(
+        find("models")["detail"].as_str().unwrap().contains("gpt-6.2-sol"),
+        "{checks}"
+    );
     assert!(l.daemon.home.engine_state.is_dir());
     c.close().await;
     l.stop().await;

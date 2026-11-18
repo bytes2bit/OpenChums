@@ -16,6 +16,9 @@ pub struct ContractHarness {
     pub long_turn: TurnInput,
     pub unsupported_effort_turn: TurnInput,
     pub gateway_tools: Vec<String>,
+    /// The model requests the provider side received, where a test transport can see them. The D-38
+    /// check reads them; an engine without a transport (the fake) has nothing to observe.
+    pub observed_requests: Option<Arc<dyn Fn() -> Vec<serde_json::Value> + Send + Sync>>,
 }
 fn record(out: &mut Vec<ContractResult>, id: &'static str, check: &'static str, result: PortResult<()>) {
     out.push(ContractResult {
@@ -184,6 +187,27 @@ pub async fn run_engine_contract(h: ContractHarness) -> Vec<ContractResult> {
             ensure(r.usage.is_empty(), "usage reported for a refused effort")
         })
         .await,
+    );
+    record(
+        &mut out,
+        "D-38",
+        "no model request asks for a fast or priority speed mode",
+        (|| {
+            let Some(observe) = &h.observed_requests else {
+                return Ok(());
+            };
+            let requests = observe();
+            ensure(!requests.is_empty(), "no model request was observed")?;
+            ensure(
+                requests.iter().all(|r| {
+                    r.as_object().is_some_and(|o| {
+                        !o.keys()
+                            .any(|k| k.contains("tier") || k.contains("speed") || k.contains("priority"))
+                    })
+                }),
+                "a request named a service tier or speed mode",
+            )
+        })(),
     );
     out
 }

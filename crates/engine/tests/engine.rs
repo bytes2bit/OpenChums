@@ -55,6 +55,7 @@ fn harness(engine: Arc<dyn AgentEngine>) -> ContractHarness {
         long_turn: turn("long"),
         unsupported_effort_turn: unsupported,
         gateway_tools: vec!["files.write".into()],
+        observed_requests: None,
     }
 }
 #[tokio::test]
@@ -64,7 +65,7 @@ async fn conforming_engine_passes_all_e1_through_e6_checks() {
     let mut ids = r.iter().map(|r| r.id).collect::<Vec<_>>();
     ids.sort();
     ids.dedup();
-    assert_eq!(ids, vec!["E1", "E2", "E3", "E4", "E5", "E6"]);
+    assert_eq!(ids, vec!["D-38", "E1", "E2", "E3", "E4", "E5", "E6"]);
 }
 #[derive(Clone, Copy)]
 enum Defect {
@@ -453,4 +454,19 @@ async fn inv_07_interrupt_and_close_unblock_pending_approval_without_external_st
         assert_eq!(event["status"], "interrupted");
         assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
+}
+#[tokio::test]
+async fn d_38_a_request_naming_a_speed_tier_fails_the_contract() {
+    let mut h = harness(Arc::new(engine()));
+    h.observed_requests = Some(Arc::new(|| {
+        vec![json!({"model": "gpt-luna-6", "service_tier": "priority", "reasoning": {"effort": "medium"}})]
+    }));
+    let r = run_engine_contract(h).await;
+    let d38 = r.iter().find(|x| x.id == "D-38").unwrap();
+    assert!(!d38.ok);
+    let mut h = harness(Arc::new(engine()));
+    h.observed_requests = Some(Arc::new(|| {
+        vec![json!({"model": "gpt-luna-6", "reasoning": {"effort": "medium"}})]
+    }));
+    assert!(run_engine_contract(h).await.iter().all(|x| x.ok));
 }

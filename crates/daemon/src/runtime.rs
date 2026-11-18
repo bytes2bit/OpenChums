@@ -733,10 +733,14 @@ impl Daemon {
 
 /// The configured model roles at the effort policy of ADR-0037 (§7.5, D-34).
 fn routing_config(config: &Config) -> RoutingConfig {
+    routing_for(&config.models)
+}
+
+fn routing_for(models: &crate::config::ModelsSection) -> RoutingConfig {
     let mut routing = RoutingConfig::default();
-    routing.base.model_id = config.models.base.clone();
-    routing.specialist_code.model_id = config.models.specialist_code.clone();
-    routing.specialist_analysis.model_id = config.models.specialist_analysis.clone();
+    routing.base.model_id = models.base.clone();
+    routing.specialist_code.model_id = models.specialist_code.clone();
+    routing.specialist_analysis.model_id = models.specialist_analysis.clone();
     routing
 }
 
@@ -857,23 +861,13 @@ impl RuntimeHandle {
             ),
             AuthState::Expired => check("auth", HealthStatus::Fail, "The sign-in expired: sign in again."),
         });
-        let missing: Vec<&str> = [
-            &self.models.base,
-            &self.models.specialist_code,
-            &self.models.specialist_analysis,
-        ]
-        .into_iter()
-        .filter(|m| !caps.models.iter().any(|a| a.model_id.as_str() == m.as_str()))
-        .map(String::as_str)
-        .collect();
-        out.push(if missing.is_empty() {
+        // The router's own setup validation: each role's model listed by the account, in its family,
+        // with the routine effort (ADR-0037, ADR-0043).
+        let problems = validate_routing_config(&routing_for(&self.models), &caps.models);
+        out.push(if problems.is_empty() {
             check("models", HealthStatus::Ok, "Every configured model is available.")
         } else {
-            check(
-                "models",
-                HealthStatus::Fail,
-                format!("Not available on this engine or account: {}.", missing.join(", ")),
-            )
+            check("models", HealthStatus::Fail, format!("{}.", problems.join("; ")))
         });
         let telemetry = caps.usage_metrics.cached_input_tokens;
         let key = caps.cache.prompt_cache_key;

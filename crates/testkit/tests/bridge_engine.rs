@@ -108,7 +108,8 @@ async fn engine(state: &std::path::Path) -> (BridgeEngine, SyntheticResponses) {
 async fn e1_e6_the_bridge_engine_passes_the_engine_contract() {
     let home = tempfile::tempdir().unwrap();
     let gateway = gateway();
-    let (engine, _responses) = engine(home.path()).await;
+    let (engine, responses) = engine(home.path()).await;
+    let observed = responses.requests.clone();
     let workspace = home.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
     let mut unsupported = turn("turn_000002", "hello");
@@ -134,6 +135,7 @@ async fn e1_e6_the_bridge_engine_passes_the_engine_contract() {
         ]
         .map(String::from)
         .to_vec(),
+        observed_requests: Some(Arc::new(move || observed.lock().unwrap().clone())),
     })
     .await;
     let failed: Vec<_> = results

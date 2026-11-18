@@ -39,6 +39,7 @@ struct ModelsResponse {
 pub struct ModelsClient {
     client: reqwest::Client,
     auth: HeaderMap,
+    url: String,
 }
 
 fn transport() -> reqwest::ClientBuilder {
@@ -57,11 +58,29 @@ impl ModelsClient {
         Ok(Self {
             client,
             auth: account_headers(access_token, account_id)?,
+            url: MODELS_URL.into(),
+        })
+    }
+
+    /// A client for a synthetic loopback server. Only test builds can construct one.
+    #[cfg(any(test, feature = "loopback"))]
+    pub fn loopback(
+        addr: std::net::SocketAddr,
+        access_token: &str,
+        account_id: &str,
+    ) -> Result<Self, CatalogError> {
+        if !addr.ip().is_loopback() {
+            return Err(CatalogError::Unavailable);
+        }
+        Ok(Self {
+            client: transport().build().map_err(|_| CatalogError::Unavailable)?,
+            auth: account_headers(access_token, account_id)?,
+            url: format!("http://{addr}/models"),
         })
     }
 
     pub async fn list_models(&self) -> Result<Vec<ModelInfo>, CatalogError> {
-        self.fetch(MODELS_URL, MAX_CATALOG_BYTES).await
+        self.fetch(&self.url, MAX_CATALOG_BYTES).await
     }
 
     async fn fetch(&self, url: &str, limit: usize) -> Result<Vec<ModelInfo>, CatalogError> {
@@ -154,6 +173,7 @@ mod tests {
         let client = ModelsClient {
             client: transport().build().unwrap(),
             auth: account_headers("synthetic-token", "fixture-account").unwrap(),
+            url: url.clone(),
         };
         (client.fetch(&url, limit).await, server.await.unwrap())
     }

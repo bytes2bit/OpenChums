@@ -6,7 +6,7 @@
 use crate::{Out, Session};
 use codex_api::{
     responses::{ResponseCompleted, ResponseEvent},
-    responses_client::{ResponsesClient, ResponsesError, ResponsesRequest},
+    responses_client::{ResponsesError, ResponsesRequest},
 };
 use openchums_protocol::*;
 use rmcp::{
@@ -378,7 +378,7 @@ fn replayable(mut item: Value) -> Value {
 /// turn continues the same conversation while the bridge lives.
 pub(crate) async fn run(
     session: &Session,
-    client: &ResponsesClient,
+    auth: &crate::auth::Auth,
     input: TurnInput,
     events: &Events,
 ) -> EngineEvent {
@@ -396,9 +396,31 @@ pub(crate) async fn run(
             history.clone(),
             functions.clone(),
         );
-        let mut stream = match client.stream(&request, session.spec.session_id.as_str()).await {
-            Ok(stream) => stream,
-            Err(e) => return failed(transport_failure(e, &model)),
+        let replies = crate::auth::Replies {
+            tx: &events.tx,
+            request_id: events.request_id,
+        };
+        let mut retried = false;
+        let mut stream = loop {
+            let (client, used) = match auth.responses(&replies).await {
+                Ok(c) => c,
+                Err(e) => return failed(transport_failure(e, &model)),
+            };
+            match client.stream(&request, session.spec.session_id.as_str()).await {
+                Ok(stream) => break stream,
+                // An expired access token: refresh once and send again; nothing was processed.
+                Err(ResponsesError::AuthRequired) if !retried && used.is_some() => {
+                    retried = true;
+                    if auth
+                        .refresh(&replies, used.as_ref().expect("tokens"))
+                        .await
+                        .is_err()
+                    {
+                        return failed(transport_failure(ResponsesError::AuthRequired, &model));
+                    }
+                }
+                Err(e) => return failed(transport_failure(e, &model)),
+            }
         };
         let mut text = String::new();
         let mut items = Vec::new();

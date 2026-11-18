@@ -5,6 +5,7 @@
 //! pinned Codex sampling loop does (`core/src/session/turn.rs`): stream one model response, run
 //! the function calls it ends with, append their outputs and sample again until the model answers
 //! without a call. The only tools are the session gateway's (E1); a call reaches nothing else.
+mod auth;
 mod turn;
 pub mod worker;
 
@@ -24,9 +25,9 @@ use worker::WorkerSandbox;
 
 pub use turn::{GatewayTools, function_name};
 
-/// What the bridge can use to reach the model. Without a client it is signed out.
+/// What the bridge can use to reach the model, and whether it may run workers.
 pub struct Harness {
-    client: Option<Arc<ResponsesClient>>,
+    auth: Arc<auth::Auth>,
     workers: Workers,
 }
 
@@ -38,17 +39,33 @@ enum Workers {
 }
 
 impl Harness {
+    /// The production bridge: the pinned subscription endpoints, signed out until the runtime
+    /// authenticates it or the user signs in.
     pub fn signed_out() -> Self {
-        Self {
-            client: None,
-            workers: Workers::Detect,
-        }
+        Self::with(auth::Endpoints::Production, None)
     }
 
-    /// A bridge that streams through an authenticated client.
+    /// A test bridge that streams through this client, always signed in, with no catalog.
     pub fn with_client(client: ResponsesClient) -> Self {
+        Self::with(auth::Endpoints::Fixed(Arc::new(client)), None)
+    }
+
+    /// A bridge whose Responses, models and sign-in paths go to a synthetic loopback server. With
+    /// `signed_in`, it starts with synthetic tokens that never expire.
+    #[cfg(any(test, feature = "synthetic"))]
+    pub fn loopback(addr: std::net::SocketAddr, signed_in: bool) -> Self {
+        let tokens = signed_in.then(|| codex_api::login::Tokens {
+            id_token: "synthetic-id-token".into(),
+            access_token: "synthetic-access-token".into(),
+            refresh_token: "synthetic-refresh-token".into(),
+            account_id: "synthetic-account".into(),
+        });
+        Self::with(auth::Endpoints::Loopback(addr), tokens)
+    }
+
+    fn with(endpoints: auth::Endpoints, tokens: Option<codex_api::login::Tokens>) -> Self {
         Self {
-            client: Some(Arc::new(client)),
+            auth: Arc::new(auth::Auth::new(endpoints, tokens)),
             workers: Workers::Detect,
         }
     }
@@ -162,9 +179,37 @@ async fn read_loop(
         let request = BridgeFrame::<BridgeCommand>::decode(header, &bytes).map_err(io::Error::other)?;
         let id = request.request_id;
         let answer = match request.body {
-            BridgeCommand::Capabilities {} => Some(BridgeReply::Capabilities {
-                capabilities: capabilities(harness),
-            }),
+            BridgeCommand::Capabilities {} => {
+                let replies = auth::Replies { tx, request_id: id };
+                let (state, models) = harness.auth.catalog(&replies).await;
+                Some(BridgeReply::Capabilities {
+                    capabilities: capabilities(harness, state, models),
+                })
+            }
+            BridgeCommand::Configure { models } => {
+                harness.auth.configure(models);
+                Some(BridgeReply::Ack {})
+            }
+            BridgeCommand::Authenticate { credentials } => {
+                Some(match harness.auth.authenticate(&credentials) {
+                    Ok(()) => BridgeReply::Ack {},
+                    Err(message) => error(ErrorCode::InvalidArgument, message),
+                })
+            }
+            BridgeCommand::SignIn {} => {
+                tokio::spawn(sign_in(harness.auth.clone(), tx.clone(), id));
+                None
+            }
+            BridgeCommand::SignOut {} => {
+                if let Some(tokens) = harness.auth.sign_out()
+                    && let Ok(login) = harness.auth.login()
+                {
+                    // Forgetting does not wait on the issuer; revocation is best effort.
+                    let _ =
+                        tokio::time::timeout(std::time::Duration::from_secs(10), login.revoke(&tokens)).await;
+                }
+                Some(BridgeReply::Ack {})
+            }
             BridgeCommand::Start { spec } => Some(start(harness, sessions, *spec).await),
             BridgeCommand::Send { session_id, input } => send(harness, sessions, tx, id, &session_id, input),
             BridgeCommand::Interrupt { session_id, turn_id } => {
@@ -236,7 +281,7 @@ async fn start(
     sessions: &mut HashMap<SessionId, Arc<Session>>,
     spec: SessionSpec,
 ) -> BridgeReply {
-    if harness.client.is_none() {
+    if !harness.auth.signed_in() {
         return BridgeReply::Error {
             error: ErrorEnvelope::blocked(
                 BlockedReason::AuthRequired,
@@ -282,7 +327,7 @@ fn send(
     session_id: &SessionId,
     input: TurnInput,
 ) -> Option<BridgeReply> {
-    let (Some(client), Some(session)) = (harness.client.clone(), sessions.get(session_id).cloned()) else {
+    let (true, Some(session)) = (harness.auth.signed_in(), sessions.get(session_id).cloned()) else {
         return Some(error(ErrorCode::NotFound, "Engine session is unavailable."));
     };
     let mut active = session.active.lock().expect("turn lock");
@@ -294,6 +339,7 @@ fn send(
     }
     let turn_id = input.turn_id.clone();
     let task = tokio::spawn({
+        let auth = harness.auth.clone();
         let session = session.clone();
         let tx = tx.clone();
         let turn_id = turn_id.clone();
@@ -303,7 +349,7 @@ fn send(
                 request_id,
                 turn_id: turn_id.clone(),
             };
-            let end = turn::run(&session, &client, input, &events).await;
+            let end = turn::run(&session, &auth, input, &events).await;
             if session.take_turn(&turn_id).is_some() {
                 let _ = tx
                     .send(reply(request_id, BridgeReply::Event { turn_id, event: end }))
@@ -319,20 +365,68 @@ fn send(
     None
 }
 
-fn capabilities(harness: &Harness) -> EngineCapabilities {
+/// Device sign-in: report the code at once, then the credentials when the user has approved.
+async fn sign_in(auth: Arc<auth::Auth>, tx: Out, request_id: PositiveInt) {
+    let replies = auth::Replies { tx: &tx, request_id };
+    let failed = |message: &str| BridgeReply::Error {
+        error: ErrorEnvelope::blocked(BlockedReason::AuthRequired, message).expect("static error"),
+    };
+    let login = match auth.login() {
+        Ok(login) => login,
+        Err(_) => return replies.send(failed("Sign-in is unavailable right now.")).await,
+    };
+    let code = match login.request_device_code().await {
+        Ok(code) => code,
+        Err(codex_api::login::LoginError::NotEnabled) => {
+            return replies
+                .send(failed("Device sign-in is not enabled for this account."))
+                .await;
+        }
+        Err(_) => return replies.send(failed("Sign-in is unavailable right now.")).await,
+    };
+    let (Ok(verification_url), Ok(user_code)) = (
+        NonEmpty::new(code.verification_url.clone()),
+        NonEmpty::new(code.user_code.clone()),
+    ) else {
+        return replies
+            .send(failed("The sign-in service answered without a code."))
+            .await;
+    };
+    replies
+        .send(BridgeReply::SignInStarted {
+            sign_in: EngineSignIn {
+                verification_url,
+                user_code,
+            },
+        })
+        .await;
+    let body = match login
+        .complete_device_code(&code, codex_api::login::DEVICE_CODE_LIFETIME)
+        .await
+    {
+        Ok(tokens) => match auth::credentials(&tokens) {
+            Some(credentials) => {
+                auth.set_tokens(tokens);
+                BridgeReply::SignedIn { credentials }
+            }
+            None => failed("The sign-in service returned incomplete tokens."),
+        },
+        Err(codex_api::login::LoginError::Expired) => failed("The sign-in code expired before it was used."),
+        Err(codex_api::login::LoginError::NoAccount) => failed("This sign-in names no ChatGPT account."),
+        Err(_) => failed("Sign-in could not be completed."),
+    };
+    replies.send(body).await;
+}
+
+fn capabilities(harness: &Harness, state: AuthState, models: Vec<AvailableModel>) -> EngineCapabilities {
     EngineCapabilities {
         engine: NonEmpty::new("codex").expect("static engine name"),
         protocol_version: PositiveInt::new(ENGINE_PROTOCOL_VERSION).expect("static protocol version"),
         auth: EngineAuth {
             method: AuthMethod::Chatgpt,
-            state: if harness.client.is_some() {
-                AuthState::SignedIn
-            } else {
-                AuthState::SignedOut
-            },
+            state,
         },
-        // Model discovery joins the runtime at S-084.
-        models: Vec::new(),
+        models,
         cache: EngineCacheCapabilities {
             prompt_cache_key: Support::Unverified,
             explicit_breakpoints: Support::Unverified,

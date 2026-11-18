@@ -208,6 +208,142 @@
           {
             "additionalProperties": false,
             "properties": {
+              "sign_in": {
+                "additionalProperties": false,
+                "description": "What the user enters, and where, to sign in.",
+                "properties": {
+                  "userCode": {
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "verificationUrl": {
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  }
+                },
+                "required": [
+                  "userCode",
+                  "verificationUrl"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "enum": [
+                  "sign_in_started"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "sign_in",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "credentials": {
+                "additionalProperties": false,
+                "description": "ChatGPT tokens moving between the runtime's secret store and the bridge over the private pipe (SPEC §4.7, ADR-0041). Nothing else carries them.",
+                "properties": {
+                  "accessToken": {
+                    "description": "A credential string that never appears in Debug output or logs (INV-05).",
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "accountId": {
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "idToken": {
+                    "description": "A credential string that never appears in Debug output or logs (INV-05).",
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "refreshToken": {
+                    "description": "A credential string that never appears in Debug output or logs (INV-05).",
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "accessToken",
+                  "accountId",
+                  "idToken",
+                  "refreshToken"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "enum": [
+                  "signed_in"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "credentials",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Refreshed credentials for the runtime to keep. It may precede the terminal reply of any request, and is never terminal itself.",
+            "properties": {
+              "credentials": {
+                "additionalProperties": false,
+                "description": "ChatGPT tokens moving between the runtime's secret store and the bridge over the private pipe (SPEC §4.7, ADR-0041). Nothing else carries them.",
+                "properties": {
+                  "accessToken": {
+                    "description": "A credential string that never appears in Debug output or logs (INV-05).",
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "accountId": {
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "idToken": {
+                    "description": "A credential string that never appears in Debug output or logs (INV-05).",
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "refreshToken": {
+                    "description": "A credential string that never appears in Debug output or logs (INV-05).",
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "accessToken",
+                  "accountId",
+                  "idToken",
+                  "refreshToken"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "enum": [
+                  "credentials_refreshed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "credentials",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
               "type": {
                 "enum": [
                   "ack"
@@ -723,6 +859,132 @@
               "op": {
                 "enum": [
                   "capabilities"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "op"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "The configured model roles; capabilities report those the account's catalog lists.",
+            "properties": {
+              "models": {
+                "items": {
+                  "additionalProperties": false,
+                  "description": "A configured model role: the transport ID the catalog must list, and the family it serves as.",
+                  "properties": {
+                    "family": {
+                      "enum": [
+                        "luna",
+                        "terra",
+                        "sol"
+                      ],
+                      "type": "string"
+                    },
+                    "modelId": {
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  },
+                  "required": [
+                    "family",
+                    "modelId"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "op": {
+                "enum": [
+                  "configure"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "models",
+              "op"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Signs the bridge in with stored credentials.",
+            "properties": {
+              "credentials": {
+                "additionalProperties": false,
+                "description": "ChatGPT tokens moving between the runtime's secret store and the bridge over the private pipe (SPEC §4.7, ADR-0041). Nothing else carries them.",
+                "properties": {
+                  "accessToken": {
+                    "description": "A credential string that never appears in Debug output or logs (INV-05).",
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "accountId": {
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "idToken": {
+                    "description": "A credential string that never appears in Debug output or logs (INV-05).",
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "refreshToken": {
+                    "description": "A credential string that never appears in Debug output or logs (INV-05).",
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "accessToken",
+                  "accountId",
+                  "idToken",
+                  "refreshToken"
+                ],
+                "type": "object"
+              },
+              "op": {
+                "enum": [
+                  "authenticate"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "credentials",
+              "op"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Starts device sign-in: `sign_in_started`, then `signed_in` or an error.",
+            "properties": {
+              "op": {
+                "enum": [
+                  "sign_in"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "op"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Revokes and forgets the credentials.",
+            "properties": {
+              "op": {
+                "enum": [
+                  "sign_out"
                 ],
                 "type": "string"
               }

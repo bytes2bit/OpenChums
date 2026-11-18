@@ -38,6 +38,70 @@ impl JsonSchema for BridgeVersion {
     }
 }
 
+/// A credential string that never appears in Debug output or logs (INV-05).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(try_from = "String", into = "String")]
+pub struct Secret(#[schemars(length(min = 1))] String);
+
+impl TryFrom<String> for Secret {
+    type Error = PrimitiveError;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
+
+impl From<Secret> for String {
+    fn from(secret: Secret) -> Self {
+        secret.0
+    }
+}
+
+impl Secret {
+    pub fn new(value: impl Into<String>) -> Result<Self, PrimitiveError> {
+        let value = value.into();
+        if value.is_empty() {
+            return Err(PrimitiveError("empty secret"));
+        }
+        Ok(Self(value))
+    }
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("[secret]")
+    }
+}
+
+/// ChatGPT tokens moving between the runtime's secret store and the bridge over the private pipe
+/// (SPEC §4.7, ADR-0041). Nothing else carries them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EngineCredentials {
+    pub id_token: Secret,
+    pub access_token: Secret,
+    pub refresh_token: Secret,
+    pub account_id: NonEmpty,
+}
+
+/// A configured model role: the transport ID the catalog must list, and the family it serves as.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConfiguredModel {
+    pub family: ModelFamily,
+    pub model_id: NonEmpty,
+}
+
+/// What the user enters, and where, to sign in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EngineSignIn {
+    pub verification_url: NonEmpty,
+    pub user_code: NonEmpty,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BridgeFrame<T> {
@@ -55,6 +119,18 @@ pub struct BridgeFrame<T> {
 )]
 pub enum BridgeCommand {
     Capabilities {},
+    /// The configured model roles; capabilities report those the account's catalog lists.
+    Configure {
+        models: Vec<ConfiguredModel>,
+    },
+    /// Signs the bridge in with stored credentials.
+    Authenticate {
+        credentials: EngineCredentials,
+    },
+    /// Starts device sign-in: `sign_in_started`, then `signed_in` or an error.
+    SignIn {},
+    /// Revokes and forgets the credentials.
+    SignOut {},
     Start {
         spec: Box<SessionSpec>,
     },
@@ -85,10 +161,28 @@ pub enum BridgeCommand {
     deny_unknown_fields
 )]
 pub enum BridgeReply {
-    Capabilities { capabilities: EngineCapabilities },
+    Capabilities {
+        capabilities: EngineCapabilities,
+    },
+    SignInStarted {
+        sign_in: EngineSignIn,
+    },
+    SignedIn {
+        credentials: EngineCredentials,
+    },
+    /// Refreshed credentials for the runtime to keep. It may precede the terminal reply of any
+    /// request, and is never terminal itself.
+    CredentialsRefreshed {
+        credentials: EngineCredentials,
+    },
     Ack {},
-    Event { turn_id: TurnId, event: EngineEvent },
-    Error { error: ErrorEnvelope },
+    Event {
+        turn_id: TurnId,
+        event: EngineEvent,
+    },
+    Error {
+        error: ErrorEnvelope,
+    },
 }
 
 /// Read the four-byte header first. Check this result before allocating the body.
@@ -185,5 +279,17 @@ mod tests {
             json!({"type":"event","turnId":"turn_000001","event":{"type":"text_delta","text":"hello"}});
         let event: BridgeReply = serde_json::from_value(reply.clone()).unwrap();
         assert_eq!(serde_json::to_value(event).unwrap(), reply);
+    }
+
+    #[test]
+    fn inv_05_credentials_never_show_in_debug_and_reject_empty_secrets() {
+        let body = json!({"op":"authenticate","credentials":{"idToken":"synthetic-id","accessToken":"synthetic-access","refreshToken":"synthetic-refresh","accountId":"acct-1"}});
+        let command: BridgeCommand = serde_json::from_value(body.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&command).unwrap(), body);
+        let shown = format!("{command:?}");
+        assert!(!shown.contains("synthetic"), "{shown}");
+        let mut empty = body;
+        empty["credentials"]["accessToken"] = json!("");
+        assert!(serde_json::from_value::<BridgeCommand>(empty).is_err());
     }
 }

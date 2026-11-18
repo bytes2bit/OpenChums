@@ -7,8 +7,10 @@ fn main() -> ExitCode {
     let harness = match args.as_slice() {
         [stdio] if stdio == "--stdio" => openchums_bridge::Harness::signed_out(),
         #[cfg(feature = "synthetic")]
-        [stdio, flag, addr] if stdio == "--stdio" && flag == "--synthetic-responses" => {
-            match synthetic(addr) {
+        [stdio, flag, addr]
+            if stdio == "--stdio" && (flag == "--synthetic-responses" || flag == "--synthetic-account") =>
+        {
+            match synthetic(addr, flag == "--synthetic-responses") {
                 Some(harness) => harness,
                 None => {
                     eprintln!("Expected a loopback address for the synthetic Responses server.");
@@ -42,15 +44,12 @@ fn main() -> ExitCode {
     }
 }
 
-/// A bridge signed in with synthetic credentials against a loopback Responses server.
+/// A bridge whose model, catalog and sign-in paths go to a synthetic loopback server:
+/// `--synthetic-responses` starts signed in with synthetic tokens, `--synthetic-account` signed out.
 #[cfg(feature = "synthetic")]
-fn synthetic(addr: &std::ffi::OsStr) -> Option<openchums_bridge::Harness> {
-    let addr = addr.to_str()?.parse().ok()?;
-    let client = codex_api::responses_client::ResponsesClient::loopback(
-        addr,
-        "synthetic-access-token",
-        "synthetic-account",
-    )
-    .ok()?;
-    Some(openchums_bridge::Harness::with_client(client))
+fn synthetic(addr: &std::ffi::OsStr, signed_in: bool) -> Option<openchums_bridge::Harness> {
+    let addr: std::net::SocketAddr = addr.to_str()?.parse().ok()?;
+    addr.ip()
+        .is_loopback()
+        .then(|| openchums_bridge::Harness::loopback(addr, signed_in))
 }

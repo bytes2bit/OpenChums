@@ -86,6 +86,16 @@ impl SyntheticResponses {
                         head.push(byte);
                     }
                     let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+                    if head.starts_with("get /models") {
+                        // The catalog is not a model request and is not recorded.
+                        let body = catalog().to_string();
+                        let response = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = socket.write_all(response.as_bytes()).await;
+                        return;
+                    }
                     let length: usize = head
                         .lines()
                         .find_map(|l| l.strip_prefix("content-length: "))
@@ -127,6 +137,15 @@ impl SyntheticResponses {
     pub fn requests(&self) -> Vec<Value> {
         self.requests.lock().unwrap().clone()
     }
+}
+
+/// The synthetic account's catalog: the default model IDs with every effort the provider might
+/// advertise, so the runtime's own ceiling is what limits requests.
+pub fn catalog() -> Value {
+    let efforts = json!([{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"}]);
+    let models = ["gpt-luna-6", "gpt-6.1-terra", "gpt-6.2-sol"]
+        .map(|slug| json!({"slug": slug, "default_reasoning_level": "medium", "supported_reasoning_levels": efforts}));
+    json!({ "models": models })
 }
 
 fn sse(events: &[Value]) -> String {

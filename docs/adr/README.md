@@ -46,3 +46,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0038](0038-headless-turn-loop.md) The bridge's headless turn loop | D-04, E1, E4, E5 / S-081 | Default |
 | [0039](0039-daemon-runs-the-bridge.md) The daemon runs the bridge | D-04, E4, E5, INV-05 / S-082 | Default |
 | [0040](0040-sandboxed-workers.md) Sandboxed workers and their approvals | E2, E3, INV-01, SC-06 / S-083 | Default |
+| [0041](0041-chatgpt-sign-in-and-credentials.md) ChatGPT sign-in and where its credentials live | D-33, E6, INV-05 / S-084c | Default |

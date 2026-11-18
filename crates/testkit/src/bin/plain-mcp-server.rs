@@ -7,6 +7,7 @@
 //! on the first line of standard output and, when `PLAIN_HTTP_TOKEN` is set, requires it as a bearer
 //! token. `--legacy` behaves like a server from before MCP 2026-07-28: it does not know
 //! `server/discover`, answering it as an unknown method, so clients fall back to `initialize`.
+//! With `PLAIN_EXTRA_TOOL=1` it lists one more tool (`lookup`), a changed tool surface for the cache replay.
 use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
     model::{
@@ -81,28 +82,36 @@ impl ServerHandler for Plain {
         _: Option<PaginatedRequestParams>,
         _: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
+        let mut tools = vec![
+            tool("echo", "Echo text back.", json!({"text": {"type": "string"}})),
+            tool(
+                "add_note",
+                "Remember a note.",
+                json!({"note": {"type": "string"}}),
+            ),
+            tool("whoami", "Check the configured API token.", json!({})),
+            tool("env", "List environment variable names.", json!({})),
+            tool("crash", "Exit immediately.", json!({})),
+            tool(
+                "readFile",
+                "A tool whose name is not a lowercase identifier.",
+                json!({}),
+            ),
+            tool(
+                "handshake",
+                "The protocol version requested in initialize.",
+                json!({}),
+            ),
+        ];
+        if std::env::var("PLAIN_EXTRA_TOOL").as_deref() == Ok("1") {
+            tools.push(tool(
+                "lookup",
+                "Look a word up.",
+                json!({"word": {"type": "string"}}),
+            ));
+        }
         Ok(ListToolsResult {
-            tools: vec![
-                tool("echo", "Echo text back.", json!({"text": {"type": "string"}})),
-                tool(
-                    "add_note",
-                    "Remember a note.",
-                    json!({"note": {"type": "string"}}),
-                ),
-                tool("whoami", "Check the configured API token.", json!({})),
-                tool("env", "List environment variable names.", json!({})),
-                tool("crash", "Exit immediately.", json!({})),
-                tool(
-                    "readFile",
-                    "A tool whose name is not a lowercase identifier.",
-                    json!({}),
-                ),
-                tool(
-                    "handshake",
-                    "The protocol version requested in initialize.",
-                    json!({}),
-                ),
-            ],
+            tools,
             ..Default::default()
         })
     }

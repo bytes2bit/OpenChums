@@ -1,6 +1,6 @@
 # Progress
 
-Next step: **S-081** (continue the extraction; Windows type-check passes, executable linking awaits SDK libraries) on the local `m3` branch. Windows is primary and Linux is fully supported (D-27).
+Next step: **S-081** (continue the extraction; the bridge and its tests cross-link for Windows) on the local `m3` branch. Windows is primary and Linux is fully supported (D-27).
 
 **M2 reached** (2026-11-18): SC-04 to SC-11 pass against the composed daemon (`crates/daemon/tests/scenarios_m2.rs`), the user acting through the typed SDK and sessions calling tools through the real gateway; SC-06 runs on the fake engine (its live OS-sandbox half is M3). The Client API (S-070 to S-074), client SDK (S-075) and `openchums` CLI (S-076) are in place.
 
@@ -104,14 +104,15 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-081b | 8481a02 | 2026-11-18 | First physical import: pinned quota decoding and its five upstream tests, Apache licence and NOTICE, separate harness workspace and lockfile, both workspaces built and tested by the root gate. |
 | S-081c | 855bb6a | 2026-11-18 | Extracted Responses event and usage decoding. The independent harness and tests type-check for Windows MSVC using the owner-authorized Rust target. |
 | S-081d | 26f0e0d | 2026-11-18 | Headless stdio process and signed-out capability handshake. Corrupt input closes the bridge with content-free diagnostics. Authenticated turns and worker enforcement remain pending. |
-| S-081e | (this) | 2026-11-18 | Verified the bridge and its tests type-check for Windows MSVC. Measured executable linking and composed daemon build prerequisites below. |
+| S-081e | b04d145 | 2026-11-18 | Verified the bridge and its tests type-check for Windows MSVC. Measured executable linking and composed daemon build prerequisites below. |
+| S-081f | (this) | 2026-11-18 | Cross-linked the bridge and all three harness test executables for Windows x64. Compiled bundled SQLite with the Microsoft headers. Removing the SDK import path, CRT library path or C include flags independently broke the corresponding build. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
 | --- | --- | --- | --- |
-| S-081 Windows executable | 2026-11-18 | Rust 1.99.1 now has the official MSVC target. The independent harness passes the all-targets Windows check. Building the actual bridge with `CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link` fails at link time for missing `kernel32.lib`, `ntdll.lib`, `userenv.lib`, `ws2_32.lib` and `dbghelp.lib`. The daemon check using installed `clang-cl` and `llvm-lib` also fails while compiling bundled SQLite for missing target `stdlib.h`. Microsoft SDK/CRT acquisition is beyond the rustup permission. | Use owner-provided Windows build tools or libraries, authorize their acquisition, or defer Windows linking and the daemon cross-build to a Windows host and proceed here with harness type-checks. |
+| Windows daemon | 2026-11-18 | With the Microsoft SDK and CRT configured, the daemon cross-build reaches Rust compilation. The store fails at Unix `DirBuilderExt`, `OpenOptionsExt` and `PermissionsExt`. The connector host fails at Unix permission methods and `process_group`. | Implement and test Windows owner-only access, frozen files and connector lifecycle semantics. |
 
-The daemon cross-check also found Unix-only permissions and process groups in `connector-host`. Port those alongside the store and daemon items in ADR-0034. Correct Windows behavior needs equivalent ACL and process-lifecycle tests. A temporary dependency probe type-checked the pinned PSEC SDK on the Windows target.
+The owner authorized SDK acquisition and accepted its licence. The reference Linux machine has the x64 SDK 10.0.26100 and the 14.44 desktop CRT in `~/.local/share/openchums-cross/sysroot`. The adjacent `msvc-env.sh` configures clang-cl, llvm-lib, lld-link and target include/library paths for the current shell. xwin 0.10.0 is a user-local build tool (published 2026-08-12). Cargo linked the bridge, both unit-test binaries and the stdio integration-test binary. LLVM identified the bridge as an AMD64 PE executable. The bundled SQLite library also built. Windows execution remains unverified.
 
 Native Windows worker enforcement still needs a Windows host for S-083/S-085. The E0463 build blocker is resolved.
 

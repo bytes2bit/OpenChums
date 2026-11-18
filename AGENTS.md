@@ -142,6 +142,7 @@ installed on this machine). The repository has no Node or pnpm.
 | `cargo xtask check-commits [<range>]` | present | Validates commit messages (PLAN §1.3) over a git range (default: all of `HEAD`). |
 | `git config core.hooksPath .githooks` | present | Enables the local `commit-msg` hook (already set in this clone). |
 | `cargo check --locked --offline --manifest-path harness/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc` | present | Type-check the harness including its tests against the Windows standard library. Native enforcement needs a Windows test host. |
+| `cargo test --no-run --locked --offline --manifest-path harness/Cargo.toml --workspace --target x86_64-pc-windows-msvc` | present | Link the Windows bridge and harness test executables from Linux with the Microsoft SDK and CRT. On the reference Linux host, first source `~/.local/share/openchums-cross/msvc-env.sh` in the build shell. |
 | `cargo run --locked --manifest-path harness/Cargo.toml -p openchums-bridge -- --stdio` | present | Start the bridge on private stdio pipes. |
 | `cargo test --locked --manifest-path harness/Cargo.toml` | present | Independent harness tests. |
 | `cargo fmt` | present | Applies formatting (`rustfmt.toml`). |

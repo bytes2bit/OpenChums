@@ -34,7 +34,8 @@ pub fn check_packages(packages: &[Package]) -> Vec<String> {
                 name == "openchums-protocol" || (!workspace && core.contains(&name))
             } else if package.name == "openchums-util" {
                 name == "openchums-protocol" || (!workspace && util.contains(&name))
-            } else if package.connector {
+            } else if package.connector || package.name == "openchums-client-sdk" {
+                // Connectors and clients speak the wire formats only.
                 !workspace || name == "openchums-protocol"
             } else if [
                 "openchums-store",
@@ -380,6 +381,22 @@ mod tests {
             assert!(illegal("connector-files", dep, false));
         }
         assert!(!illegal("connector-files", "openchums-protocol", false));
+    }
+    #[test]
+    fn the_client_sdk_depends_on_the_protocol_only() {
+        for dep in [
+            "openchums-core",
+            "openchums-util",
+            "openchums-store",
+            "openchums-client-api",
+            "openchums-services",
+            "openchums-daemon",
+        ] {
+            assert!(illegal("openchums-client-sdk", dep, false), "{dep}");
+            assert!(illegal("openchums-client-sdk", dep, true), "{dep}");
+        }
+        assert!(!illegal("openchums-client-sdk", "openchums-protocol", false));
+        assert!(!illegal("openchums-client-sdk", "tokio-tungstenite", false));
     }
     #[test]
     fn core_rejects_all_io_paths() {

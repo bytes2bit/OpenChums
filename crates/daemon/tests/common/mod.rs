@@ -102,6 +102,16 @@ impl Local {
     pub async fn client(&self) -> rpc::Rpc {
         rpc::Rpc::connect(&self.url(), &self.token).await
     }
+    /// The typed SDK client the scenarios use (S-075).
+    pub async fn sdk(&self) -> openchums_client_sdk::Client {
+        self.sdk_as(&self.token).await
+    }
+    pub async fn sdk_as(&self, token: &str) -> openchums_client_sdk::Client {
+        openchums_client_sdk::Client::connect(&self.url(), token)
+            .await
+            .unwrap()
+            .with_timeout(std::time::Duration::from_secs(20))
+    }
     /// Pair another client, as `client.pair` or `openchums init` would, and return its token.
     pub fn pair(&self, name: &str) -> String {
         let actor = openchums_protocol::AuditActor {

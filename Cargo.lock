@@ -993,6 +993,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "openchums-client-sdk"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "openchums-protocol",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
 name = "openchums-connector-files"
 version = "0.1.0"
 dependencies = [
@@ -1046,6 +1059,7 @@ dependencies = [
  "futures-util",
  "jiff",
  "openchums-client-api",
+ "openchums-client-sdk",
  "openchums-connector-host",
  "openchums-core",
  "openchums-engine",

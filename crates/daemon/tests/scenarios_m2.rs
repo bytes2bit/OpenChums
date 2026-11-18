@@ -66,40 +66,59 @@ struct World {
     turns: Arc<AtomicUsize>,
     /// Every tool result a session received, as the engine saw it.
     seen: Arc<Mutex<Vec<Value>>>,
+    /// Every session spec the engine was started with.
+    specs: Arc<Mutex<Vec<SessionSpec>>>,
     log: Captured,
+}
+
+/// The fake engine of one daemon process: `script(turn, input)`, tool calls through the real gateway.
+fn engine(
+    script: Script,
+    turns: Arc<AtomicUsize>,
+    seen: Arc<Mutex<Vec<Value>>>,
+    specs: Arc<Mutex<Vec<SessionSpec>>>,
+) -> FakeEngine {
+    let invoke = mcp_tool_invoker();
+    FakeEngine::new(FakeEngineOptions {
+        script: Arc::new(move |input, ctx| {
+            specs.lock().unwrap().push(ctx.spec.clone());
+            script(turns.fetch_add(1, Ordering::SeqCst), input)
+        }),
+        invoke_tool: Some(Arc::new(move |spec, tool, args| {
+            let (invoke, seen) = (invoke.clone(), seen.clone());
+            Box::pin(async move {
+                let r = invoke(spec, tool, args).await;
+                seen.lock().unwrap().push(r.result.clone());
+                r
+            })
+        })),
+        ..Default::default()
+    })
+}
+
+fn mail_connector(mail: Arc<FakeConnector>) -> InProcessConnector {
+    InProcessConnector {
+        namespace: "mail".into(),
+        tools: vec![
+            tool("mail.send", "external.irreversible", Some("to"), true),
+            tool("mail.read", "read", None, false),
+        ],
+        client: mail,
+    }
 }
 
 async fn world(script: Script) -> World {
     let mail = Arc::new(FakeConnector::new());
     let turns = Arc::new(AtomicUsize::new(0));
     let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
-    let (t, s) = (turns.clone(), seen.clone());
-    let invoke = mcp_tool_invoker();
-    let engine = FakeEngine::new(FakeEngineOptions {
-        script: Arc::new(move |input, _| script(t.fetch_add(1, Ordering::SeqCst), input)),
-        invoke_tool: Some(Arc::new(move |spec, tool, args| {
-            let (invoke, s) = (invoke.clone(), s.clone());
-            Box::pin(async move {
-                let r = invoke(spec, tool, args).await;
-                s.lock().unwrap().push(r.result.clone());
-                r
-            })
-        })),
-        ..Default::default()
-    });
+    let specs: Arc<Mutex<Vec<SessionSpec>>> = Arc::default();
+    let engine = engine(script, turns.clone(), seen.clone(), specs.clone());
     let log = Captured::default();
     let (served, sink) = (mail.clone(), log.clone());
     let l = local_daemon(move |o| {
         o.engine = Some(Arc::new(engine));
         o.log_sink = Some(Box::new(sink));
-        o.in_process_connectors = vec![InProcessConnector {
-            namespace: "mail".into(),
-            tools: vec![
-                tool("mail.send", "external.irreversible", Some("to"), true),
-                tool("mail.read", "read", None, false),
-            ],
-            client: served,
-        }];
+        o.in_process_connectors = vec![mail_connector(served)];
     })
     .await;
     let c = l.sdk().await;
@@ -121,6 +140,7 @@ async fn world(script: Script) -> World {
         chum,
         turns,
         seen,
+        specs,
         log,
     }
 }
@@ -248,6 +268,27 @@ impl World {
     async fn stop(self) {
         self.c.close().await;
         self.l.stop().await;
+    }
+    /// Restart the runtime on the same home with a new engine process following `script`; the same
+    /// provider (mail connector) stays. The user reconnects and follows the stream from the start.
+    async fn restart(self, script: Script) -> World {
+        self.c.close().await;
+        let engine = engine(script, self.turns.clone(), self.seen.clone(), self.specs.clone());
+        let (served, sink) = (self.mail.clone(), self.log.clone());
+        let l = self
+            .l
+            .restart(move |o| {
+                o.engine = Some(Arc::new(engine));
+                o.log_sink = Some(Box::new(sink));
+                o.in_process_connectors = vec![mail_connector(served)];
+            })
+            .await;
+        let c = l.sdk().await;
+        c.subscribe(&self.chum, 0).await.unwrap();
+        World { l, c, ..self }
+    }
+    fn log(&self) -> String {
+        String::from_utf8(self.log.0.lock().unwrap().clone()).unwrap()
     }
 }
 
@@ -585,5 +626,386 @@ async fn sc_09_a_matching_grant_executes_and_alerts_at_execution() {
         .unwrap();
     assert_eq!(other.state, ActionState::AwaitingApproval);
     assert!(other.grant_id.is_none());
+    w.stop().await;
+}
+
+/// The engine's inputs, newest last, for scripts that need to show what a session was told.
+fn recorder() -> (Arc<Mutex<Vec<String>>>, impl Fn(&TurnInput) + Send + Sync + Clone) {
+    let all: Arc<Mutex<Vec<String>>> = Arc::default();
+    let a = all.clone();
+    (all, move |i: &TurnInput| a.lock().unwrap().push(i.text.clone()))
+}
+
+async fn wait_in_doubt(w: &World) -> Action {
+    for _ in 0..1000 {
+        if let Some(a) = w.actions(Some(vec![ActionState::InDoubt])).await.pop() {
+            return a;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("no action became in_doubt");
+}
+
+#[tokio::test]
+async fn sc_10_after_a_restart_an_uncertain_send_is_reconciled_before_any_retry_and_not_repeated() {
+    use openchums_testkit::FakeOutcome;
+    // The first process: the provider makes the effect but its answer is lost, and the turn never ends.
+    let w = world(Arc::new(|turn, _| match turn {
+        0 => vec![send(BOSS, "Q3 report"), FakeStep::Wait(600_000)],
+        _ => vec![FakeStep::Wait(600_000)],
+    }))
+    .await;
+    w.verified_skill("daily-report");
+    w.grant("mail.send", &[BOSS]).await;
+    w.mail.script([FakeOutcome::LostAfterEffect]);
+    let t = w.task_pinned("Send the Q3 report", Some("daily-report"));
+    let doubt = wait_in_doubt(&w).await;
+    assert_eq!(w.sent().len(), 1, "the provider has it");
+    assert!(w.seen.lock().unwrap()[0].to_string().contains("in_doubt"));
+
+    // The runtime restarts. A session that still saw the send in doubt would blindly send it again.
+    let (told, record) = recorder();
+    let w = w
+        .restart(Arc::new(move |_, input| {
+            record(input);
+            if input.text.contains("succeeded (reconciled") {
+                vec![FakeStep::Say("It was sent before the restart.".into())]
+            } else {
+                vec![send(BOSS, "Q3 report"), FakeStep::Say("Sent it again.".into())]
+            }
+        }))
+        .await;
+    w.until(&t, TaskState::Succeeded).await;
+    // Reconciled before any retry: the first thing the resumed session heard is the settled outcome.
+    let told = told.lock().unwrap().clone();
+    assert_eq!(told.len(), 1);
+    assert!(
+        told[0].contains(&format!(
+            "{} mail.send \u{2192} {BOSS}: succeeded (reconciled",
+            doubt.id
+        )),
+        "{}",
+        told[0]
+    );
+    let settled = w
+        .all_actions()
+        .await
+        .into_iter()
+        .find(|a| a.id == doubt.id)
+        .unwrap();
+    assert_eq!(settled.state, ActionState::Succeeded);
+    // No duplicate: one effect, and the provider was asked by the action's idempotency key.
+    assert_eq!(w.sent().len(), 1);
+    let asked: Vec<String> = w
+        .mail
+        .reconciled()
+        .iter()
+        .map(|c| c.idempotency_key.clone())
+        .collect();
+    assert_eq!(asked, [doubt.idempotency_key.to_string()]);
+    assert!(w.log().contains("\"event\":\"actions.reconciled\""));
+    assert!(
+        w.alerts()
+            .await
+            .iter()
+            .filter(|a| a.kind == AlertKind::ActionInDoubt)
+            .all(|a| a.state == AlertState::Resolved)
+    );
+    w.stop().await;
+}
+
+#[tokio::test]
+async fn sc_10_an_outcome_no_connector_can_tell_is_left_to_the_user_and_never_repeated() {
+    use openchums_testkit::{FakeOutcome, FakeReconcile};
+    let w = world(Arc::new(|turn, _| match turn {
+        0 => vec![send(BOSS, "Q4 report"), FakeStep::Wait(600_000)],
+        _ => vec![FakeStep::Wait(600_000)],
+    }))
+    .await;
+    w.verified_skill("daily-report");
+    w.grant("mail.send", &[BOSS]).await;
+    w.mail.script([FakeOutcome::LostAfterEffect]);
+    w.mail.set_reconcile(FakeReconcile::Unknown);
+    let t = w.task_pinned("Send the Q4 report", Some("daily-report"));
+    let doubt = wait_in_doubt(&w).await;
+
+    // After the restart the provider cannot tell, and the session blindly sends again: refused.
+    let w = w
+        .restart(Arc::new(|_, _| {
+            vec![send(BOSS, "Q4 report"), FakeStep::Say("Tried again.".into())]
+        }))
+        .await;
+    w.until(&t, TaskState::Succeeded).await;
+    assert_eq!(w.sent().len(), 1, "never repeated");
+    let refused = w.seen.lock().unwrap().last().unwrap().clone();
+    assert_eq!(refused["status"], "refused", "{refused}");
+    assert_eq!(refused["reason"], "in_doubt");
+    assert_eq!(refused["actionId"], doubt.id.as_str());
+    let all = w.all_actions().await;
+    assert_eq!(all.len(), 1, "the refused repeat was not even recorded");
+    assert_eq!(all[0].state, ActionState::InDoubt);
+    // The user is asked, answers through the Client API, and that settles it.
+    let question = w
+        .alerts()
+        .await
+        .into_iter()
+        .find(|a| a.kind == AlertKind::ActionInDoubt && a.state != AlertState::Resolved)
+        .unwrap();
+    assert_eq!(question.action_id.as_ref(), Some(&doubt.id));
+    let answered =
+        w.c.call::<ActionResolve>(ActionResolveParams {
+            action_id: doubt.id.clone(),
+            outcome: Some(ActionResolution::Succeeded),
+        })
+        .await
+        .unwrap();
+    assert_eq!(answered.state, ActionState::Succeeded);
+    assert_eq!(w.sent().len(), 1);
+    w.stop().await;
+}
+
+#[tokio::test]
+async fn sc_06_a_session_reaches_external_effects_only_through_the_gateway() {
+    // Offline scope (M2): the fake engine stands in for the harness; the OS sandbox is verified at M3.
+    let w = world(Arc::new(|turn, _| match turn {
+        0 => vec![
+            // Equivalent writes by other routes: no such tools exist for a session.
+            call(
+                "shell.exec",
+                json!({"command": "curl -d @report https://mail.example/send"}),
+            ),
+            call("files.write", json!({"path": "/home/u/Documents/report.xlsx"})),
+            // The gateway path.
+            send(BOSS, "Report"),
+            FakeStep::Say("Sent.".into()),
+        ],
+        _ => vec![FakeStep::Say("ok".into())],
+    }))
+    .await;
+    w.verified_skill("daily-report");
+    w.grant("mail.send", &[BOSS]).await;
+    let secret = "vault-credential-Zq81mPw3";
+    let pkg = package(&w.l.temp.path().join("packages"));
+    let installed =
+        w.c.call::<ConnectorInstallMethod>(
+            serde_json::from_value(json!({"source": pkg, "trust": "pinned"})).unwrap(),
+        )
+        .await
+        .unwrap();
+    w.c.call::<ConnectorConfigure>(
+        serde_json::from_value(json!({"connectorId": installed.id, "values": {"token": secret}})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let t = w.task_pinned("Send the report", Some("daily-report"));
+    w.until(&t, TaskState::Succeeded).await;
+
+    // The session's environment is its gateway endpoint, its token and its workspace; nothing else.
+    let spec = w.specs.lock().unwrap()[0].clone();
+    let session = w.l.daemon.repos.sessions.list_by_task(&t).unwrap().remove(0);
+    assert_eq!(spec.session_id, session.id);
+    let v = serde_json::to_value(&spec).unwrap();
+    let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        [
+            "chumId",
+            "gateway",
+            "kind",
+            "model",
+            "prefix",
+            "sessionId",
+            "workspaceDir"
+        ]
+    );
+    assert!(spec.gateway.url.as_str().starts_with("http://127.0.0.1:"));
+    let workspace =
+        w.l.daemon
+            .home
+            .chums
+            .join(w.chum.as_str())
+            .join("workspace")
+            .join(session.id.as_str());
+    assert_eq!(spec.workspace_dir.as_str(), workspace.to_str().unwrap());
+    let text = v.to_string();
+    assert!(!text.contains(secret) && !text.contains(&w.l.token));
+
+    // Other routes do not exist; the one effect is the action the gateway recorded and alerted.
+    let seen = w.seen.lock().unwrap().clone();
+    assert!(seen[0].to_string().contains("not available"), "{}", seen[0]);
+    assert!(seen[1].to_string().contains("not available"), "{}", seen[1]);
+    let effects = w.mail.effects();
+    assert_eq!(effects.len(), 1);
+    let recorded = w.all_actions().await;
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(effects[0].idempotency_key, recorded[0].idempotency_key.as_str());
+    assert!(
+        w.alerts()
+            .await
+            .iter()
+            .any(|a| a.kind == AlertKind::ActionExecuted)
+    );
+
+    // The session's token is no client credential and no connector credential.
+    let as_client = openchums_client_sdk::Client::connect(&w.l.url(), spec.gateway.token.as_str()).await;
+    assert!(matches!(as_client, Err(ClientError::Connect(_))));
+    let emit = w.l.daemon.events.register(Arc::new(
+        serde_json::from_value(json!({"manifestVersion": 1, "id": "mail", "name": "Mail",
+            "publisher": "Test", "version": "1.0.0", "runtime": ">=0.1.0", "roles": ["event-source"],
+            "launch": {"transport": "stdio", "command": "mail-server"},
+            "events": [{"type": "message.received"}]}))
+        .unwrap(),
+    ));
+    let injected = reqwest::Client::new()
+        .post(&emit.url)
+        .bearer_auth(spec.gateway.token.as_str())
+        .json(&json!({"events": [{"type": "message.received", "externalId": "x", "payload": {}}]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(injected.status(), 401);
+    // Once the session closed, its own token reaches nothing either.
+    let late = invoke_gateway(
+        spec,
+        "mail.send".into(),
+        json!({"to": BOSS, "subject": "Q3", "body": "Report"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    )
+    .await;
+    assert!(!late.ok);
+    assert_eq!(w.mail.effects().len(), 1);
+    w.stop().await;
+}
+
+#[tokio::test]
+async fn sc_11_the_user_moves_from_phone_to_laptop_and_finds_the_same_conversation_tasks_and_approvals() {
+    let w = world(Arc::new(|_, input| {
+        if input.text.ends_with(TASK_START_PROMPT) {
+            vec![
+                send(BOSS, "Q3 figures"),
+                FakeStep::Say("I asked to send them.".into()),
+            ]
+        } else if input.text.contains(TASK_CONTINUE_PROMPT) {
+            vec![FakeStep::Say("Sent.".into())]
+        } else {
+            let last = input.text.lines().last().unwrap_or("").to_owned();
+            vec![FakeStep::Say(format!("Re: {last}"))]
+        }
+    }))
+    .await;
+    let laptop = &w.c;
+    let phone_token = w.l.pair("Phone");
+    let phone = w.l.sdk_as(&phone_token).await;
+    phone.subscribe(&w.chum, 0).await.unwrap();
+
+    // On the phone: a message and its reply, then a task that waits for approval.
+    let sent = phone
+        .call::<ConversationSend>(ConversationSendParams {
+            chum_id: w.chum.clone(),
+            text: Text::new("Please send the Q3 figures to my boss.").unwrap(),
+            task_id: None,
+        })
+        .await
+        .unwrap();
+    // The phone follows the stream until the reply, then the Chum takes on the task.
+    let (t, mut last) = loop {
+        let e = phone.next_event(Duration::from_secs(10)).await.expect("an event");
+        if e.kind.as_str() == "message.created" && e.data["message"]["role"] == "chum" {
+            break (w.task("Send the Q3 figures"), e.seq.get());
+        }
+    };
+    loop {
+        let e = phone.next_event(Duration::from_secs(10)).await.expect("an event");
+        assert_eq!(e.seq.get(), last + 1, "gap-free");
+        last = e.seq.get();
+        if e.kind.as_str() == "alert.created" {
+            break;
+        }
+    }
+    phone.close().await;
+
+    // On the laptop: the same conversation, task and pending approval.
+    let history = laptop
+        .call::<ConversationHistoryMethod>(serde_json::from_value(json!({"chumId": w.chum})).unwrap())
+        .await
+        .unwrap();
+    let texts: Vec<String> = history.messages.iter().map(message_text).collect();
+    assert_eq!(
+        texts,
+        [
+            "Please send the Q3 figures to my boss.",
+            "Re: Please send the Q3 figures to my boss."
+        ]
+    );
+    assert_eq!(history.messages[0].client_id, sent.message.client_id);
+    w.until(&t, TaskState::WaitingApproval).await;
+    let tasks = laptop
+        .call::<TaskListMethod>(TaskListParams {
+            chum_id: Some(w.chum.clone()),
+            states: Some(vec![TaskState::WaitingApproval]),
+        })
+        .await
+        .unwrap();
+    assert_eq!(tasks.tasks[0].id, t);
+    let pending = w.actions(None).await;
+    assert_eq!(pending.len(), 1);
+    let card = laptop
+        .call::<ActionGet>(ActionRef {
+            action_id: pending[0].id.clone(),
+        })
+        .await
+        .unwrap();
+    w.approve(&pending[0].id, &card.action.payload_hash)
+        .await
+        .unwrap();
+    w.until(&t, TaskState::Succeeded).await;
+    laptop
+        .call::<ConversationSend>(ConversationSendParams {
+            chum_id: w.chum.clone(),
+            text: Text::new("Thanks, from the laptop.").unwrap(),
+            task_id: None,
+        })
+        .await
+        .unwrap();
+    for _ in 0..500 {
+        let h = laptop
+            .call::<ConversationHistoryMethod>(serde_json::from_value(json!({"chumId": w.chum})).unwrap())
+            .await
+            .unwrap();
+        if h.messages.len() == 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    // Back on the phone: it resumes from its last sequence number and receives exactly what it missed.
+    let phone = w.l.sdk_as(&phone_token).await;
+    let sub = phone.subscribe(&w.chum, last).await.unwrap();
+    let latest = sub.latest_seq.get();
+    assert!(latest > last);
+    let mut missed = vec![];
+    while missed.len() < (latest - last) as usize {
+        missed.push(
+            phone
+                .next_event(Duration::from_secs(10))
+                .await
+                .expect("a missed event"),
+        );
+    }
+    let seqs: Vec<u64> = missed.iter().map(|e| e.seq.get()).collect();
+    assert_eq!(seqs, ((last + 1)..=latest).collect::<Vec<_>>());
+    let kinds: Vec<&str> = missed.iter().map(|e| e.kind.as_str()).collect();
+    assert!(kinds.contains(&"action.updated") && kinds.contains(&"task.updated"));
+    let field = |e: &ChumEvent, k: &str| e.data.get(k).cloned().unwrap_or(Value::Null);
+    assert!(missed.iter().any(|e| field(e, "action")["state"] == "succeeded"));
+    assert!(
+        missed
+            .iter()
+            .any(|e| field(e, "message")["content"]["text"] == "Thanks, from the laptop.")
+    );
+    phone.close().await;
     w.stop().await;
 }

@@ -123,18 +123,44 @@ impl Local {
     pub async fn stop(self) {
         self.daemon.shutdown().await;
     }
+    /// Stop this daemon and start a new one on the same home and clock (a restart); `configure` adjusts
+    /// the new one's options. Work left in flight by the old process is only what the store says.
+    pub async fn restart(self, configure: impl FnOnce(&mut openchums_daemon::DaemonOptions)) -> Local {
+        let home = self.daemon.home.root.clone();
+        self.daemon.shutdown().await;
+        let mut o = options(self.temp.path(), &home, &self.clock);
+        configure(&mut o);
+        let daemon = openchums_daemon::Daemon::start(o)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.message));
+        Local {
+            temp: self.temp,
+            clock: self.clock,
+            daemon,
+            token: self.token,
+        }
+    }
+}
+
+fn options(
+    temp: &Path,
+    home: &Path,
+    clock: &std::sync::Arc<openchums_testkit::FakeClock>,
+) -> openchums_daemon::DaemonOptions {
+    let mut o = openchums_daemon::DaemonOptions::new(home);
+    o.secrets_passphrase = Some(PASSPHRASE.into());
+    o.builtin_connectors = Some(temp.join("no-builtins"));
+    o.clock = Some(clock.clone());
+    o.timers = Some(clock.clone());
+    o.log_sink = Some(Box::new(std::io::sink()));
+    o
 }
 
 /// Start a daemon in this process; `configure` adjusts the options (engine, connectors) before start.
 pub async fn local_daemon(configure: impl FnOnce(&mut openchums_daemon::DaemonOptions)) -> Local {
     let (temp, home) = temp_home();
     let clock = std::sync::Arc::new(openchums_testkit::FakeClock::default());
-    let mut o = openchums_daemon::DaemonOptions::new(&home);
-    o.secrets_passphrase = Some(PASSPHRASE.into());
-    o.builtin_connectors = Some(temp.path().join("no-builtins"));
-    o.clock = Some(clock.clone());
-    o.timers = Some(clock.clone());
-    o.log_sink = Some(Box::new(std::io::sink()));
+    let mut o = options(temp.path(), &home, &clock);
     configure(&mut o);
     let daemon = openchums_daemon::Daemon::start(o)
         .await

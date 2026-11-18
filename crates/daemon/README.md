@@ -53,5 +53,8 @@ SC-03 (a duplicate event yields one task).
 `tests/scenarios_m2.rs` (S-077): SC-04 (an external write without a grant waits and alerts), SC-05 (a changed
 payload needs a new approval), SC-07 (injected tool output changes no grant and falls to ask, tainted),
 SC-08 (no tool returns a credential; none reaches a log, row, event or client), SC-09 (a matching grant on
-verified work executes and alerts at execution), each through the SDK with the fake engine calling the real
-gateway and a scripted in-process mail connector.
+verified work executes and alerts at execution), SC-06 (offline: a session reaches effects only through the
+gateway), SC-10 (an uncertain send is reconciled before any retry and never repeated, across a restart with
+`Local::restart`) and SC-11 (phone to laptop: same conversation, tasks and approvals; the phone resumes its
+stream exactly), each through the SDK with the fake engine calling the real gateway and a scripted in-process
+mail connector.

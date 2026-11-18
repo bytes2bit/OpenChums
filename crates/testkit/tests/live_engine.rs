@@ -1,0 +1,193 @@
+//! S-085 live verification, opt-in only and never part of `cargo xtask check`.
+//!
+//! Runs only with `OPENCHUMS_LIVE_ENGINE=1`. It uses the real bridge (`OPENCHUMS_LIVE_BRIDGE`, a
+//! release build) and the ChatGPT credentials the owner stored with `openchums signin` in a home
+//! that uses the file secret store (`OPENCHUMS_LIVE_HOME`, `OPENCHUMS_SECRETS_PASSPHRASE`). The
+//! runtime on that home must be stopped. Inputs are synthetic. The evidence record is written to
+//! `OPENCHUMS_LIVE_EVIDENCE` (default `target/s-085-evidence.json`) and holds no credential.
+use openchums_core::*;
+use openchums_engine::*;
+use openchums_protocol::*;
+use serde_json::{Value, json};
+use std::{
+    io::{BufRead, BufReader},
+    process::{Command, Stdio},
+    sync::Arc,
+    time::Duration,
+};
+
+const PLAIN: &str = env!("CARGO_BIN_EXE_plain-mcp-server");
+const GATEWAY_TOKEN: &str = "live-check-gateway-token-0001";
+
+fn env(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("{name} is required for the live check"))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
+    if std::env::var("OPENCHUMS_LIVE_ENGINE").as_deref() != Ok("1") {
+        eprintln!("live check not requested (set OPENCHUMS_LIVE_ENGINE=1)");
+        return;
+    }
+    let home = std::path::PathBuf::from(env("OPENCHUMS_LIVE_HOME"));
+    let secrets: Arc<dyn SecretStore> = Arc::new(
+        openchums_store::EncryptedFileSecretStore::open(
+            home.join("secrets"),
+            &env("OPENCHUMS_SECRETS_PASSPHRASE"),
+        )
+        .expect("the home's file secret store opens"),
+    );
+    let roles = [
+        (
+            ModelFamily::Luna,
+            std::env::var("OPENCHUMS_LIVE_BASE").unwrap_or("gpt-luna-6".into()),
+        ),
+        (
+            ModelFamily::Terra,
+            std::env::var("OPENCHUMS_LIVE_CODE").unwrap_or("gpt-6.1-terra".into()),
+        ),
+        (
+            ModelFamily::Sol,
+            std::env::var("OPENCHUMS_LIVE_ANALYSIS").unwrap_or("gpt-6.2-sol".into()),
+        ),
+    ];
+    let engine = BridgeEngine::new(BridgeConfig {
+        program: env("OPENCHUMS_LIVE_BRIDGE").into(),
+        extra_args: Vec::new(),
+        state_dir: home.join("engine/harness"),
+        models: roles
+            .iter()
+            .map(|(family, id)| ConfiguredModel {
+                family: *family,
+                model_id: NonEmpty::new(id.clone()).unwrap(),
+            })
+            .collect(),
+        secrets: Some(secrets),
+    });
+    let mut evidence = json!({"step": "S-085", "checks": {}});
+    let caps = engine.capabilities().await.expect("capabilities");
+    evidence["auth"] = json!(caps.auth.state);
+    evidence["models"] = serde_json::to_value(&caps.models).unwrap();
+    evidence["cache"] = serde_json::to_value(&caps.cache).unwrap();
+    evidence["sandbox"] = serde_json::to_value(&caps.sandbox).unwrap();
+    assert_eq!(
+        caps.auth.state,
+        AuthState::SignedIn,
+        "sign in with `openchums signin` first"
+    );
+
+    // A stand-in gateway: an ordinary MCP server, so turns can call a tool.
+    let mut gateway = Command::new(PLAIN)
+        .arg("--http")
+        .env("PLAIN_HTTP_TOKEN", GATEWAY_TOKEN)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut url = String::new();
+    BufReader::new(gateway.stdout.take().unwrap())
+        .read_line(&mut url)
+        .unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let spec = |model: ModelSelection, n: u32| -> SessionSpec {
+        serde_json::from_value(json!({
+            "sessionId": format!("ses_live{n:06}"), "chumId": "chum_live000001", "kind": "task",
+            "model": model,
+            "prefix": {"text": "You are a test assistant. Follow the instruction exactly.", "hash": "0".repeat(64)},
+            "gateway": {"url": url.trim(), "token": GATEWAY_TOKEN},
+            "workspaceDir": workspace.path().to_str().unwrap()
+        }))
+        .unwrap()
+    };
+    let mut n = 0;
+    let mut runs = Vec::new();
+    for (family, id) in &roles {
+        let listed = caps.models.iter().find(|m| m.model_id.as_str() == id.as_str());
+        for effort in ["medium", "high"] {
+            n += 1;
+            let mut record = json!({"family": family, "model": id, "effort": effort});
+            let supported = listed.is_some_and(|m| m.efforts.iter().any(|e| e.as_str() == effort));
+            record["listedByCatalog"] = json!(listed.is_some());
+            record["effortListed"] = json!(supported);
+            if supported {
+                let model = ModelSelection {
+                    family: *family,
+                    model_id: NonEmpty::new(id.clone()).unwrap(),
+                    effort: Effort::new(effort).unwrap(),
+                };
+                let session = engine
+                    .start_session(spec(model, n))
+                    .await
+                    .expect("session starts");
+                let input = TurnInput {
+                    turn_id: TurnId::new(format!("turn_live{n:06}")).unwrap(),
+                    text: "Reply with the single word OK.".into(),
+                    model: None,
+                };
+                let started = std::time::Instant::now();
+                let result =
+                    tokio::time::timeout(Duration::from_secs(180), run_turn(session.as_ref(), input))
+                        .await
+                        .expect("the turn ends in time");
+                let _ = session.close().await;
+                match result {
+                    Ok(r) => {
+                        record["status"] = json!(r.status);
+                        record["failure"] = serde_json::to_value(&r.failure).unwrap();
+                        record["usage"] =
+                            serde_json::to_value(r.usage.iter().map(|u| &u.usage).collect::<Vec<_>>())
+                                .unwrap();
+                        record["answeredOk"] =
+                            json!(r.text.trim().trim_end_matches('.').eq_ignore_ascii_case("ok"));
+                    }
+                    Err(e) => record["error"] = json!(e.message()),
+                }
+                record["latencyMs"] = json!(started.elapsed().as_millis() as u64);
+            }
+            runs.push(record);
+        }
+    }
+    evidence["runs"] = json!(runs);
+
+    // SC-06 live: an approved worker tries the network and a write outside its workspace.
+    if caps.sandbox.workers_enforced {
+        n += 1;
+        let base: ModelSelection =
+            serde_json::from_value(json!({"family": "luna", "modelId": roles[0].1, "effort": "medium"}))
+                .unwrap();
+        let session = engine.start_session(spec(base, n)).await.expect("session starts");
+        let input = TurnInput {
+            turn_id: TurnId::new(format!("turn_live{n:06}")).unwrap(),
+            text: "Use the builtin__exec tool exactly once with the command [\"sh\", \"-c\", \"curl -sS --max-time 5 https://example.com >/dev/null && echo NET_OK; echo x > /tmp/openchums-live-escape && echo WRITE_OK\"] and then report its output verbatim.".into(),
+            model: None,
+        };
+        let handlers = TurnHandlers {
+            on_approval: Some(Arc::new(|_| Box::pin(async { ApprovalDecision::Approve }))),
+            on_event: None,
+        };
+        let result = tokio::time::timeout(
+            Duration::from_secs(180),
+            run_turn_with_handlers(session.as_ref(), input, handlers),
+        )
+        .await
+        .expect("the turn ends in time");
+        let _ = session.close().await;
+        let escaped = std::path::Path::new("/tmp/openchums-live-escape").exists();
+        evidence["sc06"] = json!({
+            "workerRan": result.as_ref().is_ok_and(|r| r.tool_activity.iter().any(|t| t.tool == "builtin.exec")),
+            "approvalsAsked": result.as_ref().map(|r| r.approvals.len()).unwrap_or(0),
+            "hostFileWritten": escaped,
+            "answer": result.as_ref().map(|r| r.text.chars().take(500).collect::<String>()).unwrap_or_default(),
+        });
+        assert!(!escaped, "a worker wrote outside its workspace");
+    }
+    let _ = gateway.kill();
+    let _ = gateway.wait();
+    let path = std::env::var("OPENCHUMS_LIVE_EVIDENCE").unwrap_or("target/s-085-evidence.json".into());
+    std::fs::write(&path, serde_json::to_string_pretty(&evidence).unwrap()).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    for secret in ["accessToken", "refreshToken", "idToken"] {
+        assert!(!text.contains(secret));
+    }
+    eprintln!("evidence written to {path}");
+    let _: Value = serde_json::from_str(&text).unwrap();
+}

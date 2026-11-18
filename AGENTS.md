@@ -149,6 +149,7 @@ installed on this machine). The repository has no Node or pnpm.
 | `cargo fmt` | present | Applies formatting (`rustfmt.toml`). |
 | `cargo test -p <crate>` | present | One crate's tests. |
 | `cargo run -p openchums-cli -- [--home DIR] <command>` | present | The `openchums` CLI (`help` lists commands): `init` pairs it locally, `start` runs the runtime in the foreground, the rest call the Client API. |
+| `OPENCHUMS_LIVE_ENGINE=1 OPENCHUMS_LIVE_HOME=… OPENCHUMS_LIVE_BRIDGE=… OPENCHUMS_SECRETS_PASSPHRASE=… cargo test -p openchums-testkit --test live_engine -- --nocapture` | present | S-085 opt-in live check against the owner's signed-in home (file secret store, runtime stopped): models, efforts, usage fields and the worker boundary; writes an evidence record without credentials. Does nothing unless opted in; never part of `check`. |
 
 Default checks are offline: no network, no credentials, fake engine. Live verification is opt-in only
 (`OPENCHUMS_LIVE_ENGINE=1`, from M3) and never runs inside `cargo xtask check`.

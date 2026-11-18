@@ -15,3 +15,7 @@ The runtime answers with policy. Until a step defines when a workspace run is wa
 ## Consequences
 
 Linux tests need bubblewrap and unprivileged user namespaces, and fail without them rather than pass vacuously; CI installs and enables both. Windows hosts run with built-ins disabled until native enforcement is verified (Blocked). S-100 (skill runner) decides when the runtime approves a workspace run, for example for verified skill scripts in untainted sessions.
+
+## Revision (S-085d, 2026-11-18)
+
+The live run showed an approved worker report `WRITE_OK` for `/tmp`, with nothing on the host. The empty root and `/dev` were private writable tmpfs mounts, so a write outside the workspace succeeded inside the sandbox and vanished with it. Both are now remounted read-only after the layout is built, so such writes fail and the workspace is the only writable path. Device nodes such as `/dev/null` still work. There is no writable `/tmp`, so a tool that needs scratch space must use the workspace. `sc_06_a_worker_writes_only_inside_its_workspace` now requires each outside write to fail inside the sandbox, not only to be absent on the host.

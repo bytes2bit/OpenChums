@@ -3,7 +3,7 @@
 //! On Linux a worker runs under the system bubblewrap with the restricted-read layout of the pinned
 //! `linux-sandbox/src/bwrap.rs` (`create_bwrap_flags`, `create_filesystem_args`): an empty root, the
 //! platform's read-only system folders, a minimal `/dev`, a fresh `/proc`, the task workspace as the
-//! only writable path, and new user, PID, IPC and network namespaces with every capability dropped.
+//! only writable path (the root and `/dev` are remounted read-only, so `/tmp` is not writable), and new user, PID, IPC and network namespaces with every capability dropped.
 //! It has no network (not even the host's loopback), no credentials and a cleared environment. The
 //! trusted model transport stays in the bridge process, outside the sandbox.
 //!
@@ -98,6 +98,15 @@ impl WorkerSandbox {
             "--unshare-ipc".into(),
         ]);
         args.extend(["--unshare-net".into(), "--proc".into(), "/proc".into()]);
+        // The empty root and `/dev` are private tmpfs mounts. Left writable, a write to `/tmp` or
+        // `/` would succeed inside the sandbox and vanish with it; read-only, it fails, so the
+        // workspace is the only place a worker can write (ADR-0040). Device nodes stay usable.
+        args.extend([
+            "--remount-ro".into(),
+            "/dev".into(),
+            "--remount-ro".into(),
+            "/".into(),
+        ]);
         args.extend(["--chdir".into(), workspace.into(), "--clearenv".into()]);
         args.extend(["--setenv".into(), "PATH".into(), "/usr/bin:/bin".into()]);
         args.extend(["--setenv".into(), "HOME".into(), workspace.into()]);

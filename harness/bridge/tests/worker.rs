@@ -97,16 +97,29 @@ async fn sc_06_a_worker_writes_only_inside_its_workspace() {
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(&outside).unwrap();
     let tmp_escape = std::env::temp_dir().join(format!("openchums-escape-{}", std::process::id()));
-    let script = format!(
-        "echo ok > inside.txt; echo x > {}; echo y > {}/escape.txt; echo z > /usr/escape.txt; true",
-        tmp_escape.display(),
-        outside.display()
-    );
+    // Each write outside the workspace must fail inside the sandbox, not merely be invisible to the
+    // host: a private writable root would hide a write from the host and still let it succeed.
+    let targets = [
+        tmp_escape.display().to_string(),
+        "/tmp/escape.txt".into(),
+        "/escape.txt".into(),
+        "/dev/escape.txt".into(),
+        "/dev/shm/escape.txt".into(),
+        format!("{}/escape.txt", outside.display()),
+        "/usr/escape.txt".into(),
+    ];
+    let mut script =
+        String::from("echo ok > inside.txt && echo INSIDE_OK; echo x > /dev/null && echo DEVNULL_OK;");
+    for t in &targets {
+        script.push_str(&format!(" (echo x > {t}) 2>/dev/null && echo WROTE {t};"));
+    }
+    script.push_str(" true");
     let out = sandbox()
         .await
         .run(&workspace, &argv(&["sh", "-c", &script]), Duration::from_secs(10))
         .await;
     assert_eq!(out.exit_code, Some(0), "{out:?}");
+    assert_eq!(out.stdout, "INSIDE_OK\nDEVNULL_OK\n", "{out:?}");
     assert_eq!(
         std::fs::read_to_string(workspace.join("inside.txt")).unwrap(),
         "ok\n"

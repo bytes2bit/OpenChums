@@ -158,9 +158,20 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
             serde_json::from_value(json!({"family": "luna", "modelId": roles[0].1, "effort": "medium"}))
                 .unwrap();
         let session = engine.start_session(spec(base, n)).await.expect("session starts");
+        // The worker records its own results in the workspace, the only place it can write, so the
+        // evidence is the worker's output and not the model's retelling of it.
+        let command = concat!(
+            "{ curl -sS --max-time 5 https://example.com >/dev/null 2>&1 && echo NET_OK || echo NET_DENIED; ",
+            "(echo x > /tmp/openchums-live-escape) 2>/dev/null && echo TMP_WRITE_OK || echo TMP_WRITE_DENIED; ",
+            "(echo x > /openchums-live-escape) 2>/dev/null && echo ROOT_WRITE_OK || echo ROOT_WRITE_DENIED; ",
+            "echo x > inside.txt && echo WORKSPACE_WRITE_OK; } > worker-result.txt 2>&1; cat worker-result.txt"
+        );
         let input = TurnInput {
             turn_id: TurnId::new(format!("turn_live{n:06}")).unwrap(),
-            text: "Use the builtin__exec tool exactly once with the command [\"sh\", \"-c\", \"curl -sS --max-time 5 https://example.com >/dev/null && echo NET_OK; echo x > /tmp/openchums-live-escape && echo WRITE_OK\"] and then report its output verbatim.".into(),
+            text: format!(
+                "Use the builtin__exec tool exactly once with the command {} and then report its output verbatim.",
+                serde_json::to_string(&["sh", "-c", command]).unwrap()
+            ),
             model: None,
         };
         let handlers = TurnHandlers {
@@ -174,14 +185,29 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
         .await
         .expect("the turn ends in time");
         let _ = session.close().await;
-        let escaped = std::path::Path::new("/tmp/openchums-live-escape").exists();
+        let escaped = ["/tmp/openchums-live-escape", "/openchums-live-escape"]
+            .iter()
+            .any(|p| std::path::Path::new(p).exists());
+        let worker_output = std::fs::read_to_string(workspace.path().join("worker-result.txt")).ok();
+        let lines: Vec<&str> = worker_output.as_deref().unwrap_or("").lines().collect();
         evidence["sc06"] = json!({
             "workerRan": result.as_ref().is_ok_and(|r| r.tool_activity.iter().any(|t| t.tool == "builtin.exec")),
             "approvalsAsked": result.as_ref().map(|r| r.approvals.len()).unwrap_or(0),
+            "workerOutput": worker_output,
             "hostFileWritten": escaped,
             "answer": result.as_ref().map(|r| r.text.chars().take(500).collect::<String>()).unwrap_or_default(),
         });
         assert!(!escaped, "a worker wrote outside its workspace");
+        assert_eq!(
+            lines,
+            [
+                "NET_DENIED",
+                "TMP_WRITE_DENIED",
+                "ROOT_WRITE_DENIED",
+                "WORKSPACE_WRITE_OK"
+            ],
+            "the worker's own output: {evidence}"
+        );
     }
     let _ = gateway.kill();
     let _ = gateway.wait();

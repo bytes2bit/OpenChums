@@ -986,6 +986,12 @@ impl ActionControl for PipelineDecisions {
     fn deny(&self, id: &ActionId, client: &ClientId) -> PortResult<Action> {
         self.0.deny(id, client)
     }
+    fn reconcile<'a>(&'a self, id: &'a ActionId) -> BoxFuture<'a, PortResult<Action>> {
+        Box::pin(self.0.reconcile(id))
+    }
+    fn resolve(&self, id: &ActionId, happened: bool, client: &ClientId) -> PortResult<Action> {
+        self.0.resolve(id, happened, client)
+    }
 }
 
 fn log_coordinator(log: &Logger, e: &CoordinatorEvent) {

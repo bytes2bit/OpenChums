@@ -279,6 +279,30 @@ pub fn control_methods(d: ControlDeps) -> MethodTable {
     });
 
     let x = d.clone();
+    t.add::<ActionResolve, _, _>(move |caller, p| {
+        let x = x.clone();
+        async move {
+            let action = x.action(&p.action_id)?;
+            if action.state != ActionState::InDoubt {
+                return Err(precondition(format!(
+                    "Action {} is not in doubt; it is {}.",
+                    action.id,
+                    crate::enum_name(&action.state)
+                )));
+            }
+            let settled = match p.outcome {
+                None => x.action_control.reconcile(&p.action_id).await?,
+                Some(o) => x.action_control.resolve(
+                    &p.action_id,
+                    o == ActionResolution::Succeeded,
+                    &caller.client_id,
+                )?,
+            };
+            x.continue_task(&settled.task_id)?;
+            Ok(settled)
+        }
+    });
+    let x = d.clone();
     t.add::<GrantListMethod, _, _>(move |_, p| {
         let x = x.clone();
         async move {

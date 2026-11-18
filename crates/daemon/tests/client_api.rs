@@ -1010,3 +1010,86 @@ async fn connector_methods_match_their_schemas_and_keep_the_users_decisions() {
     }
     l.stop().await;
 }
+
+#[tokio::test]
+async fn action_resolve_reconciles_again_or_takes_the_users_word() {
+    let l = local_daemon(|o| o.engine = Some(engine())).await;
+    let d = &l.daemon;
+    let mut c = l.client().await;
+    let chum = c
+        .call(
+            "chum.create",
+            json!({"name": "Ledger", "timezone": "Europe/Paris", "locale": "fr-FR"}),
+        )
+        .await;
+    let chum_id = chum["id"].as_str().unwrap().to_owned();
+    let now = l.clock.now();
+    let t = task(&chum_id, "task_000050", "running", now);
+    d.repos.tasks.insert_if_new(&t).unwrap();
+    let a = ask_action(
+        &l,
+        &chum_id,
+        "act_000051",
+        "task_000050",
+        "ses_000050",
+        "/home/u/r.xlsx",
+    );
+    let mut doubt = a.clone();
+    doubt.state = ActionState::InDoubt;
+    d.repos.actions.update(&doubt, a.state).unwrap();
+
+    // Without an answer the runtime asks the connector again; none serves `files` here, so the user is asked.
+    let again = c.call("action.resolve", json!({"actionId": "act_000051"})).await;
+    assert_eq!(again["state"], "in_doubt");
+    let alerts = c.call("alert.list", json!({"chumId": chum_id})).await;
+    let question = alerts["alerts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["kind"] == "action_in_doubt")
+        .unwrap()
+        .clone();
+    assert_eq!(question["actionId"], "act_000051");
+    // The user's word settles it and resolves the question.
+    let settled = c
+        .call(
+            "action.resolve",
+            json!({"actionId": "act_000051", "outcome": "failed"}),
+        )
+        .await;
+    assert_eq!(settled["state"], "failed");
+    assert!(settled["outcome"].as_str().unwrap().contains("did not happen"));
+    let open = c.call("alert.list", json!({"chumId": chum_id})).await;
+    assert!(
+        !open["alerts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["kind"] == "action_in_doubt")
+    );
+    let twice = c
+        .fail(
+            "action.resolve",
+            json!({"actionId": "act_000051", "outcome": "succeeded"}),
+        )
+        .await;
+    assert_eq!(twice["data"]["code"], "failed_precondition");
+    // An action waiting for approval is decided by approve or deny, not resolved.
+    ask_action(
+        &l,
+        &chum_id,
+        "act_000052",
+        "task_000050",
+        "ses_000050",
+        "/home/u/s.xlsx",
+    );
+    let pending = c.fail("action.resolve", json!({"actionId": "act_000052"})).await;
+    assert_eq!(pending["data"]["code"], "failed_precondition");
+    let audit = d.repos.audit.list(None).unwrap();
+    let e = audit
+        .iter()
+        .find(|e| e.what.as_str() == "action.resolve")
+        .unwrap();
+    assert_eq!(e.actor.kind, AuditActorKind::Client);
+    l.stop().await;
+}

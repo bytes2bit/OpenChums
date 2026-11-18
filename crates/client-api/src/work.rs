@@ -34,6 +34,10 @@ pub trait ActionControl: Send + Sync {
     ) -> BoxFuture<'a, PortResult<Action>>;
     /// The user declines (or voids) an action that has not executed; a waiting call is told so.
     fn deny(&self, id: &ActionId, client: &ClientId) -> PortResult<Action>;
+    /// Ask the connector again whether an `in_doubt` action happened (§10.6).
+    fn reconcile<'a>(&'a self, id: &'a ActionId) -> BoxFuture<'a, PortResult<Action>>;
+    /// The user's word on an `in_doubt` action: it happened, or it did not.
+    fn resolve(&self, id: &ActionId, happened: bool, client: &ClientId) -> PortResult<Action>;
 }
 
 #[derive(Clone)]

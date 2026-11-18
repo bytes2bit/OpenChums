@@ -628,7 +628,7 @@ JSON-RPC 2.0 over WebSocket. Loopback by default; a local (Unix-domain) socket i
 | `conversation.*` | Send a message, read history |
 | `activity.*` | Current and recent activity per Chum |
 | `task.*` | List, inspect, cancel |
-| `action.*` | List pending, approve, deny |
+| `action.*` | List pending, inspect, approve, deny, resolve in-doubt outcomes (ADR-0029, ADR-0033) |
 | `alert.*` | List, acknowledge and dismiss alerts (ADR-0029) |
 | `grant.*` | List, create, revoke |
 | `skill.*` | List, inspect, confirm verification, retire |

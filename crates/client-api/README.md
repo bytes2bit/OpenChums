@@ -29,10 +29,11 @@ Public API:
 - `conversation_methods(Arc<dyn ConversationControl>)` (S-072): `conversation.send`, `conversation.history`
   and `conversation.resume`, served by the composition root's conversation service (ADR-0028).
 - `control_methods(ControlDeps)` (S-073, [ADR-0029](../../docs/adr/0029-approvals-grants-and-alerts-api.md)):
-  `action.list/get/approve/deny` (cards with the stored payload; approval bound to the payload hash the user
+  `action.list/get/approve/deny/resolve` (cards with the stored payload; `resolve` reconciles an `in_doubt` action
+  again or takes the user's word, ADR-0033; approval bound to the payload hash the user
   saw; a task with nothing left to decide continues), `grant.list/create/revoke` (the only code that creates
   or changes a grant, INV-04; defaults 90 days, 10 a day, not in tainted sessions) and
-  `alert.list/ack/dismiss`. `ActionControl::approve` is the pipeline's approval behind the port.
+  `alert.list/ack/dismiss`. `ActionControl::approve`, `reconcile` and `resolve` are the pipeline's behind the port.
 - `library_methods(LibraryDeps)` (S-074, [ADR-0030](../../docs/adr/0030-skills-memory-and-connectors-api.md)):
   `skill.list/inspect/confirm/retire` (confirmation verifies only through the D-14 readiness gate, whose
   evidence arrives through the `SkillEvidence` port) and `memory.search/correct/delete` (a correction goes

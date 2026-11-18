@@ -695,6 +695,189 @@
       },
       "summary": "Actions, by default those waiting for the user, oldest first."
     },
+    "action.resolve": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "actionId": {
+            "pattern": "^act_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "outcome": {
+            "allOf": [
+              {
+                "description": "The user's answer about an action whose outcome is unknown (§10.6).",
+                "oneOf": [
+                  {
+                    "description": "It happened.",
+                    "enum": [
+                      "succeeded"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "description": "It did not happen.",
+                    "enum": [
+                      "failed"
+                    ],
+                    "type": "string"
+                  }
+                ]
+              }
+            ],
+            "description": "Absent: ask the connector again. Present: the user's word settles it."
+          }
+        },
+        "required": [
+          "actionId"
+        ],
+        "title": "ActionResolveParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+            "type": "string"
+          },
+          "approval": {
+            "additionalProperties": false,
+            "properties": {
+              "approvedAt": {
+                "format": "int64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "clientId": {
+                "pattern": "^client_[0-9a-z]{6,48}$",
+                "type": "string"
+              },
+              "expiresAt": {
+                "format": "int64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "payloadHash": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "approvedAt",
+              "clientId",
+              "expiresAt",
+              "payloadHash"
+            ],
+            "type": "object"
+          },
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "destination": {
+            "maxLength": 2048,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "effectClass": {
+            "enum": [
+              "read",
+              "internal",
+              "egress",
+              "external.reversible",
+              "external.irreversible"
+            ],
+            "type": "string"
+          },
+          "grantId": {
+            "pattern": "^grant_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^act_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "outcome": {
+            "maxLength": 4000,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "payloadHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "sessionId": {
+            "pattern": "^ses_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "proposed",
+              "awaiting_approval",
+              "approved",
+              "executing",
+              "succeeded",
+              "failed",
+              "in_doubt",
+              "denied",
+              "expired"
+            ],
+            "type": "string"
+          },
+          "tainted": {
+            "type": "boolean"
+          },
+          "taskId": {
+            "pattern": "^task_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "tool": {
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chumId",
+          "createdAt",
+          "effectClass",
+          "id",
+          "idempotencyKey",
+          "payloadHash",
+          "sessionId",
+          "state",
+          "tainted",
+          "taskId",
+          "tool",
+          "updatedAt"
+        ],
+        "title": "Action",
+        "type": "object"
+      },
+      "summary": "Settle an action whose outcome is unknown: reconcile it again, or take the user's word."
+    },
     "activity.list": {
       "params": {
         "$schema": "http://json-schema.org/draft-07/schema#",

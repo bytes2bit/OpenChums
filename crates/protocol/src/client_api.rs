@@ -447,6 +447,22 @@ record!(ActionApproveParams, ActionApproveParamsWire, |_:&ActionApproveParams| O
     /// The payload hash the user saw; an approval covers exactly this content (INV-03).
     payload_hash:Sha256,
 });
+/// The user's answer about an action whose outcome is unknown (§10.6).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionResolution {
+    /// It happened.
+    Succeeded,
+    /// It did not happen.
+    Failed,
+}
+record!(ActionResolveParams, ActionResolveParamsWire, |_:&ActionResolveParams| Ok(()), {
+    action_id:ActionId,
+    /// Absent: ask the connector again. Present: the user's word settles it.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="ActionResolution")]
+    outcome:Option<ActionResolution>,
+});
 record!(GrantListParams, GrantListParamsWire, |_:&GrantListParams| Ok(()), { chum_id:ChumId });
 record!(GrantList, GrantListWire, |_:&GrantList| Ok(()), {
     /// Grants that are neither revoked nor expired.
@@ -689,6 +705,8 @@ client_methods! {
     ActionApprove = "action.approve" (ActionApproveParams) -> Action;
     /// Decline (or void) an action that has not run; its task continues without it.
     ActionDeny = "action.deny" (ActionRef) -> Action;
+    /// Settle an action whose outcome is unknown: reconcile it again, or take the user's word.
+    ActionResolve = "action.resolve" (ActionResolveParams) -> Action;
     /// A Chum's grants in force.
     GrantListMethod = "grant.list" (GrantListParams) -> GrantList;
     /// Create a standing grant. Grants originate only here, from the user (INV-04).

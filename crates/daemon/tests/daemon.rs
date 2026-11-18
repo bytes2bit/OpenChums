@@ -179,7 +179,7 @@ async fn with_an_engine_the_daemon_runs_sessions_in_their_own_workspace_and_gate
     let workspace = std::path::PathBuf::from(spec.workspace_dir.as_str());
     assert!(workspace.is_dir());
     assert!(workspace.starts_with(d.home.chums.join("chum_000001")));
-    assert_eq!(spec.model.model_id.as_str(), "gpt-luna-6");
+    assert_eq!(spec.model.model_id.as_str(), "gpt-6-luna");
     assert!(
         d.gateway.surface(&s.id).is_some(),
         "the session's gateway endpoint is open"

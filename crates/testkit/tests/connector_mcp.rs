@@ -181,7 +181,7 @@ async fn sc_plain_official_sdk_server_is_callable_through_the_gateway() {
     let session = r.f.session();
     let opened = gateway.open_session(session.clone()).unwrap();
     let spec: SessionSpec = serde_json::from_value(json!({"sessionId": session.session_id, "chumId": session.chum_id,
-        "kind": "task", "model": {"family": "luna", "modelId": "gpt-luna-6", "effort": "medium"},
+        "kind": "task", "model": {"family": "luna", "modelId": "gpt-6-luna", "effort": "medium"},
         "prefix": {"text": "p", "hash": "a".repeat(64)}, "gateway": {"url": opened.url, "token": opened.token},
         "workspaceDir": "/tmp/ws"}))
     .unwrap();

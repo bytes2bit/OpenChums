@@ -27,7 +27,7 @@ Status: working draft updated to the owner's architecture decisions. Harness ext
 
 **Its agent foundation is a source fork of [OpenAI Codex](https://github.com/openai/codex), from which OpenChums extracts and uses only the agent harness and its necessary dependencies.** `[OWNER]` The upstream CLI/TUI, GUI, App Server product surface and unrelated features are outside the extraction. OpenChums owns its daemon, persistence, orchestration, permissions and client interfaces; it does not wrap an installed Codex application.
 
-**Initial inference uses an eligible ChatGPT subscription through the retained Codex/OpenAI authentication and model transport.** `[OWNER]` The configurable base model is `gpt-luna-6`; harder tasks use higher supported reasoning effort and/or GPT-6.1 Terra or GPT-6.2 Sol. Astra is excluded, and fast or priority speed modes are never used. OpenAI is the initial provider, and subscription usage efficiency and cache reuse are architecture requirements (§4.7, §7.5–§7.6).
+**Initial inference uses an eligible ChatGPT subscription through the retained Codex/OpenAI authentication and model transport.** `[OWNER]` The configurable base model is `gpt-luna-6` (catalog ID `gpt-6-luna`, ADR-0045); harder tasks use higher supported reasoning effort and/or GPT-6.1 Terra or GPT-6.2 Sol. Astra is excluded, and fast or priority speed modes are never used. OpenAI is the initial provider, and subscription usage efficiency and cache reuse are architecture requirements (§4.7, §7.5–§7.6).
 
 A Chum holds ongoing responsibility for a defined area of one user's life or work. It watches authorized sources, remembers what matters, learns procedures, keeps work in progress, and acts on its own initiative inside explicit permissions. The user sees one coherent assistant per Chum, however many internal sessions are running.
 
@@ -348,7 +348,7 @@ Rules: large artifacts are referenced, never inlined. Tool outputs are truncated
 
 | Model role | Initial choice | Use |
 | --- | --- | --- |
-| Base | `gpt-luna-6` (configurable) | Normal conversation, routine execution and bounded ambiguous routing |
+| Base | `gpt-6-luna` (configurable; the owner's `gpt-luna-6`, ADR-0045) | Normal conversation, routine execution and bounded ambiguous routing |
 | Specialist | GPT-6.1 Terra | Difficult code, tool workflows and implementation tasks `[DEFAULT]` |
 | Specialist | GPT-6.2 Sol (`gpt-6.2-sol`) | Difficult analysis, planning and review `[DEFAULT]` (ADR-0026) |
 
@@ -806,7 +806,7 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 | D-05 | Use standard MCP and official SDKs. No MCP fork/private dialect. Existing MCP servers remain usable; OpenChums connector helpers and metadata are optional layers. |
 | D-27 | Reference deployment targets Windows first and fully supports Linux. Verify E2 separately on each OS. Use the §4.3 fallback whenever worker isolation cannot be enforced (ADR-0034). |
 | D-33 | Initial provider is OpenAI, using an eligible ChatGPT subscription through retained Codex auth/transport. Other providers and API-key billing are outside initial scope. |
-| D-34 | Configurable `gpt-luna-6` base; use `medium` effort by default and escalate up to `high` (ADR-0037) and/or use GPT-6.1 Terra or GPT-6.2 Sol (ADR-0026) when needed. No Astra. Validate exact IDs and account access. |
+| D-34 | Configurable `gpt-luna-6` base (catalog ID `gpt-6-luna`, ADR-0045); use `medium` effort by default and escalate up to `high` (ADR-0037) and/or use GPT-6.1 Terra or GPT-6.2 Sol (ADR-0026) when needed. No Astra. Validate exact IDs and account access. |
 | D-35 | OpenAI-tuned caching and bounded per-model continuations are required to reduce routine subscription usage. Measure actual behavior; never assume cross-model cache transfer or API discounts equal subscription quota savings. |
 | D-10 | The daemon, domain logic, store, gateway, connector host, builtin connectors and repository tooling are Rust (pinned toolchain, Cargo), like the extracted harness and headless bridge, which runs as a separate process over a versioned IPC contract using shared Rust types. Replaces the v0.5 TypeScript default (v0.6). |
 | D-36 | The agent that begins implementation chooses the repository structure after inspecting the harness, records the actual layout, dependency rules and commands in root `AGENTS.md`, and keeps them current. No fixed folder tree, package list or mandatory documentation move is prescribed. Routine layout decisions need no further owner approval. |

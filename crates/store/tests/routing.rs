@@ -18,7 +18,7 @@ fn routing_prefixes_continuations_and_usage_restored_after_restart() {
         .unwrap();
     let r = routing_repository(&db);
     for (n, family, role, model, effort, reason) in [
-        (1, "luna", "base", "gpt-luna-6", "medium", "routine"),
+        (1, "luna", "base", "gpt-6-luna", "medium", "routine"),
         (
             2,
             "sol",
@@ -37,7 +37,7 @@ fn routing_prefixes_continuations_and_usage_restored_after_restart() {
     prefix.id = id("pfx_000002");
     assert_eq!(r.intern_prefix_version(&prefix).unwrap().id, p.id);
     let continuation: ContinuationState = parse(
-        json!({"sessionId":"ses_000001","family":"luna","modelId":"gpt-luna-6","prefixHash":"d".repeat(64),"effort":"medium","cacheKey":format!("oc_{}","e".repeat(40)),"turns":3,"tokens":1500,"ref":"resp_abc","generation":0}),
+        json!({"sessionId":"ses_000001","family":"luna","modelId":"gpt-6-luna","prefixHash":"d".repeat(64),"effort":"medium","cacheKey":format!("oc_{}","e".repeat(40)),"turns":3,"tokens":1500,"ref":"resp_abc","generation":0}),
     );
     r.save_continuation(&continuation).unwrap();
     let unavailable = json!({"availability":"unavailable"});
@@ -45,7 +45,7 @@ fn routing_prefixes_continuations_and_usage_restored_after_restart() {
         (
             1,
             "luna",
-            "gpt-luna-6",
+            "gpt-6-luna",
             json!({"availability":"provider","value":200}),
             100,
             json!({"availability":"provider","value":800}),

@@ -491,7 +491,7 @@ async fn usage_reports_totals_and_unmeasured_counters() {
     let rt = runtime(say("ok")).await;
     let chum = rt.with_chum().await;
     let u: UsageRecord = serde_json::from_value(json!({"turnId": "turn_000001", "sessionId": "ses_000001",
-        "chumId": chum, "category": "execution", "family": "luna", "modelId": "gpt-luna-6", "effort": "medium",
+        "chumId": chum, "category": "execution", "family": "luna", "modelId": "gpt-6-luna", "effort": "medium",
         "inputTokens": {"availability": "provider", "value": 900},
         "outputTokens": {"availability": "estimated", "value": 40},
         "cacheReadTokens": {"availability": "unavailable"},
@@ -509,7 +509,7 @@ async fn usage_reports_totals_and_unmeasured_counters() {
         "{out}"
     );
     assert!(out.contains("local estimates"), "{out}");
-    assert!(out.contains("gpt-luna-6: 1 turns"), "{out}");
+    assert!(out.contains("gpt-6-luna: 1 turns"), "{out}");
     rt.stop().await;
 }
 

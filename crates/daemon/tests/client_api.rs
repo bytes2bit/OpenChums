@@ -235,7 +235,7 @@ async fn runtime_chum_task_and_activity_methods_match_their_schemas() {
     c.call("runtime.pause", json!({"paused": false})).await;
     let usage: UsageRecord = serde_json::from_value(json!({"turnId": "turn_000001",
         "sessionId": "ses_000001", "chumId": chum_id, "taskId": "task_000001", "category": "execution",
-        "family": "luna", "modelId": "gpt-luna-6", "effort": "medium",
+        "family": "luna", "modelId": "gpt-6-luna", "effort": "medium",
         "inputTokens": {"availability": "provider", "value": 900},
         "outputTokens": {"availability": "provider", "value": 40},
         "cacheReadTokens": {"availability": "unavailable"},

@@ -98,7 +98,7 @@ fn inv_05_corrupt_partial_and_oversize_frames_terminate_without_echoing_input() 
 fn inv_18_start_requires_chatgpt_even_with_an_environment_api_key() {
     let input = request(
         1,
-        r#"{"op":"start","spec":{"sessionId":"ses_000001","chumId":"chum_000001","kind":"conversation","model":{"family":"luna","modelId":"gpt-luna-6","effort":"low"},"prefix":{"text":"test","hash":"0000000000000000000000000000000000000000000000000000000000000000"},"gateway":{"url":"http://127.0.0.1:1","token":"synthetic-gateway-token"},"workspaceDir":"test"}}"#,
+        r#"{"op":"start","spec":{"sessionId":"ses_000001","chumId":"chum_000001","kind":"conversation","model":{"family":"luna","modelId":"gpt-6-luna","effort":"low"},"prefix":{"text":"test","hash":"0000000000000000000000000000000000000000000000000000000000000000"},"gateway":{"url":"http://127.0.0.1:1","token":"synthetic-gateway-token"},"workspaceDir":"test"}}"#,
     );
     let output = bridge(&input);
     assert!(output.status.success());

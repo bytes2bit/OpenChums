@@ -865,9 +865,9 @@ async fn sc_28_routine_then_a_specialist_task_then_routine_routes_base_terra_bas
     assert_eq!(
         models,
         [
-            ("gpt-luna-6", "medium"),
+            ("gpt-6-luna", "medium"),
             ("gpt-6.1-terra", "medium"),
-            ("gpt-luna-6", "medium")
+            ("gpt-6-luna", "medium")
         ]
         .map(|(a, b)| (a.to_owned(), b.to_owned()))
     );

@@ -71,7 +71,7 @@ async fn scenario_boots_migrated_store_and_engine_in_under_second() {
     let chum = s.add_chum().unwrap();
     let task:Task=serde_json::from_value(json!({"id":s.ids.next::<TaskId>().unwrap(),"chumId":chum.id,"idempotencyKey":"manual:1","title":"t","state":"queued","leases":[],"budget":{},"routePolicy":{},"createdAt":s.clock.now(),"updatedAt":s.clock.now()})).unwrap();
     assert!(s.repos.tasks.insert_if_new(&task).unwrap().created);
-    let spec:SessionSpec=serde_json::from_value(json!({"sessionId":s.ids.next::<SessionId>().unwrap(),"chumId":chum.id,"kind":"task","model":{"family":"luna","modelId":"gpt-luna-6","effort":"medium"},"prefix":{"text":"p","hash":"a".repeat(64)},"gateway":{"url":"http://127.0.0.1:1/mcp","token":"t".repeat(32)},"workspaceDir":s.home.root})).unwrap();
+    let spec:SessionSpec=serde_json::from_value(json!({"sessionId":s.ids.next::<SessionId>().unwrap(),"chumId":chum.id,"kind":"task","model":{"family":"luna","modelId":"gpt-6-luna","effort":"medium"},"prefix":{"text":"p","hash":"a".repeat(64)},"gateway":{"url":"http://127.0.0.1:1/mcp","token":"t".repeat(32)},"workspaceDir":s.home.root})).unwrap();
     let session = s.engine.start_session(spec).await.unwrap();
     let r = run_turn(
         session.as_ref(),

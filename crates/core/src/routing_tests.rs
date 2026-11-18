@@ -3,7 +3,7 @@ use crate::domain_test_helpers::*;
 use serde_json::json;
 fn models() -> Vec<AvailableModel> {
     decode(
-        json!([{"family":"luna","modelId":"gpt-luna-6","efforts":["low","medium","high"],"defaultEffort":"medium"},{"family":"terra","modelId":"gpt-6.1-terra","efforts":["medium","high","xhigh"],"defaultEffort":"high"},{"family":"sol","modelId":"gpt-6.2-sol","efforts":["medium","high","xhigh"],"defaultEffort":"high"}]),
+        json!([{"family":"luna","modelId":"gpt-6-luna","efforts":["low","medium","high"],"defaultEffort":"medium"},{"family":"terra","modelId":"gpt-6.1-terra","efforts":["medium","high","xhigh"],"defaultEffort":"high"},{"family":"sol","modelId":"gpt-6.2-sol","efforts":["medium","high","xhigh"],"defaultEffort":"high"}]),
     )
 }
 fn req() -> RouteRequest {
@@ -43,7 +43,7 @@ fn routine_stays_luna_medium() {
         (
             ModelRole::Base,
             ModelFamily::Luna,
-            "gpt-luna-6",
+            "gpt-6-luna",
             "medium",
             RouteReason::Routine,
             false
@@ -197,7 +197,7 @@ fn inv_18_default_roles_are_luna_terra_and_gpt_6_2_sol() {
         .iter()
         .map(|r| r.model_id.as_str())
         .collect();
-    assert_eq!(ids, ["gpt-luna-6", "gpt-6.1-terra", "gpt-6.2-sol"]);
+    assert_eq!(ids, ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol"]);
     assert_eq!(c.specialist_analysis.family, ModelFamily::Sol);
 }
 #[test]

@@ -4,7 +4,7 @@ use openchums_protocol::*;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 fn spec() -> SessionSpec {
-    serde_json::from_value(json!({"sessionId":"ses_000001","chumId":"chum_000001","kind":"task","model":{"family":"luna","modelId":"gpt-luna-6","effort":"medium"},"prefix":{"text":"# Runtime instructions\nBe careful.","hash":"a".repeat(64)},"gateway":{"url":"http://127.0.0.1:1/mcp/ses_000001","token":"t".repeat(32)},"workspaceDir":"/tmp/ws"})).unwrap()
+    serde_json::from_value(json!({"sessionId":"ses_000001","chumId":"chum_000001","kind":"task","model":{"family":"luna","modelId":"gpt-6-luna","effort":"medium"},"prefix":{"text":"# Runtime instructions\nBe careful.","hash":"a".repeat(64)},"gateway":{"url":"http://127.0.0.1:1/mcp/ses_000001","token":"t".repeat(32)},"workspaceDir":"/tmp/ws"})).unwrap()
 }
 fn turn(text: &str) -> TurnInput {
     TurnInput {
@@ -237,7 +237,7 @@ async fn injected_tools_receive_args_and_record_turns() {
             session_id: spec().session_id,
             turn_id: turn("go").turn_id,
             text: "go".into(),
-            model_id: "gpt-luna-6".into(),
+            model_id: "gpt-6-luna".into(),
             effort: Effort::new("medium").unwrap()
         }]
     );
@@ -459,14 +459,14 @@ async fn inv_07_interrupt_and_close_unblock_pending_approval_without_external_st
 async fn d_38_a_request_naming_a_speed_tier_fails_the_contract() {
     let mut h = harness(Arc::new(engine()));
     h.observed_requests = Some(Arc::new(|| {
-        vec![json!({"model": "gpt-luna-6", "service_tier": "priority", "reasoning": {"effort": "medium"}})]
+        vec![json!({"model": "gpt-6-luna", "service_tier": "priority", "reasoning": {"effort": "medium"}})]
     }));
     let r = run_engine_contract(h).await;
     let d38 = r.iter().find(|x| x.id == "D-38").unwrap();
     assert!(!d38.ok);
     let mut h = harness(Arc::new(engine()));
     h.observed_requests = Some(Arc::new(|| {
-        vec![json!({"model": "gpt-luna-6", "reasoning": {"effort": "medium"}})]
+        vec![json!({"model": "gpt-6-luna", "reasoning": {"effort": "medium"}})]
     }));
     assert!(run_engine_contract(h).await.iter().all(|x| x.ok));
 }

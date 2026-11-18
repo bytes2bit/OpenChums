@@ -344,7 +344,7 @@ async fn inv_05_stored_credentials_sign_in_each_new_bridge_and_refreshed_ones_ar
         extra_args: vec!["--synthetic-account".into(), responses.addr.to_string().into()],
         state_dir: home.path().join("engine/harness"),
         models: serde_json::from_value(
-            json!([{"family":"luna","modelId":"gpt-luna-6"},{"family":"sol","modelId":"gpt-6.2-sol"}]),
+            json!([{"family":"luna","modelId":"gpt-6-luna"},{"family":"sol","modelId":"gpt-6.2-sol"}]),
         )
         .unwrap(),
         secrets: Some(secrets.clone()),
@@ -354,7 +354,7 @@ async fn inv_05_stored_credentials_sign_in_each_new_bridge_and_refreshed_ones_ar
     let ids: Vec<&str> = caps.models.iter().map(|m| m.model_id.as_str()).collect();
     assert_eq!(
         ids,
-        ["gpt-luna-6", "gpt-6.2-sol"],
+        ["gpt-6-luna", "gpt-6.2-sol"],
         "only configured roles the catalog lists"
     );
     let stored: Value =

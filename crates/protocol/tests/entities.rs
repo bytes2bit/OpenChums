@@ -541,7 +541,7 @@ fn inv_18_model_route_rejects_astra_case_insensitively_only_where_archive_does()
 }
 #[test]
 fn supporting_continuation_and_lease_validate_all_fields() {
-    let base = json!({"sessionId":"ses_000001","family":"luna","modelId":"gpt-luna-6","prefixHash":"a".repeat(64),"effort":"low","cacheKey":format!("oc_{}","a".repeat(40)),"turns":0,"tokens":0,"generation":0});
+    let base = json!({"sessionId":"ses_000001","family":"luna","modelId":"gpt-6-luna","prefixHash":"a".repeat(64),"effort":"low","cacheKey":format!("oc_{}","a".repeat(40)),"turns":0,"tokens":0,"generation":0});
     assert!(serde_json::from_value::<ContinuationState>(base.clone()).is_ok());
     for (field, value) in [
         ("cacheKey", json!("oc_bad")),

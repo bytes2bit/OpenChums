@@ -40,7 +40,7 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
     let roles = [
         (
             ModelFamily::Luna,
-            std::env::var("OPENCHUMS_LIVE_BASE").unwrap_or("gpt-luna-6".into()),
+            std::env::var("OPENCHUMS_LIVE_BASE").unwrap_or("gpt-6-luna".into()),
         ),
         (
             ModelFamily::Terra,

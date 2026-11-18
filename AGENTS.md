@@ -27,7 +27,7 @@ Settled owner decisions (do not reopen; see SPEC §18):
   builtin connectors and tooling, plus the harness and its bridge. Wire/storage JSON formats are unchanged and
   language-neutral; clients (e.g. a later Tauri app) speak the Client API.
 - **ChatGPT-subscription OpenAI inference** (D-33). No other providers, no silent API-key billing fallback.
-- **Models** (D-34): configurable `gpt-luna-6` base; medium effort by default, high at most (ADR-0037); escalate to GPT-6.1 Terra / GPT-6.2 Sol when warranted; **never Astra**; no fast or priority speed modes (D-38,
+- **Models** (D-34): configurable Luna base (catalog ID `gpt-6-luna`, ADR-0045); medium effort by default, high at most (ADR-0037); escalate to GPT-6.1 Terra / GPT-6.2 Sol when warranted; **never Astra**; no fast or priority speed modes (D-38,
   ADR-0026).
 - **Cache-aware context and routing** (D-35): stable versioned prefixes, bounded per-model continuations,
   measured cache behaviour only, no assumed cross-model cache transfer.

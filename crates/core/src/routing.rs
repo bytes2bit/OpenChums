@@ -29,7 +29,7 @@ impl Default for RoutingConfig {
             raised_effort: Effort::new(raised).expect("effort"),
         };
         Self {
-            base: role(ModelFamily::Luna, "gpt-luna-6", ROUTINE_EFFORT, EFFORT_CEILING),
+            base: role(ModelFamily::Luna, "gpt-6-luna", ROUTINE_EFFORT, EFFORT_CEILING),
             specialist_code: role(
                 ModelFamily::Terra,
                 "gpt-6.1-terra",

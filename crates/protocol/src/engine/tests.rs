@@ -6,7 +6,7 @@ fn accepts_well_formed_turn_event_stream() {
         json!({"type":"text_delta","text":"Ch"}),
         json!({"type":"tool_activity","callId":"c1","tool":"files.read","phase":"started"}),
         json!({"type":"approval_request","requestId":"r1","kind":"exec","summary":"run script"}),
-        json!({"type":"usage","model":{"family":"luna","modelId":"gpt-luna-6","effort":"medium"},"usage":{"inputTokens":10,"outputTokens":2}}),
+        json!({"type":"usage","model":{"family":"luna","modelId":"gpt-6-luna","effort":"medium"},"usage":{"inputTokens":10,"outputTokens":2}}),
         json!({"type":"turn_end","status":"failed","failure":{"kind":"usage_limit","resetsAt":1}}),
     ] {
         let x: EngineEvent = serde_json::from_value(e.clone()).unwrap();
@@ -33,7 +33,7 @@ fn models_are_limited_to_luna_terra_sol() {
 }
 #[test]
 fn session_specs_carry_gateway_and_pinned_prefix() {
-    let mut s = json!({"sessionId":"ses_000001","chumId":"chum_000001","kind":"task","model":{"family":"luna","modelId":"gpt-luna-6","effort":"medium"},"prefix":{"text":"# Runtime instructions","hash":"a".repeat(64)},"gateway":{"url":"http://127.0.0.1:4100/mcp/ses_000001","token":"t".repeat(32)},"workspaceDir":"/tmp/ws"});
+    let mut s = json!({"sessionId":"ses_000001","chumId":"chum_000001","kind":"task","model":{"family":"luna","modelId":"gpt-6-luna","effort":"medium"},"prefix":{"text":"# Runtime instructions","hash":"a".repeat(64)},"gateway":{"url":"http://127.0.0.1:4100/mcp/ses_000001","token":"t".repeat(32)},"workspaceDir":"/tmp/ws"});
     assert!(serde_json::from_value::<SessionSpec>(s.clone()).is_ok());
     s["prefix"]["hash"] = json!("nothex");
     assert!(serde_json::from_value::<SessionSpec>(s).is_err());
@@ -55,7 +55,7 @@ fn rejects_null_optionals_and_unknown_nested_fields() {
 
 #[test]
 fn capabilities_validate_full_auth_cache_models_usage_and_sandbox_shape() {
-    let mut caps = json!({"engine":"fake","protocolVersion":1,"auth":{"method":"none","state":"not_applicable"},"models":[{"family":"luna","modelId":"gpt-luna-6","efforts":["high"],"defaultEffort":"high"}],"cache":{"promptCacheKey":"unverified","explicitBreakpoints":"unverified","retention":"unverified","appendedEffortUpdate":"unverified"},"usageMetrics":{"inputTokens":true,"cachedInputTokens":false,"cacheWriteTokens":false,"outputTokens":true,"reasoningTokens":false,"quota":false},"sandbox":{"workersEnforced":false,"detail":"fake"}});
+    let mut caps = json!({"engine":"fake","protocolVersion":1,"auth":{"method":"none","state":"not_applicable"},"models":[{"family":"luna","modelId":"gpt-6-luna","efforts":["high"],"defaultEffort":"high"}],"cache":{"promptCacheKey":"unverified","explicitBreakpoints":"unverified","retention":"unverified","appendedEffortUpdate":"unverified"},"usageMetrics":{"inputTokens":true,"cachedInputTokens":false,"cacheWriteTokens":false,"outputTokens":true,"reasoningTokens":false,"quota":false},"sandbox":{"workersEnforced":false,"detail":"fake"}});
     assert!(serde_json::from_value::<EngineCapabilities>(caps.clone()).is_ok());
     caps["models"][0]["family"] = json!("astra");
     caps["models"][0]["modelId"] = json!("gpt-6.1-astra");

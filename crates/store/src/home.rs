@@ -48,7 +48,7 @@ pub fn chum_layout(home: &HomeLayout, id: &ChumId) -> ChumLayout {
         root: r,
     }
 }
-pub const DEFAULT_CONFIG_TOML: &str = "# OpenChums runtime configuration.\n# Secrets never go here; they live in the secret store.\n\n[runtime]\n# Loopback only by default (D-07). Remote access goes through your own TLS proxy or private network.\nlisten = \"127.0.0.1:4317\"\nlog_level = \"info\"\n\n[models]\n# Base model role (D-34). Specialists escalate from it; Astra is never used.\nbase = \"gpt-luna-6\"\nspecialist_code = \"gpt-6.1-terra\"\nspecialist_analysis = \"gpt-6.2-sol\"\n";
+pub const DEFAULT_CONFIG_TOML: &str = "# OpenChums runtime configuration.\n# Secrets never go here; they live in the secret store.\n\n[runtime]\n# Loopback only by default (D-07). Remote access goes through your own TLS proxy or private network.\nlisten = \"127.0.0.1:4317\"\nlog_level = \"info\"\n\n[models]\n# Base model role (D-34). Specialists escalate from it; Astra is never used.\nbase = \"gpt-6-luna\"\nspecialist_code = \"gpt-6.1-terra\"\nspecialist_analysis = \"gpt-6.2-sol\"\n";
 pub(crate) fn mkdir_private(path: &Path) -> StoreResult<()> {
     fs::DirBuilder::new()
         .recursive(true)

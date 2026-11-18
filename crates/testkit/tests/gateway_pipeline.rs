@@ -635,7 +635,7 @@ async fn inv_01_inv_02_fake_engine_external_write_passes_real_mcp_gateway_and_wa
         invoke_tool: Some(mcp_tool_invoker()),
         ..Default::default()
     });
-    let s=e.start_session(parse(json!({"sessionId":ses(),"chumId":f.chum.id,"kind":"task","model":{"family":"luna","modelId":"gpt-luna-6","effort":"medium"},"prefix":{"text":"p","hash":"a".repeat(64)},"gateway":{"url":opened.url,"token":opened.token},"workspaceDir":"/tmp/ws"}))).await.unwrap();
+    let s=e.start_session(parse(json!({"sessionId":ses(),"chumId":f.chum.id,"kind":"task","model":{"family":"luna","modelId":"gpt-6-luna","effort":"medium"},"prefix":{"text":"p","hash":"a".repeat(64)},"gateway":{"url":opened.url,"token":opened.token},"workspaceDir":"/tmp/ws"}))).await.unwrap();
     let r = run_turn(
         s.as_ref(),
         TurnInput {

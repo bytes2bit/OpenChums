@@ -50,7 +50,7 @@ async fn inv_01_e1_fake_engine_reaches_read_tool_only_through_gateway() {
         invoke_tool: Some(mcp_tool_invoker()),
         ..Default::default()
     });
-    let spec:SessionSpec=serde_json::from_value(json!({"sessionId":session.session_id,"chumId":session.chum_id,"kind":"task","model":{"family":"luna","modelId":"gpt-luna-6","effort":"medium"},"prefix":{"text":"p","hash":"a".repeat(64)},"gateway":{"url":opened.url,"token":opened.token},"workspaceDir":"/tmp/ws"})).unwrap();
+    let spec:SessionSpec=serde_json::from_value(json!({"sessionId":session.session_id,"chumId":session.chum_id,"kind":"task","model":{"family":"luna","modelId":"gpt-6-luna","effort":"medium"},"prefix":{"text":"p","hash":"a".repeat(64)},"gateway":{"url":opened.url,"token":opened.token},"workspaceDir":"/tmp/ws"})).unwrap();
     let engine_session = engine.start_session(spec).await.unwrap();
     let result = run_turn(
         engine_session.as_ref(),

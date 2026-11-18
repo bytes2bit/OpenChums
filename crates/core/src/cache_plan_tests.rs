@@ -9,7 +9,7 @@ fn scope() -> CacheScope {
 fn luna() -> TurnRequest {
     TurnRequest {
         family: ModelFamily::Luna,
-        model_id: "gpt-luna-6".into(),
+        model_id: "gpt-6-luna".into(),
         effort: Effort::new("medium").unwrap(),
         prefix_hash: Sha256::new("1".repeat(64)).unwrap(),
         appended_effort_update: Support::Unverified,
@@ -76,7 +76,7 @@ fn inv_17_prefix_and_model_restart_only_family() {
     );
     assert_eq!(changed.continuation.generation, 1);
     r = luna();
-    r.model_id = "gpt-luna-6-mini".into();
+    r.model_id = "gpt-6-luna-mini".into();
     assert_eq!(plan_turn(&s, &r).1.boundaries[0].kind, BoundaryKind::ModelChange);
 }
 #[test]

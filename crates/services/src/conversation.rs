@@ -797,7 +797,7 @@ mod usage_tests {
         TurnUsage {
             model: ModelSelection {
                 family: ModelFamily::Luna,
-                model_id: NonEmpty::new("gpt-luna-6").unwrap(),
+                model_id: NonEmpty::new("gpt-6-luna").unwrap(),
                 effort: Effort::new("medium").unwrap(),
             },
             usage: RawUsage {

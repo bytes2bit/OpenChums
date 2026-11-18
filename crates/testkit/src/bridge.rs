@@ -189,7 +189,7 @@ fn sign_in_answer(path: &str) -> Option<String> {
 /// advertise, so the runtime's own ceiling is what limits requests.
 pub fn catalog() -> Value {
     let efforts = json!([{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"}]);
-    let models = ["gpt-luna-6", "gpt-6.1-terra", "gpt-6.2-sol"]
+    let models = ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol"]
         .map(|slug| json!({"slug": slug, "default_reasoning_level": "medium", "supported_reasoning_levels": efforts}));
     json!({ "models": models })
 }

@@ -10,7 +10,7 @@ fn usage() -> UsageRecord {
         ..Default::default()
     });
     decode(
-        json!({"turnId":"turn_000001","sessionId":"ses_000001","chumId":"chum_000001","taskId":"task_000001","category":"execution","family":"luna","modelId":"gpt-luna-6","effort":"medium","inputTokens":n.input_tokens,"outputTokens":n.output_tokens,"cacheReadTokens":n.cache_read_tokens,"cacheWriteTokens":n.cache_write_tokens,"reasoningTokens":n.reasoning_tokens,"recordedAt":0}),
+        json!({"turnId":"turn_000001","sessionId":"ses_000001","chumId":"chum_000001","taskId":"task_000001","category":"execution","family":"luna","modelId":"gpt-6-luna","effort":"medium","inputTokens":n.input_tokens,"outputTokens":n.output_tokens,"cacheReadTokens":n.cache_read_tokens,"cacheWriteTokens":n.cache_write_tokens,"reasoningTokens":n.reasoning_tokens,"recordedAt":0}),
     )
 }
 #[test]
@@ -113,7 +113,7 @@ fn sc_31_inference_blockers_are_distinct_and_never_switch_billing() {
     );
     assert_eq!(
         block_for_inference_failure(&InferenceFailure::EffortUnsupported {
-            model: "gpt-luna-6".into(),
+            model: "gpt-6-luna".into(),
             effort: "ultra".into()
         })
         .blocked

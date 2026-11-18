@@ -87,7 +87,7 @@ impl ModelsSection {
 impl Default for ModelsSection {
     fn default() -> Self {
         Self {
-            base: "gpt-luna-6".into(),
+            base: "gpt-6-luna".into(),
             specialist_code: "gpt-6.1-terra".into(),
             specialist_analysis: "gpt-6.2-sol".into(),
         }
@@ -231,7 +231,7 @@ listen = "127.0.0.1:5000"
 allowed_hosts = ["chums.example.org"]
 log_level = "debug"
 [models]
-base = "gpt-luna-6-mini"
+base = "gpt-6-luna-mini"
 [secrets]
 store = "file"
 [connectors]
@@ -245,7 +245,7 @@ bridge = "/opt/openchums/bin/openchums-bridge"
         assert_eq!(c.runtime.log_level, LogLevel::Debug);
         assert_eq!(c.runtime.allowed_hosts, ["chums.example.org"]);
         assert_eq!(c.listen_addr().port(), 5000);
-        assert_eq!(c.models.base, "gpt-luna-6-mini");
+        assert_eq!(c.models.base, "gpt-6-luna-mini");
         assert_eq!(c.models.specialist_code, "gpt-6.1-terra");
         assert_eq!(c.secrets.store, SecretStoreKind::File);
         assert_eq!(

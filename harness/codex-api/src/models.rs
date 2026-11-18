@@ -91,7 +91,7 @@ impl ModelsClient {
         let mut response = self
             .client
             .get(url)
-            .query(&[("client_version", env!("CARGO_PKG_VERSION"))])
+            .query(&[("client_version", crate::CLIENT_VERSION)])
             .headers(self.auth.clone())
             .send()
             .await
@@ -194,7 +194,10 @@ mod tests {
             model.supported_reasoning_levels,
             [ReasoningEffortPreset { effort: "low".into() }]
         );
-        assert!(request.starts_with("GET /models?client_version="));
+        assert!(
+            request.starts_with("GET /models?client_version=0.170.0 "),
+            "{request}"
+        );
         assert!(request.contains("\r\nauthorization: Bearer synthetic-token\r\n"));
         assert!(request.contains("\r\nchatgpt-account-id: fixture-account\r\n"));
     }

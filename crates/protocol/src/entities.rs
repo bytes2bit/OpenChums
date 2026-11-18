@@ -837,6 +837,10 @@ record!(UsageRecord, UsageRecordWire, |_:&UsageRecord| Ok(()), {
     category:UsageCategory,
     family:ModelFamily,
     model_id:NonEmpty,
+    /// The model the provider reported serving, when it differs or says so (S-092).
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="NonEmpty")]
+    served_model_id:Option<NonEmpty>,
     effort:Effort,
     input_tokens:Metric,
     output_tokens:Metric,

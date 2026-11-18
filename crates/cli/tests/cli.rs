@@ -509,7 +509,90 @@ async fn usage_reports_totals_and_unmeasured_counters() {
         "{out}"
     );
     assert!(out.contains("local estimates"), "{out}");
-    assert!(out.contains("gpt-6-luna: 1 turns"), "{out}");
+    // S-092: per category, model and effort, each counter with how it was measured.
+    assert!(
+        out.contains(
+            "  execution gpt-6-luna medium: 1 turns, 940 tokens: uncached input 900, cache reads unmeasured, \
+             cache writes unmeasured, output 40 (estimated in 1 turns) (reasoning 5)\n"
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains("Subscription quota: not reported by the provider."),
+        "{out}"
+    );
+    assert!(
+        out.ends_with("subscription use is shown only as the provider reports it.\n"),
+        "{out}"
+    );
+    rt.stop().await;
+}
+
+#[tokio::test]
+async fn usage_compares_routine_and_specialist_runs_and_shows_the_reported_quota_without_prices() {
+    let rt = runtime(say("ok")).await;
+    let chum = rt.with_chum().await;
+    let now = rt.daemon.clock.now();
+    let turn = |n: u32,
+                family: &str,
+                model: &str,
+                effort: &str,
+                input: u64,
+                cached: u64,
+                extra: serde_json::Value| {
+        let mut v = json!({"turnId": format!("turn_{n:06}"), "sessionId": "ses_000001", "chumId": chum,
+            "category": "execution", "family": family, "modelId": model, "effort": effort,
+            "inputTokens": {"availability": "provider", "value": input - cached},
+            "outputTokens": {"availability": "provider", "value": 50},
+            "cacheReadTokens": {"availability": "provider", "value": cached},
+            "cacheWriteTokens": {"availability": "unavailable"},
+            "reasoningTokens": {"availability": "provider", "value": 7}, "recordedAt": now});
+        v.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::from_value::<UsageRecord>(v).unwrap()
+    };
+    let quota = json!({"servedModelId": "gpt-6-luna-2026-11", "quotaSnapshot": {"limits": [{"limitId": "codex",
+        "primary": {"usedPercent": 12.5, "windowMinutes": 300, "resetsAt": 1_795_000_000_000u64}}]}});
+    for r in [
+        turn(1, "luna", "gpt-6-luna", "medium", 2000, 0, json!({})),
+        turn(2, "luna", "gpt-6-luna", "medium", 2000, 1536, quota),
+        turn(3, "terra", "gpt-6.1-terra", "high", 3000, 0, json!({})),
+    ] {
+        rt.daemon.repos.usage.insert(&r).unwrap();
+    }
+    let out = ok(&rt.home, &["usage"]).await;
+    assert!(
+        out.starts_with("Turns: 3\nTokens: 7150 (reasoning 21, cache reads 1536)\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "  execution gpt-6-luna medium: 2 turns, 4100 tokens: uncached input 2464, cache reads 1536, \
+             cache writes unmeasured, output 100 (reasoning 14); served as gpt-6-luna-2026-11\n"
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "  execution gpt-6.1-terra high: 1 turns, 3050 tokens: uncached input 3000, cache reads 0, \
+             cache writes unmeasured, output 50 (reasoning 7)\n"
+        ),
+        "{out}"
+    );
+    let quota_line = out
+        .lines()
+        .find(|l| l.starts_with("Subscription quota as the provider reported it at "))
+        .expect(&out);
+    assert!(
+        quota_line
+            .ends_with(": codex primary 12.5% used of a 300-minute window, resets at 2026-11-18T11:06:40Z"),
+        "{out}"
+    );
+    // No API-price figure is presented as subscription spending or savings (§15.2).
+    for word in ["$", "USD", "price:", "saved", "savings of", "cost"] {
+        assert!(!out.contains(word), "{word} in {out}");
+    }
     rt.stop().await;
 }
 

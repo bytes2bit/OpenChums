@@ -132,7 +132,7 @@ async fn responses(script: Vec<Vec<Value>>) -> (std::net::SocketAddr, Arc<Mutex<
                 sse += &format!("data: {e}\n\n");
             }
             let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{sse}"
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nOpenAI-Model: served-luna\r\nx-codex-primary-used-percent: 10\r\nx-codex-primary-window-minutes: 300\r\nx-codex-primary-reset-at: 1795000000\r\nConnection: close\r\n\r\n{sse}"
             );
             socket.write_all(response.as_bytes()).await.unwrap();
             if events.is_empty() {
@@ -232,6 +232,7 @@ async fn sc_27_a_headless_turn_streams_calls_the_gateway_and_samples_again() {
             completed("resp-1", 40),
         ],
         vec![
+            json!({"type":"codex.rate_limits","rate_limits":{"primary":{"used_percent":11.5,"window_minutes":300,"reset_at":1795000000},"secondary":{"used_percent":250}}}),
             json!({"type":"response.output_text.delta","delta":"All "}),
             json!({"type":"response.output_text.delta","delta":"quiet."}),
             json!({"type":"response.output_item.done","item":{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"All quiet."}]}}),
@@ -289,20 +290,47 @@ async fn sc_27_a_headless_turn_streams_calls_the_gateway_and_samples_again() {
         }
     ));
     // E4: reported counters pass through; absent ones stay absent.
-    let EngineEvent::Usage { model, usage } = &events[0] else {
+    let EngineEvent::Usage {
+        model,
+        usage,
+        served_model,
+        quota,
+    } = &events[0]
+    else {
         panic!()
     };
     assert_eq!(model.model_id.as_str(), "fixture-luna");
     assert_eq!(usage.input_tokens.map(|n| n.get()), Some(40));
     assert_eq!(usage.cached_input_tokens.map(|n| n.get()), Some(0));
     assert_eq!(usage.reasoning_tokens, None);
-    assert_eq!(
-        events[5],
-        EngineEvent::Usage {
-            model: model.clone(),
-            usage: RawUsage::default()
-        }
-    );
+    // S-092: the model the provider served and the quota its headers reported travel with the usage.
+    assert_eq!(served_model.as_ref().map(|m| m.as_str()), Some("served-luna"));
+    let window = |percent: f64| {
+        serde_json::from_value::<QuotaWindow>(
+            json!({"usedPercent": percent, "windowMinutes": 300, "resetsAt": 1_795_000_000_000u64}),
+        )
+        .unwrap()
+    };
+    let limits = &quota.as_ref().unwrap().limits;
+    assert_eq!(limits.len(), 1);
+    assert_eq!(limits[0].limit_id.as_ref().unwrap().as_str(), "codex");
+    assert_eq!(limits[0].primary, Some(window(10.0)));
+    // A snapshot inside the stream replaces the headers' one; an impossible window is left out.
+    let EngineEvent::Usage {
+        usage,
+        served_model,
+        quota,
+        ..
+    } = &events[5]
+    else {
+        panic!()
+    };
+    assert_eq!(*usage, RawUsage::default());
+    assert_eq!(served_model.as_ref().map(|m| m.as_str()), Some("served-luna"));
+    let limits = &quota.as_ref().unwrap().limits;
+    assert_eq!(limits.len(), 1);
+    assert_eq!(limits[0].primary, Some(window(11.5)));
+    assert_eq!(limits[0].secondary, None);
 
     // E1: the gateway received the call with the session token; nothing else was called.
     assert_eq!(

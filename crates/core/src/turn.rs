@@ -13,6 +13,10 @@ pub struct ToolActivity {
 pub struct TurnUsage {
     pub model: ModelSelection,
     pub usage: RawUsage,
+    /// The model the provider reported serving (`OpenAI-Model`), when it did (S-092).
+    pub served_model: Option<String>,
+    /// The subscription quota the response reported, when it did.
+    pub quota: Option<QuotaSnapshot>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct ApprovalAnswer {
@@ -72,7 +76,17 @@ pub async fn run_turn_with_handlers(
                 phase,
                 ok,
             }),
-            EngineEvent::Usage { model, usage: u } => usage.push(TurnUsage { model, usage: u }),
+            EngineEvent::Usage {
+                model,
+                usage: u,
+                served_model,
+                quota,
+            } => usage.push(TurnUsage {
+                model,
+                usage: u,
+                served_model: served_model.map(|m| m.to_string()),
+                quota,
+            }),
             e @ EngineEvent::ApprovalRequest { .. } => {
                 let EngineEvent::ApprovalRequest { request_id, .. } = &e else {
                     unreachable!()

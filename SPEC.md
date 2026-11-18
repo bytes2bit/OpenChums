@@ -255,7 +255,7 @@ JSON boundaries MUST reject malformed Unicode, including unpaired UTF-16 surroga
 | Session | id, chum_id, kind, task_id?, state, tainted, engine ref, model continuation refs, prefix version, usage | Runtime history is canonical; provider continuation refs are disposable. |
 | ModelRoute | task_id, session_id, model role, resolved model id, effort, reason, budget, continuation ref? | Selection is constrained by account capabilities and the configured allowlist. |
 | PromptPrefixVersion | id, chum_id, profile hash, instructions hash, skill pins, tool-schema hash, serialization version | Immutable; opaque cache identifiers contain no raw user data. |
-| UsageRecord | turn_id, task_id, routine_id?, category, model, effort, input/output tokens, cache-read/write tokens?, reasoning tokens?, quota snapshot?, metric availability | Provider-reported counters and local estimates stay distinguishable; never stores credentials or prompt bodies. |
+| UsageRecord | turn_id, task_id, routine_id?, category, model, served model?, effort, input/output tokens, cache-read/write tokens?, reasoning tokens?, quota snapshot?, metric availability | Provider-reported counters and local estimates stay distinguishable; never stores credentials or prompt bodies. |
 | Message | per-Chum sequence number, session_id, role, content ref, client id | The conversation log. Owned by the runtime (INV-07). |
 | MemoryRecord | id, chum_id, kind, subject_key, statement, epistemic label, provenance, scope, superseded_by?, last_used_at | At most one active record per (chum_id, subject_key). |
 | SkillVersion | name, version, content hash, status, metadata | Immutable once written. |
@@ -721,7 +721,7 @@ v0.2 did not address this, and it gates the reference deployment. The reference 
 
 Configurable limits for concurrent sessions, full request/context size, input/output and reasoning tokens where available, tokens per task/day per Chum, specialist calls, polling frequency, retries, storage and archive size. Count all models, routing, learning and maintenance against their configured budgets. A Chum that hits a local limit reports `budget_exhausted`; provider subscription limits report `subscription_limited` and honor retry/reset guidance. It never raises its own limits.
 
-Usage is metered per turn (E4) by model, effort, task, routine and category (`execution`, `learning`, `maintenance`, `routing`), with cache-read/write tokens, uncached input, output, reasoning and provider quota information wherever exposed. Fields may overlap (for example, reasoning within output); normalize provider semantics and do not double-count. Raw provider counters, estimates and unavailable metrics remain distinct.
+Usage is metered per turn (E4) by model, effort, task, routine and category (`execution`, `learning`, `maintenance`, `routing`), with cache-read/write tokens, uncached input, output, reasoning and provider quota information wherever exposed. Fields may overlap (for example, reasoning within output); normalize provider semantics and do not double-count. Raw provider counters, estimates and unavailable metrics remain distinct. `[DEFAULT]` (ADR-0049): cache reads and writes are parts of the provider's input and reasoning of its output; records store uncached input, both cache parts, output and reasoning, the model the provider served and the quota windows it reported; `runtime.usage` groups usage by category, model and effort and computes no price.
 
 Report routine token use over time for G2/SC-12 and separate cold/warm cache results for SC-29–SC-30. Report actual subscription consumption only when observable; API-price equivalents may be labelled estimates, never presented as subscription charges or proven quota savings. Compare equivalent inputs and the same route/configuration, and record correctness and escalation frequency alongside usage. The 10% drift target does not assert identical provider quota consumption across models or cache states.
 
@@ -856,6 +856,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — usage metering (2026-11-18, S-092)
+
+§5 `UsageRecord` gains the model the provider served. ADR-0049 fixes the overlap rules (cache reads and writes inside input, reasoning inside output), records the provider's quota windows and groups `runtime.usage` by category, model and effort, without prices.
 
 ### v0.6 clarification — memory retrieval (2026-11-18, S-091)
 

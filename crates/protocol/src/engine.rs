@@ -246,6 +246,95 @@ pub struct RawUsage {
     #[schemars(with = "NonNegInt")]
     pub reasoning_tokens: Option<NonNegInt>,
 }
+/// One rolling subscription quota window as the provider reports it (§15.2). `usedPercent` is the
+/// provider's figure, 0 to 100.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QuotaWindow {
+    #[serde(deserialize_with = "percent")]
+    #[schemars(range(min = 0, max = 100))]
+    pub used_percent: f64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "PositiveInt")]
+    pub window_minutes: Option<PositiveInt>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "EpochMs")]
+    pub resets_at: Option<EpochMs>,
+}
+fn percent<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let x = f64::deserialize(d)?;
+    if x.is_finite() && (0.0..=100.0).contains(&x) {
+        Ok(x)
+    } else {
+        Err(serde::de::Error::custom("a percentage from 0 to 100"))
+    }
+}
+/// One metered subscription limit: its id and name, its primary and secondary windows, and whether
+/// credits are available. Never an account identifier or credential.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QuotaLimit {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "Text<1, 64>")]
+    pub limit_id: Option<Text<1, 64>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "Text<1, 128>")]
+    pub limit_name: Option<Text<1, 128>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "QuotaWindow")]
+    pub primary: Option<QuotaWindow>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "QuotaWindow")]
+    pub secondary: Option<QuotaWindow>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "bool")]
+    pub has_credits: Option<bool>,
+}
+pub const MAX_QUOTA_LIMITS: usize = 8;
+/// The subscription quota a model response reported (rate-limit headers or events), at most eight limits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QuotaSnapshot {
+    #[serde(deserialize_with = "bounded_limits")]
+    #[schemars(length(min = 1, max = 8))]
+    pub limits: Vec<QuotaLimit>,
+}
+fn bounded_limits<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<QuotaLimit>, D::Error> {
+    let x = Vec::<QuotaLimit>::deserialize(d)?;
+    if x.is_empty() || x.len() > MAX_QUOTA_LIMITS {
+        Err(serde::de::Error::custom("one to eight quota limits"))
+    } else {
+        Ok(x)
+    }
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum InferenceFailureMessage {
@@ -347,6 +436,23 @@ pub enum EngineEvent {
     Usage {
         model: ModelSelection,
         usage: RawUsage,
+        /// The model the provider says served the request (`OpenAI-Model`), when it says so.
+        #[serde(
+            rename = "servedModel",
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present"
+        )]
+        #[schemars(with = "Text<1, 128>")]
+        served_model: Option<Text<1, 128>>,
+        /// The subscription quota the response reported, when it reported one.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present"
+        )]
+        #[schemars(with = "QuotaSnapshot")]
+        quota: Option<QuotaSnapshot>,
     },
     TurnEnd {
         status: TurnStatus,

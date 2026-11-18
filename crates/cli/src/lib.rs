@@ -955,14 +955,104 @@ async fn usage_report(ctx: &mut Ctx<'_>, line: &Line) -> Result<(), CliError> {
     if t.estimated {
         ctx.say("Some figures are local estimates, not provider counts.")?;
     }
-    let mut by_model: BTreeMap<String, u64> = BTreeMap::new();
-    for u in &r.records {
-        *by_model.entry(u.model_id.to_string()).or_default() += 1;
+    if !r.groups.is_empty() {
+        ctx.say(
+            "By category, model and effort (tokens = uncached input + cache reads + cache writes + output; \
+             reasoning is part of output):",
+        )?;
     }
-    for (model, turns) in by_model {
-        ctx.say(format!("  {model}: {turns} turns"))?;
+    for g in &r.groups {
+        let mut line = format!(
+            "  {} {} {}: {} turns, {} tokens: uncached input {}, cache reads {}, cache writes {}, output {} \
+             (reasoning {})",
+            enum_text(&g.category),
+            g.model_id,
+            g.effort,
+            g.turns.get(),
+            g.tokens.get(),
+            metric_sum(&g.uncached_input),
+            metric_sum(&g.cache_read),
+            metric_sum(&g.cache_write),
+            metric_sum(&g.output),
+            metric_sum(&g.reasoning)
+        );
+        if !g.served_models.is_empty() {
+            let served: Vec<&str> = g.served_models.iter().map(|m| m.as_str()).collect();
+            line += &format!("; served as {}", served.join(", "));
+        }
+        ctx.say(line)?;
     }
-    Ok(())
+    if let (Some(q), Some(at)) = (&r.quota, r.quota_reported_at) {
+        let windows: Vec<String> = q
+            .limits
+            .iter()
+            .flat_map(|l| {
+                let name = l
+                    .limit_name
+                    .as_ref()
+                    .map(|n| n.to_string())
+                    .or_else(|| l.limit_id.as_ref().map(|n| n.to_string()))
+                    .unwrap_or_else(|| "subscription".to_owned());
+                [("primary", &l.primary), ("secondary", &l.secondary)]
+                    .into_iter()
+                    .filter_map(move |(which, w)| {
+                        let w = w.as_ref()?;
+                        let mut text = format!("{name} {which} {}% used", w.used_percent);
+                        if let Some(m) = w.window_minutes {
+                            text += &format!(" of a {}-minute window", m.get());
+                        }
+                        if let Some(reset) = w.resets_at {
+                            text += &format!(", resets at {}", timestamp(reset));
+                        }
+                        Some(text)
+                    })
+            })
+            .collect();
+        ctx.say(format!(
+            "Subscription quota as the provider reported it at {}: {}",
+            timestamp(at),
+            if windows.is_empty() {
+                "no window figures".to_owned()
+            } else {
+                windows.join("; ")
+            }
+        ))?;
+    } else {
+        ctx.say("Subscription quota: not reported by the provider.")?;
+    }
+    ctx.say(
+        "No price or savings figure is computed; subscription use is shown only as the provider reports it.",
+    )
+}
+
+/// A summed counter, saying when some turns did not report it or estimated it (§15.2).
+fn metric_sum(m: &MetricSum) -> String {
+    let turns = m.provider_turns.get() + m.estimated_turns.get() + m.unavailable_turns.get();
+    if m.unavailable_turns.get() == turns {
+        return "unmeasured".into();
+    }
+    let mut text = m.value.get().to_string();
+    if m.estimated_turns.get() > 0 {
+        text += &format!(" (estimated in {} turns)", m.estimated_turns.get());
+    }
+    if m.unavailable_turns.get() > 0 {
+        text += &format!(" (unmeasured in {} turns)", m.unavailable_turns.get());
+    }
+    text
+}
+
+fn enum_text<T: serde::Serialize>(v: &T) -> String {
+    serde_json::to_value(v)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// Milliseconds since the epoch as an RFC 3339 instant.
+fn timestamp(at: EpochMs) -> String {
+    jiff::Timestamp::from_millisecond(at.get())
+        .map(|t| t.to_string())
+        .unwrap_or_else(|_| at.get().to_string())
 }
 
 /// How long `signin` waits for the user to approve: the code's own lifetime (ADR-0041).

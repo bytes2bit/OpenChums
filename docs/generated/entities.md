@@ -335,6 +335,7 @@ String length constraints retain UTF-16 code-unit bounds (`x-length-unit`); stan
 | `reasoningTokens` | { availability, value } \| { availability, value } \| { availability } | yes |
 | `recordedAt` | integer | yes |
 | `routineId` | string (`^trg_[0-9a-z]{6,48}$`) | no |
+| `servedModelId` | string | no |
 | `sessionId` | string (`^ses_[0-9a-z]{6,48}$`) | yes |
 | `taskId` | string (`^task_[0-9a-z]{6,48}$`) | no |
 | `turnId` | string (`^turn_[0-9a-z]{6,48}$`) | yes |

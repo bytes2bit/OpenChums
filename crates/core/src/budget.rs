@@ -22,12 +22,15 @@ fn provider(v: Option<u64>) -> Metric {
         value: NonNegInt::new(v).expect("validated provider counter"),
     })
 }
+/// Splits the provider's counters into parts that do not overlap (§15.2, ADR-0049): cache reads and cache
+/// writes are parts of the input the provider reports, and reasoning is part of the output, so the stored
+/// input is the uncached remainder and reasoning is never added to a total.
 pub fn normalize_provider_usage(u: &ProviderUsage) -> NormalizedUsage {
     NormalizedUsage {
-        input_tokens: provider(
-            u.input_tokens
-                .map(|i| i.saturating_sub(u.cached_input_tokens.unwrap_or(0))),
-        ),
+        input_tokens: provider(u.input_tokens.map(|i| {
+            i.saturating_sub(u.cached_input_tokens.unwrap_or(0))
+                .saturating_sub(u.cache_write_tokens.unwrap_or(0))
+        })),
         output_tokens: provider(u.output_tokens),
         cache_read_tokens: provider(u.cached_input_tokens),
         cache_write_tokens: provider(u.cache_write_tokens),
@@ -72,10 +75,99 @@ pub fn sum_usage(records: &[UsageRecord]) -> UsageTotals {
             }
         }
         t.reasoning_tokens += value(&r.reasoning_tokens).unwrap_or(0);
+        if matches!(r.reasoning_tokens, Metric::Estimated { .. }) {
+            t.estimated = true;
+        }
         t.cache_read_tokens += value(&r.cache_read_tokens).unwrap_or(0);
     }
     t.unmeasured = missing.into_iter().collect();
     t
+}
+/// One counter summed over turns, with how many turns reported it, estimated it or did not report it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MetricTotal {
+    pub value: u64,
+    pub provider: u64,
+    pub estimated: u64,
+    pub unavailable: u64,
+}
+impl MetricTotal {
+    fn add(&mut self, m: &Metric) {
+        match m {
+            Metric::Provider { value } => {
+                self.value += value.get();
+                self.provider += 1;
+            }
+            Metric::Estimated { value } => {
+                self.value += value.get();
+                self.estimated += 1;
+            }
+            Metric::Unavailable {} => self.unavailable += 1,
+        }
+    }
+}
+/// Usage of one category on one model at one effort (§15.2): the counters apart, the total without
+/// double counting (uncached input + cache reads + cache writes + output; reasoning is inside output),
+/// and the models the provider said it served.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsageGroup {
+    pub category: UsageCategory,
+    pub family: ModelFamily,
+    pub model_id: String,
+    pub effort: String,
+    pub served_models: BTreeSet<String>,
+    pub turns: u64,
+    pub tokens: u64,
+    pub uncached_input: MetricTotal,
+    pub cache_read: MetricTotal,
+    pub cache_write: MetricTotal,
+    pub output: MetricTotal,
+    pub reasoning: MetricTotal,
+}
+/// Usage by category, model and effort, in a stable order.
+pub fn usage_groups(records: &[UsageRecord]) -> Vec<UsageGroup> {
+    let mut groups: std::collections::BTreeMap<(String, String, String, String), UsageGroup> =
+        Default::default();
+    for r in records {
+        let key = (
+            crate::enum_name(&r.category),
+            crate::enum_name(&r.family),
+            r.model_id.to_string(),
+            r.effort.to_string(),
+        );
+        let g = groups.entry(key).or_insert_with(|| UsageGroup {
+            category: r.category,
+            family: r.family,
+            model_id: r.model_id.to_string(),
+            effort: r.effort.to_string(),
+            served_models: BTreeSet::new(),
+            turns: 0,
+            tokens: 0,
+            uncached_input: MetricTotal::default(),
+            cache_read: MetricTotal::default(),
+            cache_write: MetricTotal::default(),
+            output: MetricTotal::default(),
+            reasoning: MetricTotal::default(),
+        });
+        g.turns += 1;
+        if let Some(m) = &r.served_model_id {
+            g.served_models.insert(m.to_string());
+        }
+        g.uncached_input.add(&r.input_tokens);
+        g.cache_read.add(&r.cache_read_tokens);
+        g.cache_write.add(&r.cache_write_tokens);
+        g.output.add(&r.output_tokens);
+        g.reasoning.add(&r.reasoning_tokens);
+        g.tokens = g.uncached_input.value + g.cache_read.value + g.cache_write.value + g.output.value;
+    }
+    groups.into_values().collect()
+}
+/// The newest quota snapshot among the records, with when it was reported.
+pub fn latest_quota(records: &[UsageRecord]) -> Option<(EpochMs, JsonObject)> {
+    records
+        .iter()
+        .filter_map(|r| Some((r.recorded_at, r.quota_snapshot.clone()?)))
+        .max_by_key(|(at, _)| *at)
 }
 #[derive(Clone, Debug, Default)]
 pub struct UsageFilter {

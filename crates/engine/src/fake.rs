@@ -20,6 +20,12 @@ pub enum FakeStep {
     },
     Fail(InferenceFailureMessage),
     Usage(RawUsage),
+    /// Usage with what the provider adds: the model it served and the quota it reported.
+    Served {
+        usage: RawUsage,
+        served_model: Option<String>,
+        quota: Option<QuotaSnapshot>,
+    },
     Wait(u64),
 }
 #[derive(Clone, Debug)]
@@ -137,6 +143,7 @@ impl EngineSession for FakeSession {
             items: VecDeque::new(),
             output: String::new(),
             usage_override: None,
+            served: (None, None),
             tool_results: vec![],
             approvals: 0,
             index: 0,
@@ -188,6 +195,7 @@ struct FakeStream {
     items: VecDeque<Item>,
     output: String,
     usage_override: Option<RawUsage>,
+    served: (Option<String>, Option<QuotaSnapshot>),
     tool_results: Vec<Value>,
     approvals: usize,
     index: usize,
@@ -383,6 +391,14 @@ impl FakeStream {
                     }
                     Item::Step(FakeStep::Fail(f)) => return self.end(TurnStatus::Failed, Some(f)),
                     Item::Step(FakeStep::Usage(u)) => self.usage_override = Some(u),
+                    Item::Step(FakeStep::Served {
+                        usage,
+                        served_model,
+                        quota,
+                    }) => {
+                        self.usage_override = Some(usage);
+                        self.served = (served_model, quota);
+                    }
                     Item::Step(FakeStep::Wait(ms)) => {
                         tokio::time::sleep(std::time::Duration::from_millis(ms)).await
                     }
@@ -423,9 +439,12 @@ impl FakeStream {
                             .then(|| NonNegInt::new(0).unwrap()),
                         cache_write_tokens: None,
                     });
+                    let (served_model, quota) = std::mem::take(&mut self.served);
                     return self.emit(EngineEvent::Usage {
                         model: self.model(),
                         usage: u,
+                        served_model: served_model.and_then(|m| Text::new(m).ok()),
+                        quota,
                     });
                 }
                 _ => {

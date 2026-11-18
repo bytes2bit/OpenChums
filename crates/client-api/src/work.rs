@@ -143,6 +143,8 @@ impl WorkDeps {
             since: p.since,
         })?;
         let totals = sum_usage(&records);
+        let groups = usage_groups(&records);
+        let quota = latest_quota(&records);
         records.sort_by_key(|r| std::cmp::Reverse(r.recorded_at));
         records.truncate(MAX_USAGE_RECORDS);
         let n = |v: u64| NonNegInt::new(v).map_err(|_| internal("usage total overflow"));
@@ -155,6 +157,40 @@ impl WorkDeps {
                 unmeasured: totals.unmeasured,
                 estimated: totals.estimated,
             },
+            groups: groups
+                .into_iter()
+                .map(|g| {
+                    let sum = |m: &MetricTotal| -> PortResult<MetricSum> {
+                        Ok(MetricSum {
+                            value: n(m.value)?,
+                            provider_turns: n(m.provider)?,
+                            estimated_turns: n(m.estimated)?,
+                            unavailable_turns: n(m.unavailable)?,
+                        })
+                    };
+                    Ok(UsageGroupReport {
+                        category: g.category,
+                        family: g.family,
+                        model_id: NonEmpty::new(g.model_id.clone()).map_err(|_| internal("model id"))?,
+                        effort: Effort::new(g.effort.clone()).map_err(|_| internal("effort"))?,
+                        served_models: g
+                            .served_models
+                            .iter()
+                            .filter_map(|m| NonEmpty::new(m.clone()).ok())
+                            .collect(),
+                        turns: n(g.turns)?,
+                        tokens: n(g.tokens)?,
+                        uncached_input: sum(&g.uncached_input)?,
+                        cache_read: sum(&g.cache_read)?,
+                        cache_write: sum(&g.cache_write)?,
+                        output: sum(&g.output)?,
+                        reasoning: sum(&g.reasoning)?,
+                    })
+                })
+                .collect::<PortResult<Vec<_>>>()?,
+            // A stored snapshot that no longer validates is left out rather than shown wrong.
+            quota_reported_at: quota.as_ref().map(|(at, _)| *at),
+            quota: quota.and_then(|(_, q)| serde_json::from_value(serde_json::Value::Object(q)).ok()),
             records,
         })
     }

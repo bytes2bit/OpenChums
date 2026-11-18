@@ -280,6 +280,38 @@ pub(crate) fn raw_usage(completed: &ResponseCompleted) -> RawUsage {
     }
 }
 
+/// The quota windows a response reported, in the bridge contract's shape (§15.2). Malformed windows
+/// (a percentage outside 0 to 100) are left out rather than reported wrong; account details never cross.
+pub(crate) fn quota_snapshot(limits: &[codex_api::RateLimitSnapshot]) -> Option<QuotaSnapshot> {
+    let window = |w: &Option<codex_api::RateLimitWindow>| {
+        let w = w.as_ref()?;
+        (w.used_percent.is_finite() && (0.0..=100.0).contains(&w.used_percent)).then(|| QuotaWindow {
+            used_percent: w.used_percent,
+            window_minutes: w
+                .window_minutes
+                .and_then(|m| u64::try_from(m).ok())
+                .and_then(|m| PositiveInt::new(m).ok()),
+            resets_at: w
+                .resets_at
+                .and_then(|s| s.checked_mul(1000))
+                .and_then(|ms| EpochMs::new(ms).ok()),
+        })
+    };
+    let limits: Vec<QuotaLimit> = limits
+        .iter()
+        .map(|l| QuotaLimit {
+            limit_id: l.limit_id.clone().and_then(|v| Text::new(v).ok()),
+            limit_name: l.limit_name.clone().and_then(|v| Text::new(v).ok()),
+            primary: window(&l.primary),
+            secondary: window(&l.secondary),
+            has_credits: l.credits.as_ref().map(|c| c.has_credits || c.unlimited),
+        })
+        .filter(|l| l.primary.is_some() || l.secondary.is_some() || l.has_credits.is_some())
+        .take(MAX_QUOTA_LIMITS)
+        .collect();
+    (!limits.is_empty()).then_some(QuotaSnapshot { limits })
+}
+
 /// Provider reset times are Unix seconds; the runtime counts milliseconds.
 fn reset_ms(seconds: Option<u64>) -> Option<NonNegInt> {
     seconds
@@ -428,6 +460,7 @@ pub(crate) async fn run(
         let mut text = String::new();
         let mut items = Vec::new();
         let mut calls = Vec::new();
+        let mut quota = stream.rate_limits().to_vec();
         let completed = loop {
             match stream.next().await {
                 None => return engine_error("The model stream ended early."),
@@ -454,8 +487,11 @@ pub(crate) async fn run(
                     ResponseEvent::Failed { code, resets_at } => {
                         return failed(stream_failure(code.as_deref(), resets_at, &model));
                     }
-                    // Quota snapshots join usage reporting at S-084.
-                    ResponseEvent::RateLimits(_) => {}
+                    // A snapshot in the stream replaces the headers' one for the same limit.
+                    ResponseEvent::RateLimits(snapshot) => {
+                        quota.retain(|q| q.limit_id != snapshot.limit_id);
+                        quota.push(snapshot);
+                    }
                 },
             }
         };
@@ -463,6 +499,8 @@ pub(crate) async fn run(
             .emit(EngineEvent::Usage {
                 model: model.clone(),
                 usage: raw_usage(&completed),
+                served_model: stream.server_model().and_then(|m| Text::new(m).ok()),
+                quota: quota_snapshot(&quota),
             })
             .await;
         history.extend(items);

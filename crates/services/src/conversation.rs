@@ -66,6 +66,9 @@ pub fn merge_turn_usage(reports: &[TurnUsage]) -> Option<TurnUsage> {
     };
     Some(TurnUsage {
         model: first.model.clone(),
+        // The provider's latest word for the turn: the last request that reported it.
+        served_model: reports.iter().rev().find_map(|r| r.served_model.clone()),
+        quota: reports.iter().rev().find_map(|r| r.quota.clone()),
         usage: RawUsage {
             input_tokens: sum(|u| u.input_tokens),
             cached_input_tokens: sum(|u| u.cached_input_tokens),
@@ -103,13 +106,17 @@ pub fn turn_usage_records(
                 category,
                 family: u.model.family,
                 model_id: u.model.model_id.clone(),
+                served_model_id: u.served_model.as_deref().and_then(|m| NonEmpty::new(m).ok()),
                 effort: u.model.effort.clone(),
                 input_tokens: n.input_tokens,
                 output_tokens: n.output_tokens,
                 cache_read_tokens: n.cache_read_tokens,
                 cache_write_tokens: n.cache_write_tokens,
                 reasoning_tokens: n.reasoning_tokens,
-                quota_snapshot: None,
+                quota_snapshot: u.quota.as_ref().and_then(|q| match serde_json::to_value(q) {
+                    Ok(serde_json::Value::Object(o)) => Some(o),
+                    _ => None,
+                }),
                 recorded_at: now,
             }
         })
@@ -806,6 +813,8 @@ mod usage_tests {
                 output_tokens: n(Some(1)),
                 ..Default::default()
             },
+            served_model: None,
+            quota: None,
         }
     }
 

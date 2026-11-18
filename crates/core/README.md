@@ -122,7 +122,7 @@ Additional public domain APIs (S-015–S-025):
   under D-37. Total-budget shrinkage targets dialogue, memory and task sections only;
   callers should not configure a total below their stable-section budgets.
 - `derive_status` (or `derive_status_with_title`) lists activities and derives the headline while retaining
-  parked learning sessions. `normalize_provider_usage`, `sum_usage`, `filter_usage`, `check_task_budget`
+  parked learning sessions. `normalize_provider_usage` (cache parts inside input, ADR-0049), `sum_usage`, `usage_groups`, `latest_quota`, `filter_usage`, `check_task_budget`
   and `block_for_inference_failure` distinguish unavailable/estimated metrics and explicit blockers.
 - `RoutingConfig::default`, `validate_routing_config` and `choose_route` implement Luna/base, Terra/code and
   Sol/analysis routing, effort fallback and escalation limits with no provider switch or Astra selection.

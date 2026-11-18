@@ -242,8 +242,43 @@ record!(UsageTotalsReport, UsageTotalsReportWire, |_:&UsageTotalsReport| Ok(()),
     /// Whether any counter is a local estimate rather than a provider figure.
     estimated:bool,
 });
+// One counter summed over turns: its value and how many turns the provider reported it, a local
+// estimate gave it, or nothing reported it (unmeasured, not zero).
+record!(MetricSum, MetricSumWire, |_:&MetricSum| Ok(()), {
+    value:NonNegInt,
+    provider_turns:NonNegInt,
+    estimated_turns:NonNegInt,
+    unavailable_turns:NonNegInt,
+});
+// Usage of one category on one model at one effort (§15.2, ADR-0049).
+record!(UsageGroupReport, UsageGroupReportWire, |_:&UsageGroupReport| Ok(()), {
+    category:UsageCategory,
+    family:ModelFamily,
+    model_id:NonEmpty,
+    effort:Effort,
+    /// The models the provider said served these turns (`OpenAI-Model`).
+    served_models:Vec<NonEmpty>,
+    turns:NonNegInt,
+    /// Uncached input, cache reads, cache writes and output; reasoning is inside output.
+    tokens:NonNegInt,
+    uncached_input:MetricSum,
+    cache_read:MetricSum,
+    cache_write:MetricSum,
+    output:MetricSum,
+    reasoning:MetricSum,
+});
 record!(UsageReport, UsageReportWire, |_:&UsageReport| Ok(()), {
     totals:UsageTotalsReport,
+    /// By category, model and effort, so routine and specialist work and cold and warm runs compare.
+    groups:Vec<UsageGroupReport>,
+    /// The newest subscription quota the provider reported, as it reported it. OpenChums computes no
+    /// price or savings from it.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="QuotaSnapshot")]
+    quota:Option<QuotaSnapshot>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="EpochMs")]
+    quota_reported_at:Option<EpochMs>,
     /// The newest records first, at most 500.
     records:Vec<UsageRecord>,
 });

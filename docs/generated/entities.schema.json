@@ -2900,6 +2900,16 @@
           "pattern": "^trg_[0-9a-z]{6,48}$",
           "type": "string"
         },
+        "servedModelId": {
+          "allOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+              "x-length-unit": "utf16"
+            }
+          ],
+          "description": "The model the provider reported serving, when it differs or says so (S-092)."
+        },
         "sessionId": {
           "pattern": "^ses_[0-9a-z]{6,48}$",
           "type": "string"

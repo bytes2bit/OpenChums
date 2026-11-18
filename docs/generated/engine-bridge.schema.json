@@ -555,6 +555,115 @@
                         ],
                         "type": "object"
                       },
+                      "quota": {
+                        "allOf": [
+                          {
+                            "additionalProperties": false,
+                            "description": "The subscription quota a model response reported (rate-limit headers or events), at most eight limits.",
+                            "properties": {
+                              "limits": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "description": "One metered subscription limit: its id and name, its primary and secondary windows, and whether credits are available. Never an account identifier or credential.",
+                                  "properties": {
+                                    "hasCredits": {
+                                      "type": "boolean"
+                                    },
+                                    "limitId": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                      "x-length-unit": "utf16"
+                                    },
+                                    "limitName": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                      "x-length-unit": "utf16"
+                                    },
+                                    "primary": {
+                                      "additionalProperties": false,
+                                      "description": "One rolling subscription quota window as the provider reports it (§15.2). `usedPercent` is the provider's figure, 0 to 100.",
+                                      "properties": {
+                                        "resetsAt": {
+                                          "format": "int64",
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "usedPercent": {
+                                          "format": "double",
+                                          "maximum": 100,
+                                          "minimum": 0,
+                                          "type": "number"
+                                        },
+                                        "windowMinutes": {
+                                          "format": "uint64",
+                                          "maximum": 9007199254740991,
+                                          "minimum": 1,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "usedPercent"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "secondary": {
+                                      "additionalProperties": false,
+                                      "description": "One rolling subscription quota window as the provider reports it (§15.2). `usedPercent` is the provider's figure, 0 to 100.",
+                                      "properties": {
+                                        "resetsAt": {
+                                          "format": "int64",
+                                          "maximum": 9007199254740991,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "usedPercent": {
+                                          "format": "double",
+                                          "maximum": 100,
+                                          "minimum": 0,
+                                          "type": "number"
+                                        },
+                                        "windowMinutes": {
+                                          "format": "uint64",
+                                          "maximum": 9007199254740991,
+                                          "minimum": 1,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "usedPercent"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "maxItems": 8,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "limits"
+                            ],
+                            "type": "object"
+                          }
+                        ],
+                        "description": "The subscription quota the response reported, when it reported one."
+                      },
+                      "servedModel": {
+                        "allOf": [
+                          {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-length-unit": "utf16"
+                          }
+                        ],
+                        "description": "The model the provider says served the request (`OpenAI-Model`), when it says so."
+                      },
                       "type": {
                         "enum": [
                           "usage"

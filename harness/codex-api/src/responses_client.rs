@@ -153,11 +153,16 @@ impl ResponsesClient {
             .or_else(|| response.headers().get("x-openai-model"))
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
+        let rate_limits = crate::parse_all_rate_limits(response.headers())
+            .into_iter()
+            .filter(crate::rate_limits::has_rate_limit_data)
+            .collect();
         Ok(ResponseStream {
             response,
             decoder: SseDecoder::default(),
             pending: VecDeque::new(),
             server_model,
+            rate_limits,
             done: false,
         })
     }
@@ -219,6 +224,7 @@ pub struct ResponseStream {
     decoder: SseDecoder,
     pending: VecDeque<Vec<u8>>,
     server_model: Option<String>,
+    rate_limits: Vec<crate::RateLimitSnapshot>,
     done: bool,
 }
 
@@ -226,6 +232,11 @@ impl ResponseStream {
     /// The model the provider reports serving, when it says so (`OpenAI-Model`).
     pub fn server_model(&self) -> Option<&str> {
         self.server_model.as_deref()
+    }
+
+    /// The subscription quota windows the response headers reported (OpenChums addition, S-092).
+    pub fn rate_limits(&self) -> &[crate::RateLimitSnapshot] {
+        &self.rate_limits
     }
 
     /// The next event OpenChums consumes. `None` means the transport closed; a well-formed
@@ -379,7 +390,7 @@ mod tests {
             body += &format!("event: {}\ndata: {}\n\n", e["type"].as_str().unwrap(), e);
         }
         format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nOpenAI-Model: served-model\r\nConnection: close\r\n\r\n{body}"
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nOpenAI-Model: served-model\r\nx-codex-primary-used-percent: 12.5\r\nx-codex-primary-window-minutes: 300\r\nx-codex-primary-reset-at: 1795000000\r\nConnection: close\r\n\r\n{body}"
         )
     }
 
@@ -405,6 +416,13 @@ mod tests {
         let client = ResponsesClient::loopback(addr, "synthetic-token", "fixture-account").unwrap();
         let mut stream = client.stream(&request(), "ses_000001").await.unwrap();
         assert_eq!(stream.server_model(), Some("served-model"));
+        // Quota windows on a successful response are kept for usage reporting (S-092).
+        let limits = stream.rate_limits();
+        assert_eq!(limits.len(), 1);
+        let primary = limits[0].primary.as_ref().unwrap();
+        assert_eq!(primary.used_percent, 12.5);
+        assert_eq!(primary.window_minutes, Some(300));
+        assert_eq!(primary.resets_at, Some(1_795_000_000));
         let mut events = Vec::new();
         while let Some(event) = stream.next().await {
             events.push(event.unwrap());

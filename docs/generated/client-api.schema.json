@@ -4848,6 +4848,366 @@
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false,
         "properties": {
+          "groups": {
+            "description": "By category, model and effort, so routine and specialist work and cold and warm runs compare.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "cacheRead": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "estimatedTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "providerTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "unavailableTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "value": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "estimatedTurns",
+                    "providerTurns",
+                    "unavailableTurns",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "cacheWrite": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "estimatedTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "providerTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "unavailableTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "value": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "estimatedTurns",
+                    "providerTurns",
+                    "unavailableTurns",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "category": {
+                  "enum": [
+                    "execution",
+                    "learning",
+                    "maintenance",
+                    "routing"
+                  ],
+                  "type": "string"
+                },
+                "effort": {
+                  "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                  "type": "string"
+                },
+                "family": {
+                  "enum": [
+                    "luna",
+                    "terra",
+                    "sol"
+                  ],
+                  "type": "string"
+                },
+                "modelId": {
+                  "minLength": 1,
+                  "type": "string",
+                  "x-length-unit": "utf16"
+                },
+                "output": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "estimatedTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "providerTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "unavailableTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "value": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "estimatedTurns",
+                    "providerTurns",
+                    "unavailableTurns",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "reasoning": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "estimatedTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "providerTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "unavailableTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "value": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "estimatedTurns",
+                    "providerTurns",
+                    "unavailableTurns",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "servedModels": {
+                  "description": "The models the provider said served these turns (`OpenAI-Model`).",
+                  "items": {
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "type": "array"
+                },
+                "tokens": {
+                  "allOf": [
+                    {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  ],
+                  "description": "Uncached input, cache reads, cache writes and output; reasoning is inside output."
+                },
+                "turns": {
+                  "format": "uint64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "uncachedInput": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "estimatedTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "providerTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "unavailableTurns": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "value": {
+                      "format": "uint64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "estimatedTurns",
+                    "providerTurns",
+                    "unavailableTurns",
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "cacheRead",
+                "cacheWrite",
+                "category",
+                "effort",
+                "family",
+                "modelId",
+                "output",
+                "reasoning",
+                "servedModels",
+                "tokens",
+                "turns",
+                "uncachedInput"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "quota": {
+            "allOf": [
+              {
+                "additionalProperties": false,
+                "description": "The subscription quota a model response reported (rate-limit headers or events), at most eight limits.",
+                "properties": {
+                  "limits": {
+                    "items": {
+                      "additionalProperties": false,
+                      "description": "One metered subscription limit: its id and name, its primary and secondary windows, and whether credits are available. Never an account identifier or credential.",
+                      "properties": {
+                        "hasCredits": {
+                          "type": "boolean"
+                        },
+                        "limitId": {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-length-unit": "utf16"
+                        },
+                        "limitName": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-length-unit": "utf16"
+                        },
+                        "primary": {
+                          "additionalProperties": false,
+                          "description": "One rolling subscription quota window as the provider reports it (§15.2). `usedPercent` is the provider's figure, 0 to 100.",
+                          "properties": {
+                            "resetsAt": {
+                              "format": "int64",
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "usedPercent": {
+                              "format": "double",
+                              "maximum": 100,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            "windowMinutes": {
+                              "format": "uint64",
+                              "maximum": 9007199254740991,
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "usedPercent"
+                          ],
+                          "type": "object"
+                        },
+                        "secondary": {
+                          "additionalProperties": false,
+                          "description": "One rolling subscription quota window as the provider reports it (§15.2). `usedPercent` is the provider's figure, 0 to 100.",
+                          "properties": {
+                            "resetsAt": {
+                              "format": "int64",
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "usedPercent": {
+                              "format": "double",
+                              "maximum": 100,
+                              "minimum": 0,
+                              "type": "number"
+                            },
+                            "windowMinutes": {
+                              "format": "uint64",
+                              "maximum": 9007199254740991,
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "usedPercent"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "limits"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "The newest subscription quota the provider reported, as it reported it. OpenChums computes no price or savings from it."
+          },
+          "quotaReportedAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "records": {
             "description": "The newest records first, at most 500.",
             "items": {
@@ -5212,6 +5572,16 @@
                   "pattern": "^trg_[0-9a-z]{6,48}$",
                   "type": "string"
                 },
+                "servedModelId": {
+                  "allOf": [
+                    {
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  ],
+                  "description": "The model the provider reported serving, when it differs or says so (S-092)."
+                },
                 "sessionId": {
                   "pattern": "^ses_[0-9a-z]{6,48}$",
                   "type": "string"
@@ -5300,6 +5670,7 @@
           }
         },
         "required": [
+          "groups",
           "records",
           "totals"
         ],
@@ -7668,6 +8039,16 @@
                 "routineId": {
                   "pattern": "^trg_[0-9a-z]{6,48}$",
                   "type": "string"
+                },
+                "servedModelId": {
+                  "allOf": [
+                    {
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  ],
+                  "description": "The model the provider reported serving, when it differs or says so (S-092)."
                 },
                 "sessionId": {
                   "pattern": "^ses_[0-9a-z]{6,48}$",

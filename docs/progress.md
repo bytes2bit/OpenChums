@@ -1,6 +1,8 @@
 # Progress
 
-Next step: **S-081** (continue the extraction; the bridge and its tests cross-link for Windows) on the local `m3` branch. Awaiting the owner’s effort-routing decision under Blocked. Windows is primary and Linux is fully supported (D-27).
+**Next step: continue S-081 on the existing local `m3` branch.** S-080 is complete. The bridge negotiates signed-out capabilities, and the extracted catalog client has passed synthetic tests. Production still starts with `DaemonOptions.engine = None`. The next implementation work is to complete the pinned harness extraction and demonstrate SC-27.
+
+The owner settled effort routing in ADR-0037. Medium is the default and high is the ceiling. Runtime integration is due in S-084. Windows is primary and Linux is fully supported (D-27).
 
 **M2 reached** (2026-11-18): SC-04 to SC-11 pass against the composed daemon (`crates/daemon/tests/scenarios_m2.rs`), the user acting through the typed SDK and sessions calling tools through the real gateway; SC-06 runs on the fake engine (its live OS-sandbox half is M3). The Client API (S-070 to S-074), client SDK (S-075) and `openchums` CLI (S-076) are in place.
 
@@ -107,12 +109,12 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-081e | b04d145 | 2026-11-18 | Verified the bridge and its tests type-check for Windows MSVC. Measured executable linking and composed daemon build prerequisites below. |
 | S-081f | 23498e0 | 2026-11-18 | Cross-linked the bridge and all three harness test executables for Windows x64. Compiled bundled SQLite with the Microsoft headers. Removing the SDK import path, CRT library path or C include flags independently broke the corresponding build. |
 | S-081g | 5981883 | 2026-11-18 | Extracted subscription model discovery and account headers (ADR-0036). Five tests exercise the trusted client using synthetic credentials and a loopback server. Fifteen temporary mutations broke their intended tests. No live discovery has run. |
-| S-081h | (this) | 2026-11-18 | Catalog integration review exposed a disagreement between the existing effort-routing test and SC-31. A temporary strict-effort change failed the existing test and was restored. The pinned Windows PSEC SDK also linked into an AMD64 probe; native enforcement remains unverified. |
+| S-081h | c502d8b | 2026-11-18 | Catalog integration review exposed a disagreement between the existing effort-routing test and SC-31. A temporary strict-effort change failed the existing test and was restored. The pinned Windows PSEC SDK also linked into an AMD64 probe; native enforcement remains unverified. |
+| S-081i | (this) | 2026-11-18 | Recorded the owner’s effort policy in ADR-0037 and clarified SC-31. Product implementation resumes at S-081. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
 | --- | --- | --- | --- |
-| Catalog integration / S-084 routing | 2026-11-18 | SC-31 requires a blocker when a configured effort is unavailable. S-024's `unsupported_effort_steps_down_and_records_reason` requires a route at medium when validation triggers the configured high effort and the account advertises only low and medium. `validate_routing_config` also reports the missing raised effort. Returning no candidate for that case made the named test fail with `blocked`. The test and implementation are restored. | Owner to decide whether a missing automatic raised effort may step down with a recorded reason while a required effort blocks, or whether the automatic case must block too. |
 | Windows daemon | 2026-11-18 | With the Microsoft SDK and CRT configured, the daemon cross-build reaches Rust compilation. The store fails at Unix `DirBuilderExt`, `OpenOptionsExt` and `PermissionsExt`. The connector host fails at Unix permission methods and `process_group`. | Implement and test Windows owner-only access, frozen files and connector lifecycle semantics. |
 
 The owner authorized SDK acquisition and accepted its licence. The reference Linux machine has the x64 SDK 10.0.26100 and the 14.44 desktop CRT in `~/.local/share/openchums-cross/sysroot`. The adjacent `msvc-env.sh` configures clang-cl, llvm-lib, lld-link and target include/library paths for the current shell. xwin 0.10.0 is a user-local build tool (published 2026-08-12). Cargo linked the bridge, both unit-test binaries and the stdio integration-test binary. LLVM identified the bridge as an AMD64 PE executable. The bundled SQLite library also built. Windows execution remains unverified.
@@ -149,9 +151,11 @@ Native Windows worker enforcement still needs a Windows host for S-083/S-085. Th
 | 0033 | S-078a | In-doubt actions: reconciled at boot before any task runs; `not_found` = did not happen; an identical action is refused while one is in doubt; tasks continue (ADR-0025) told of it; the user answers with `action.resolve`. |
 | 0034 | S-080 | Windows first and Linux fully supported. Extract selected Codex modules, verify the worker boundary natively on each reference OS. |
 | 0035 | S-081a | Private length-prefixed UTF-8 frames with strict versions and request/turn correlation. |
+| 0036 | S-081g | Discover subscription model slugs and efforts through one authenticated HTTPS catalog endpoint. |
+| 0037 | S-081i | Default to medium and cap escalation at high. Automatic high may fall back to medium with a recorded reason. Missing required choices block. |
 
 ## Notes for the next session
-- Work happens on `main` (M1 and M2 were fast-forwarded into it on 2026-11-18). The private remote `origin` (`mehdii000/OpenChums`) is pushed only when the owner asks; never push anywhere public (D-28).
+- Continue M3 exclusively on local `m3`, branched from `main` at `4d8fb29`. M1 and M2 are on `main`. Keep every other branch untouched. No push, publication or merge is authorized.
 - M2 obligations for M3 and later:
   - SC-06 live half (S-083, S-085): OS-level refusal of worker network, credentials and writes outside the workspace; the offline test covers only the gateway-only route.
   - Learning entry (S-110): explicit and offered entry into learning sessions, and the bounded base-model fallback for messages the routing rules cannot place (ADR-0028); until then learning sessions are created by the runtime only.

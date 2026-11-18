@@ -42,3 +42,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0034](0034-reference-platforms-and-harness-extraction.md) Reference platforms and module-level extraction | D-04, D-27 / S-080 | Owner platforms, default extraction |
 | [0035](0035-headless-bridge-framing.md) Bounded length-prefixed bridge frames and turn correlation | D-04, D-10 / S-081a | Default |
 | [0036](0036-subscription-model-catalog.md) Subscription model discovery | D-33, INV-05, E6 / S-081g | Default |
+| [0037](0037-medium-and-high-reasoning-effort.md) Medium by default and high for escalation | D-34, SC-28, SC-31 / S-081i | Settled (owner) |

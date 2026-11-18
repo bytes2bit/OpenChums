@@ -17,11 +17,11 @@ in [AGENTS.md](../AGENTS.md); keep both in sync.
 | client-api | `crates/client-api` | The Client API (ADR-0027): WebSocket JSON-RPC endpoint, paired-client tokens, the per-Chum change feed and resumable event stream, the typed method table | No | §12, INV-04, INV-05, INV-07 |
 | client-sdk | `crates/client-sdk` | Typed Client API client over the protocol's method table: typed calls and errors, typed stream events | No | §12, INV-13 |
 | cli | `crates/cli` | `openchums`: local `init` pairing and foreground `start`; status, chat, tasks, approvals, grants, connectors, skills, usage and doctor over the Client API | No | §12, §15.3, INV-03, INV-04 |
-| runtime (daemon) | `crates/daemon` | `openchumsd` (thin binary over a library): config, logging, supervisor, composition root, restart recovery; the M1 acceptance scenarios SC-01 to SC-03 in `tests/scenarios.rs` | No | §4.2, §15, §16 |
+| runtime (daemon) | `crates/daemon` | `openchumsd` (thin binary over a library): config, logging, supervisor, composition root, restart recovery; M1 and M2 acceptance scenarios in `tests/scenarios.rs` and `tests/scenarios_m2.rs` | No | §4.2, §15, §16 |
 | testkit | `crates/testkit` | Fake clock and IDs, temp homes, scenario harness; `FakeConnector` (records calls; refusal, lost calls, slowness), `plain-mcp-server` (official SDK only) and `event-mcp-server` (event source); cross-crate and scenario tests | No | §16 |
 | repository tooling | `xtask/` | `check`, `deps`, `gen`, `check-commits` | No | PLAN §1 |
 | connectors | `connectors/files` (S-059); more in M7 | Builtin connectors, each an ordinary standard MCP server crate; Files reads, stages, creates and overwrites inside granted folders (ADR-0021) | No | §10.1, §11, D-05, INV-13 |
-| engine-codex (harness) | `harness/codex-api` (S-081b) | Separate Cargo workspace. Subscription quota parsing is imported, with agent loop and bridge pending | Yes (OpenAI) | D-04, E1–E6 |
+| Codex harness and headless bridge | `harness/codex-api`, `harness/bridge` | Separate workspace with subscription catalog discovery, quota and Responses decoding, and a signed-out stdio handshake. Authenticated turn loop and daemon adapter are pending. | No inference yet | D-04, E1–E6 |
 
 Rows whose location does not exist yet are introduced by the plan step that first needs them; nothing is
 pre-created.

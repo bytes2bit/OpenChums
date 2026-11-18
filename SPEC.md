@@ -356,6 +356,8 @@ These are the owner's model choices, not proof of exact backend IDs or subscript
 
 The router uses task/skill requirements, validation failures, explicit user requests and remaining budgets. It normally stays on the base, raises supported reasoning effort when useful, and selects Terra or Sol when the task needs their capability. It records why, caps escalation/retry work, and returns subsequent routine work to the base. Neither stronger-model usage nor low usage alone substitutes for successful task checks.
 
+**Reasoning effort** (ADR-0037). Start at `medium` and raise to `high` when warranted, across all three model roles. For an automatic escalation, use supported `medium` and record the reason if `high` is unavailable. Block before inference when the required model or exact effort is unavailable or outside this policy. Routine work requires `medium`. The highest effort the runtime requests is `high`.
+
 **No speed modes** `[OWNER]` (D-38). The runtime never requests fast, priority or similar speed modes (for example Ultrafast) for any model; they consume more subscription allowance and an unattended runtime gains little from lower latency. Engine requests use the standard tier, and a harness default that would enable such a mode is disabled at extraction.
 
 Each model has a bounded continuation for related work. A specialist receives a scoped brief, required inputs and output checks; it does not receive every conversation or repeatedly reread unrelated history. Its result returns to the owning session as a bounded, attributed result/artifact. If a specialist performs actions, ownership is explicitly handed off or a child task is created; sessions never concurrently own the same task or lease (INV-09).
@@ -768,7 +770,7 @@ Each scenario has an offline test using the fake engine/connectors or local buil
 | SC-28 | Routine work, then a task needing stronger reasoning or a specialist, then routine work | Base → supported effort/Terra or Sol → base; reason and combined budget recorded; Astra never selected; no duplicated task ownership | INV-09, INV-18 | M3 |
 | SC-29 | Repeated requests with the same model and eligible stable prefix, followed by changed task inputs and a prefix-version change | Offline tests preserve serialized prefix/order and scope; live replay measures provider cache reads or records unavailable telemetry, with misses/invalidations explained | INV-06, INV-17 | M4; live evidence required |
 | SC-30 | Raise effort, delegate to another model, return to base, then rotate | Bounded base continuation survives specialist work; no cross-model hit assumed; effort compatibility and rotation boundaries recorded; live cold/warm usage compared | INV-17, INV-18 | M4; live evidence required |
-| SC-31 | Subscription login expires, a configured model/effort is unavailable, or the provider limit is reached | Work reports a specific blocker; no account/provider/API billing switch; retries honor provider guidance | INV-05, INV-18 | M3; auth path also live |
+| SC-31 | Subscription login expires, a configured model or required effort is unavailable, or the provider limit is reached | Work reports a specific blocker; no account/provider/API billing switch; retries honor provider guidance | INV-05, INV-18 | M3; auth path also live |
 | SC-32 | Install an ordinary official-SDK MCP server with no OpenChums code | Standard discovery and calls work through the gateway with runtime-side policy metadata; no server or protocol fork | INV-01, INV-13, D-05 | M7 |
 
 ---
@@ -803,7 +805,7 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 | D-05 | Use standard MCP and official SDKs. No MCP fork/private dialect. Existing MCP servers remain usable; OpenChums connector helpers and metadata are optional layers. |
 | D-27 | Reference deployment targets Windows first and fully supports Linux. Verify E2 separately on each OS. Use the §4.3 fallback whenever worker isolation cannot be enforced (ADR-0034). |
 | D-33 | Initial provider is OpenAI, using an eligible ChatGPT subscription through retained Codex auth/transport. Other providers and API-key billing are outside initial scope. |
-| D-34 | Configurable `gpt-luna-6` base; dynamically raise supported reasoning effort and/or use GPT-6.1 Terra or GPT-6.2 Sol (ADR-0026) when needed. No Astra. Validate exact IDs and account access. |
+| D-34 | Configurable `gpt-luna-6` base; use `medium` effort by default and escalate up to `high` (ADR-0037) and/or use GPT-6.1 Terra or GPT-6.2 Sol (ADR-0026) when needed. No Astra. Validate exact IDs and account access. |
 | D-35 | OpenAI-tuned caching and bounded per-model continuations are required to reduce routine subscription usage. Measure actual behavior; never assume cross-model cache transfer or API discounts equal subscription quota savings. |
 | D-10 | The daemon, domain logic, store, gateway, connector host, builtin connectors and repository tooling are Rust (pinned toolchain, Cargo), like the extracted harness and headless bridge, which runs as a separate process over a versioned IPC contract using shared Rust types. Replaces the v0.5 TypeScript default (v0.6). |
 | D-36 | The agent that begins implementation chooses the repository structure after inspecting the harness, records the actual layout, dependency rules and commands in root `AGENTS.md`, and keeps them current. No fixed folder tree, package list or mandatory documentation move is prescribed. Routine layout decisions need no further owner approval. |
@@ -853,6 +855,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 owner clarification — reasoning effort (2026-11-18, S-081i)
+
+D-34 sets medium as the default and high as the ceiling. §7.5 and SC-31 distinguish an optional escalation from an exact requirement.
 
 ### v0.6 owner clarification — reference deployment platforms (S-080)
 

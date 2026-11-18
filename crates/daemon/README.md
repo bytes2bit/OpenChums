@@ -50,3 +50,8 @@ helper, the in-process `local_daemon` and the schema-checking RPC client).
 
 Scenarios: SC-01 (scheduled work runs with no client), SC-02 (killed mid-task, restarted, nothing lost),
 SC-03 (a duplicate event yields one task).
+`tests/scenarios_m2.rs` (S-077): SC-04 (an external write without a grant waits and alerts), SC-05 (a changed
+payload needs a new approval), SC-07 (injected tool output changes no grant and falls to ask, tainted),
+SC-08 (no tool returns a credential; none reaches a log, row, event or client), SC-09 (a matching grant on
+verified work executes and alerts at execution), each through the SDK with the fake engine calling the real
+gateway and a scripted in-process mail connector.

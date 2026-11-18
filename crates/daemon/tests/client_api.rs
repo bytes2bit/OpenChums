@@ -81,6 +81,7 @@ async fn runtime_chum_task_and_activity_methods_match_their_schemas() {
             "auth",
             "models",
             "cache",
+            "secrets",
             "connectors",
             "store",
             "clock"

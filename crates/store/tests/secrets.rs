@@ -122,3 +122,107 @@ fn inv_05_credentials_absent_from_every_home_byte_and_logs() {
         "token [REDACTED] leaked"
     );
 }
+#[test]
+fn without_a_passphrase_the_file_store_generates_a_private_key_and_reuses_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let (s, source) = open_file_secret_store(t.path(), None).unwrap();
+    assert_eq!(source, FileKeySource::KeyFile);
+    s.set("acct:mail:work", SECRET.as_bytes()).unwrap();
+    let key = t.path().join(SECRET_KEY_FILE);
+    assert_eq!(fs::metadata(&key).unwrap().permissions().mode() & 0o777, 0o600);
+    let first = fs::read_to_string(&key).unwrap();
+    let (again, _) = open_file_secret_store(t.path(), None).unwrap();
+    assert_eq!(again.get("acct:mail:work").unwrap().unwrap(), SECRET.as_bytes());
+    assert_eq!(
+        fs::read_to_string(&key).unwrap(),
+        first,
+        "the key is not replaced"
+    );
+    // The vault is still encrypted: the secret is in no file, the key alone is not the vault.
+    let bytes = all_bytes(t.path());
+    assert!(!bytes.windows(SECRET.len()).any(|b| b == SECRET.as_bytes()));
+    // A passphrase cannot open or replace a key-file store.
+    let refused = open_file_secret_store(t.path(), Some("correct horse battery staple"));
+    assert!(refused.err().unwrap().message().contains("generated key file"));
+    // A key others can read, or a damaged one, is refused rather than used.
+    fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(
+        open_file_secret_store(t.path(), None)
+            .err()
+            .unwrap()
+            .message()
+            .contains("chmod 600")
+    );
+    fs::write(&key, "not-a-key").unwrap();
+    fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(
+        open_file_secret_store(t.path(), None)
+            .err()
+            .unwrap()
+            .message()
+            .contains("damaged")
+    );
+}
+#[test]
+fn a_passphrase_store_never_gets_a_key_file() {
+    let t = tempfile::tempdir().unwrap();
+    let (s, source) = open_file_secret_store(t.path(), Some("correct horse battery staple")).unwrap();
+    assert_eq!(source, FileKeySource::Passphrase);
+    s.set("acct:mail:work", SECRET.as_bytes()).unwrap();
+    let missing = open_file_secret_store(t.path(), None);
+    assert!(
+        missing
+            .err()
+            .unwrap()
+            .message()
+            .contains("OPENCHUMS_SECRETS_PASSPHRASE")
+    );
+    assert!(!t.path().join(SECRET_KEY_FILE).exists());
+}
+#[test]
+fn the_keychain_counts_as_available_only_when_a_probe_round_trips() {
+    // A working keychain: the probe is saved, read back and deleted.
+    let working = || {
+        let calls = Arc::new(Mutex::new(Vec::<String>::new()));
+        let stored = Arc::new(Mutex::new(None::<String>));
+        let (c, s) = (calls.clone(), stored.clone());
+        let run: CommandRunner = Arc::new(move |_: &str, args: &[String], input: Option<&str>| {
+            c.lock().unwrap().push(args[0].clone());
+            let mut s = s.lock().unwrap();
+            let stdout = match args[0].as_str() {
+                "store" => {
+                    *s = input.map(str::to_owned);
+                    String::new()
+                }
+                "lookup" => s.clone().unwrap_or_default(),
+                _ => {
+                    *s = None;
+                    String::new()
+                }
+            };
+            CommandOutput { status: 0, stdout }
+        });
+        (run, calls, stored)
+    };
+    let (run, calls, stored) = working();
+    assert!(keychain_available(&run, "linux"));
+    assert_eq!(*calls.lock().unwrap(), ["store", "lookup", "clear"]);
+    assert!(stored.lock().unwrap().is_none(), "the probe is deleted");
+    // Installed but with no Secret Service: the tool answers, the save fails.
+    let no_service: CommandRunner = Arc::new(|_: &str, args: &[String], _: Option<&str>| CommandOutput {
+        status: if args[0] == "--version" { 0 } else { 1 },
+        stdout: if args[0] == "--version" {
+            "secret-tool 0.21".into()
+        } else {
+            String::new()
+        },
+    });
+    assert!(!keychain_available(&no_service, "linux"));
+    // A save that reports success but cannot be read back.
+    let forgetful: CommandRunner = Arc::new(|_: &str, _: &[String], _: Option<&str>| CommandOutput {
+        status: 0,
+        stdout: String::new(),
+    });
+    assert!(!keychain_available(&forgetful, "linux"));
+}

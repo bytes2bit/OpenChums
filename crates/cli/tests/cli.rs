@@ -522,6 +522,7 @@ async fn doctor_prints_every_health_check() {
         "auth",
         "models",
         "cache",
+        "secrets",
         "connectors",
         "store",
         "clock",
@@ -529,6 +530,11 @@ async fn doctor_prints_every_health_check() {
         assert!(out.contains(&format!("{name}: ")), "{out}");
     }
     assert!(out.contains("store: ok"), "{out}");
+    // Which secret store is open, and what protects it (ADR-0046).
+    assert!(
+        out.contains("secrets: ok — Secrets are in an encrypted file protected by your passphrase."),
+        "{out}"
+    );
     assert!(out.contains("cache: unsupported"), "{out}");
     // The exit status follows the checks: only a failing one fails the command.
     assert_eq!(r.is_err(), out.contains(": fail —"), "{out}");

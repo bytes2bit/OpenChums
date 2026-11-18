@@ -5,8 +5,9 @@ crate wires subsystem crates together.
 
 Public API: `Daemon::start(DaemonOptions)` prepares the home (`init_home`), takes `openchumsd.lock` (one
 daemon per home, §13), reads `config.toml` strictly (`Config`), opens, migrates and recovers the store,
-opens the secret store (`[secrets] store = auto | keychain | file`; the file passphrase comes from
-`OPENCHUMS_SECRETS_PASSPHRASE`), composes `ConnectorHost` (re-validates `installed` records, installs shipped
+opens the secret store (`[secrets] store = auto | keychain | file`; `auto` uses the keychain only if a probe
+round-trips; the file's key is `OPENCHUMS_SECRETS_PASSPHRASE` when set, otherwise a generated owner-only
+`secrets/key`, ADR-0046), composes `ConnectorHost` (re-validates `installed` records, installs shipped
 packages as `builtin`), `EventRouter` + `EventIntake`, `ConnectorRuntime` (own directory first in `PATH`),
 `ActionPipeline` (`chum.*` to runtime tools, other namespaces to live connectors) and the `Gateway`, then
 boots enabled connectors. It composes the `SessionManager` when `DaemonOptions.engine` is set (sessions get

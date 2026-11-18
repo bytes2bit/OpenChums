@@ -169,6 +169,75 @@ impl SecretStore for EncryptedFileSecretStore {
         Ok(self.vault.lock().expect("vault lock").entries.contains_key(key))
     }
 }
+/// The generated key beside the vault when no passphrase is used (ADR-0046).
+pub const SECRET_KEY_FILE: &str = "key";
+/// Where an encrypted file store's key came from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FileKeySource {
+    /// The owner's passphrase, supplied at start.
+    Passphrase,
+    /// A random key OpenChums generated, in a file only the owner can read.
+    KeyFile,
+}
+/// Opens the encrypted file store in `dir`. With a passphrase it is the key, as before. Without
+/// one, the key is a random 256-bit value in `dir/key`, created with the vault and readable only
+/// by the owner, so a start needs no input (ADR-0046). A vault created with a passphrase never
+/// gets a key file, and a vault with a key file refuses a passphrase, so neither can be confused.
+pub fn open_file_secret_store(
+    dir: impl AsRef<Path>,
+    passphrase: Option<&str>,
+) -> StoreResult<(EncryptedFileSecretStore, FileKeySource)> {
+    let dir = dir.as_ref();
+    let key_path = dir.join(SECRET_KEY_FILE);
+    if let Some(passphrase) = passphrase {
+        if key_path.exists() {
+            return Err(store_error(
+                "This secret store uses its generated key file, not a passphrase. Unset OPENCHUMS_SECRETS_PASSPHRASE.",
+            ));
+        }
+        return Ok((
+            EncryptedFileSecretStore::open(dir, passphrase)?,
+            FileKeySource::Passphrase,
+        ));
+    }
+    let key = if key_path.exists() {
+        read_key_file(&key_path)?
+    } else if dir.join("vault.json").exists() {
+        return Err(store_error(
+            "This secret store was created with a passphrase. Set OPENCHUMS_SECRETS_PASSPHRASE to open it.",
+        ));
+    } else {
+        let mut bytes = [0u8; 32];
+        rand::rng().fill_bytes(&mut bytes);
+        let key = hex::encode(bytes);
+        if !write_atomic(&key_path, key.as_bytes(), true, 0o600)? {
+            return Err(store_error(
+                "The secret store's key file appeared while it was being created.",
+            ));
+        }
+        key
+    };
+    Ok((EncryptedFileSecretStore::open(dir, &key)?, FileKeySource::KeyFile))
+}
+fn read_key_file(path: &Path) -> StoreResult<String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(path).map_err(io_error)?.permissions().mode();
+        if mode & 0o077 != 0 {
+            return Err(store_error(
+                "The secret store's key file can be read by other users. Restrict it with `chmod 600`.",
+            ));
+        }
+    }
+    let key = fs::read_to_string(path).map_err(io_error)?;
+    let key = key.trim();
+    if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(store_error("The secret store's key file is damaged."));
+    }
+    register_secret(key);
+    Ok(key.to_owned())
+}
 #[derive(Clone, Debug)]
 pub struct CommandOutput {
     pub status: i32,
@@ -334,11 +403,15 @@ impl SecretStore for KeychainSecretStore {
         Ok(self.get(key)?.is_some())
     }
 }
+/// Whether the OS keychain works: a probe entry must be saved, read back and deleted. The tool
+/// being installed is not enough; on Linux the Secret Service may be absent or disabled.
 pub fn keychain_available(run: &CommandRunner, platform: &str) -> bool {
-    let output = if platform == "darwin" {
-        run("security", &["help".into()], None)
-    } else {
-        run("secret-tool", &["--version".into()], None)
-    };
-    output.status == 0 || !output.stdout.is_empty()
+    const PROBE: &str = "openchums-keychain-probe";
+    let probe = KeychainSecretStore::new("probe", run.clone(), platform);
+    let saved = probe.command("set", "probe", Some(PROBE)).status == 0;
+    let read = saved && probe.command("get", "probe", None).stdout.trim() == PROBE;
+    if saved {
+        probe.command("delete", "probe", None);
+    }
+    read
 }

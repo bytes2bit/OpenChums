@@ -2,7 +2,8 @@
 //!
 //! Runs only with `OPENCHUMS_LIVE_ENGINE=1`. It uses the real bridge (`OPENCHUMS_LIVE_BRIDGE`, a
 //! release build) and the ChatGPT credentials the owner stored with `openchums signin` in a home
-//! that uses the file secret store (`OPENCHUMS_LIVE_HOME`, `OPENCHUMS_SECRETS_PASSPHRASE`). The
+//! that uses the file secret store (`OPENCHUMS_LIVE_HOME`; `OPENCHUMS_SECRETS_PASSPHRASE` only if
+//! the home was created with one, otherwise its generated key file is used, ADR-0046). The
 //! runtime on that home must be stopped. The bridge refreshes the stored credentials once before
 //! first use (`--refresh-first`), so the home keeps the rotated ones. Inputs are synthetic. The
 //! evidence record is written to `OPENCHUMS_LIVE_EVIDENCE` (default `target/s-085-evidence.json`)
@@ -32,12 +33,11 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
         return;
     }
     let home = std::path::PathBuf::from(env("OPENCHUMS_LIVE_HOME"));
+    let passphrase = std::env::var("OPENCHUMS_SECRETS_PASSPHRASE").ok();
     let secrets: Arc<dyn SecretStore> = Arc::new(
-        openchums_store::EncryptedFileSecretStore::open(
-            home.join("secrets"),
-            &env("OPENCHUMS_SECRETS_PASSPHRASE"),
-        )
-        .expect("the home's file secret store opens"),
+        openchums_store::open_file_secret_store(home.join("secrets"), passphrase.as_deref())
+            .expect("the home's file secret store opens")
+            .0,
     );
     let roles = [
         (

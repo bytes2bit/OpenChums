@@ -349,7 +349,7 @@ impl Daemon {
         let feed = ChangeFeed::new(raw.stream.clone(), clock.clone());
         let repos = publishing(raw, feed.clone());
 
-        let secrets = open_secrets(&home, &config, o.secrets_passphrase.as_deref(), &log)?;
+        let (secrets, secrets_kind) = open_secrets(&home, &config, o.secrets_passphrase.as_deref(), &log)?;
         // A test or embedder may supply an engine; otherwise the configured bridge is the engine
         // (ADR-0039, ADR-0041), with its state in the home's harness folder and its credentials in
         // the secret store.
@@ -651,6 +651,7 @@ impl Daemon {
                         clock: clock.clone(),
                         audit: repos.audit.clone(),
                         coordinator: Arc::downgrade(&coordinator),
+                        secrets_kind,
                     }),
                     action_control: Arc::new(PipelineDecisions(pipeline.clone())),
                 },
@@ -796,6 +797,30 @@ struct RuntimeHandle {
     clock: Arc<dyn Clock>,
     audit: Arc<dyn AuditLog>,
     coordinator: std::sync::Weak<Coordinator>,
+    secrets_kind: SecretsKind,
+}
+
+/// Which secret store the runtime opened, for `doctor` (ADR-0046).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SecretsKind {
+    Keychain,
+    File(FileKeySource),
+}
+
+fn secrets_check(kind: SecretsKind) -> HealthCheck {
+    match kind {
+        SecretsKind::Keychain => check("secrets", HealthStatus::Ok, "Secrets are in the OS keychain."),
+        SecretsKind::File(FileKeySource::Passphrase) => check(
+            "secrets",
+            HealthStatus::Ok,
+            "Secrets are in an encrypted file protected by your passphrase.",
+        ),
+        SecretsKind::File(FileKeySource::KeyFile) => check(
+            "secrets",
+            HealthStatus::Ok,
+            "Secrets are in an encrypted file whose generated key only your user can read. No working OS keychain was found; with one, set [secrets] store = \"keychain\".",
+        ),
+    }
 }
 
 fn check(name: &str, status: HealthStatus, detail: impl Into<String>) -> HealthCheck {
@@ -942,6 +967,7 @@ impl RuntimeControl for RuntimeHandle {
     fn health(&self) -> BoxFuture<'_, Vec<HealthCheck>> {
         Box::pin(async move {
             let mut out = self.engine_checks().await;
+            out.push(secrets_check(self.secrets_kind));
             out.push(match self.connectors.list() {
                 Ok(all) => {
                     let degraded: Vec<String> = all
@@ -1078,24 +1104,21 @@ fn open_secrets(
     config: &Config,
     passphrase: Option<&str>,
     log: &Logger,
-) -> Result<Arc<dyn SecretStore>, StartError> {
+) -> Result<(Arc<dyn SecretStore>, SecretsKind), StartError> {
     let installation = installation_id(home)?;
     let keychain = || -> Arc<dyn SecretStore> { Arc::new(KeychainSecretStore::system(&installation)) };
-    let file = |passphrase: Option<&str>| -> Result<Arc<dyn SecretStore>, StartError> {
-        let pass = passphrase.ok_or_else(|| {
-            StartError::new(
-                StartErrorKind::Secrets,
-                format!("The encrypted secret store needs its passphrase in {SECRETS_PASSPHRASE_ENV}."),
-            )
-        })?;
-        openchums_util::register_secret(pass);
-        let store = EncryptedFileSecretStore::open(&home.secrets, pass)
+    // Without a passphrase the store generates its own key (ADR-0046).
+    let file = |passphrase: Option<&str>| -> Result<(Arc<dyn SecretStore>, SecretsKind), StartError> {
+        if let Some(pass) = passphrase {
+            openchums_util::register_secret(pass);
+        }
+        let (store, source) = open_file_secret_store(&home.secrets, passphrase)
             .map_err(|e| StartError::new(StartErrorKind::Secrets, e.message()))?;
-        Ok(Arc::new(store))
+        Ok((Arc::new(store), SecretsKind::File(source)))
     };
-    let (kind, store) = match config.secrets.store {
-        SecretStoreKind::File => ("file", file(passphrase)?),
-        SecretStoreKind::Keychain => ("keychain", keychain()),
+    let (store, kind) = match config.secrets.store {
+        SecretStoreKind::File => file(passphrase)?,
+        SecretStoreKind::Keychain => (keychain(), SecretsKind::Keychain),
         SecretStoreKind::Auto => {
             let run: CommandRunner = Arc::new(run_command);
             let platform = if cfg!(target_os = "macos") {
@@ -1104,14 +1127,19 @@ fn open_secrets(
                 "linux"
             };
             if keychain_available(&run, platform) {
-                ("keychain", keychain())
+                (keychain(), SecretsKind::Keychain)
             } else {
-                ("file", file(passphrase)?)
+                file(passphrase)?
             }
         }
     };
-    log.info("secrets.opened", json!({"store": kind}));
-    Ok(store)
+    let (name, key) = match kind {
+        SecretsKind::Keychain => ("keychain", None),
+        SecretsKind::File(FileKeySource::Passphrase) => ("file", Some("passphrase")),
+        SecretsKind::File(FileKeySource::KeyFile) => ("file", Some("key_file")),
+    };
+    log.info("secrets.opened", json!({"store": name, "key": key}));
+    Ok((store, kind))
 }
 
 /// A stable identifier for this installation, created on first start; it names the keychain service.

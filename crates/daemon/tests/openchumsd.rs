@@ -191,9 +191,44 @@ fn an_invalid_configuration_stops_the_start_before_the_store_is_touched() {
 }
 
 #[test]
-fn the_encrypted_secret_store_needs_its_passphrase() {
+fn a_new_encrypted_store_generates_its_key_and_starts_again_without_input() {
     let temp = home_with_config(FILE_SECRETS);
-    let mut d = spawn(&temp.path().join("home"), false);
+    let home = temp.path().join("home");
+    // No passphrase: the store makes its own key, readable only by the owner (ADR-0046).
+    for _ in 0..2 {
+        let mut d = spawn(&home, false);
+        assert_eq!(d.wait_for("secrets.opened")["key"], "key_file");
+        d.wait_for("daemon.ready");
+        d.signal("TERM");
+        assert_eq!(d.exit().code(), Some(0), "{:#?}", d.seen);
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let key = home.join("secrets").join("key");
+    assert_eq!(
+        std::fs::metadata(&key).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let text = std::fs::read_to_string(&key).unwrap();
+    assert!(text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit()));
+}
+
+#[test]
+fn a_store_created_with_a_passphrase_still_needs_it() {
+    let temp = home_with_config(FILE_SECRETS);
+    let home = temp.path().join("home");
+    let mut d = spawn(&home, true);
+    assert_eq!(d.wait_for("secrets.opened")["key"], "passphrase");
+    d.wait_for("daemon.ready");
+    d.signal("TERM");
+    assert_eq!(d.exit().code(), Some(0));
+    // The vault exists once a secret is kept; the passphrase made its key.
+    openchums_core::SecretStore::set(
+        &openchums_store::EncryptedFileSecretStore::open(home.join("secrets"), PASSPHRASE).unwrap(),
+        "acct:test:one",
+        b"synthetic",
+    )
+    .unwrap();
+    let mut d = spawn(&home, false);
     let failed = d.wait_for("daemon.failed");
     assert_eq!(d.exit().code(), Some(2));
     assert_eq!(failed["reason"], "secrets");

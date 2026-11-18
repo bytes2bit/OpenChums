@@ -127,7 +127,8 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-085b | 3dd0ff1 | 2026-11-18 | Capabilities report how the catalog read ended (`discovery`: outcome, HTTP status, the catalog's own IDs without Astra; ADR-0044), the `models` health check says why a configured role is missing, and the live check records it. The first live run could not tell a failed read from an absent ID. 4 mutations killed. |
 | S-085c | e2d88db | 2026-11-18 | Catalog reads send `client_version=0.170.0`, the release line after the pin, instead of the crate's `0.0.0`. The Luna base defaults to the catalog ID `gpt-6-luna` (spec keeps the owner's name; ADR-0045). Both are unverified until the rerun. 2 mutations killed. |
 | S-085d | 195a4c8 | 2026-11-18 | Worker writes outside the workspace now fail inside the sandbox: the private tmpfs root and `/dev` are remounted read-only (ADR-0040 revision). The owner's rerun had shown `WRITE_OK` for `/tmp` with no host file. The sandbox test and the live SC-06 check now judge the worker's own output, which the live check reads from the workspace instead of the model's answer. 2 mutations killed. |
-| S-085e | (this) | 2026-11-18 | The bridge takes `--stdio --refresh-first` and refreshes the runtime's credentials once before first use (ADR-0041 revision). The live check passes it and requires the rotated credentials in the secret store, so a live run proves refresh on the real account. 3 mutations killed. |
+| S-085e | 965a255 | 2026-11-18 | The bridge takes `--stdio --refresh-first` and refreshes the runtime's credentials once before first use (ADR-0041 revision). The live check passes it and requires the rotated credentials in the secret store, so a live run proves refresh on the real account. 3 mutations killed. |
+| S-085f | (this) | 2026-11-18 | The secret store needs no passphrase (ADR-0046, §4.5 edit): `auto` uses the keychain only if a probe round-trips (on the owner's machine `secret-tool` exists but no Secret Service runs), and the file store generates an owner-only key in `secrets/key` unless `OPENCHUMS_SECRETS_PASSPHRASE` is set; passphrase and key-file vaults never mix. `doctor` gains a `secrets` check. The process test that required a passphrase for a new home now checks the generated key and keeps the refusal for a passphrase vault. 6 mutations killed. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
@@ -147,7 +148,7 @@ S-085 owner steps (Linux reference host, from the repository root):
 
 1. `cargo build --release --locked --manifest-path harness/Cargo.toml -p openchums-bridge` and `cargo build --release --locked -p openchums-cli`.
 2. Choose a home, for example `~/.openchums-live`. Run `target/release/openchums --home ~/.openchums-live init`, then add to its `config.toml`: `[secrets]` `store = "file"` and `[engine]` `bridge = "<absolute path>/harness/target/release/openchums-bridge"`.
-3. `export OPENCHUMS_SECRETS_PASSPHRASE=<a passphrase you choose>`, then `target/release/openchums --home ~/.openchums-live start` in one terminal.
+3. `target/release/openchums --home ~/.openchums-live start` in one terminal. No passphrase is needed: the file store generates its own key (ADR-0046).
 4. In another terminal, `target/release/openchums --home ~/.openchums-live signin`. Open the printed link, sign in to ChatGPT and enter the code. `openchums doctor` should then show `auth: ok` and `models: ok`.
 5. Stop the runtime (Ctrl-C), then run the live check: `OPENCHUMS_LIVE_ENGINE=1 OPENCHUMS_LIVE_HOME=~/.openchums-live OPENCHUMS_LIVE_BRIDGE=<absolute path>/harness/target/release/openchums-bridge cargo test -p openchums-testkit --test live_engine -- --nocapture`. It writes `target/s-085-evidence.json` (no credentials) for review and commit.
 

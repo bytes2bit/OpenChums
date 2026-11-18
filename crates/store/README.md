@@ -31,7 +31,9 @@ store thread or `spawn_blocking`.
 only version, base64 salt, nonce and authenticated ciphertext (the GCM tag is appended to ciphertext). Entire secret maps,
 including names, are encrypted. `KeychainSecretStore` injects a `CommandRunner`; `system` selects the installed
 OS tool. Values are base64 encoded and supplied through stdin, never command arguments. Errors redact registered
-secrets; file errors contain no filenames or payloads.
+secrets; file errors contain no filenames or payloads. `open_file_secret_store` opens the vault with a passphrase,
+or without one through a generated 256-bit key in `secrets/key` (0600; refused if others can read it), and never
+mixes the two (ADR-0046). `keychain_available` saves, reads back and deletes a probe entry.
 
 ## Dependencies
 

@@ -223,7 +223,7 @@ $OPENCHUMS_HOME/
     archive/sessions/<id>.jsonl.zst
 ```
 
-Secrets go to the OS keychain where one exists, otherwise to an encrypted file whose key is supplied at start. Backup and migration are a stop, a copy of this directory, and a start.
+Secrets go to the OS keychain where one works, otherwise to an encrypted file. Its key is a passphrase supplied at start or, by default, a random key the runtime generates and keeps beside it with owner-only access (ADR-0046). Backup and migration are a stop, a copy of this directory, and a start.
 
 ### 4.6 Stack `[OWNER]` (D-10)
 
@@ -727,7 +727,7 @@ Report routine token use over time for G2/SC-12 and separate cold/warm cache res
 
 ### 15.3 Observability
 
-Structured logs with secrets redacted. A per-task timeline (trigger, sessions, model/effort decisions, prefix version changes, tool calls, actions, alerts) reachable from any client. A `doctor` command checks the forked harness build, subscription auth/entitlements, model/effort mappings, cache capabilities, connectors, store and clock. It must distinguish unsupported cache telemetry from a measured miss.
+Structured logs with secrets redacted. A per-task timeline (trigger, sessions, model/effort decisions, prefix version changes, tool calls, actions, alerts) reachable from any client. A `doctor` command checks the forked harness build, subscription auth/entitlements, model/effort mappings, cache capabilities, the secret store (ADR-0046), connectors, store and clock. It must distinguish unsupported cache telemetry from a measured miss.
 
 ### 15.4 Retention `[DEFAULT]` (D-18)
 

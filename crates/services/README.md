@@ -26,12 +26,13 @@ Public API:
 - `SessionManager::new(SessionManagerDeps)` runs sessions (§7,
   [ADR-0023](../../docs/adr/0023-session-lifecycle-and-rotation.md)) over the `AgentEngine` and `SessionHost`
   ports. `create(NewSession)` starts the engine session, then stores the record and the task owner in one
-  transaction. `send(id, text, handlers)` runs a turn (the start-up context goes ahead of the first), counts
+  transaction. `send(id, text, handlers)` runs a turn (the start-up context, read from the store at that moment, goes
+  ahead of the first; ADR-0047), counts
   it and rotates at the continuation limit, returning `SessionTurn { result, rotated_to }`. `rotate(id)` gets
   a handoff note (or writes one from the task), starts the successor and switches records, task owner,
   foreground pointer and taint in one transaction. `park`, `resume`, `close` (releases task and foreground)
   and `archive` follow the session state moves; `ensure_live` rebuilds an active session's engine session
-  from the store (INV-07); `shutdown` stops every engine session and keeps the records.
+  from the store with its lineage's dialogue (INV-07); every start records the session's prefix version; `shutdown` stops every engine session and keeps the records.
 
 - `Coordinator::new(CoordinatorDeps)` is the task execution loop (§6,
   [ADR-0024](../../docs/adr/0024-coordinator-execution-loop.md)). `tick()` expires leases, promotes queued

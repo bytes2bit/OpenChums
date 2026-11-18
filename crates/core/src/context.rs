@@ -130,6 +130,10 @@ pub struct ContextInputs {
     pub session_kind: SessionKind,
     pub instructions: ContextInstructions,
     pub tool_schemas: Vec<ContextToolSchema>,
+    /// The engine sends the full schemas with every request (the bridge lists the gateway's tools as
+    /// functions), so the prefix names the tools instead of repeating their schemas. The schema hash
+    /// still covers the full schemas.
+    pub tools_listed_separately: bool,
     pub identity: ContextIdentity,
     pub policy: ContextPolicy,
     pub skills: Vec<ContextSkill>,
@@ -368,7 +372,9 @@ pub fn assemble_context(
             est,
         ),
     );
-    if input.session_kind == SessionKind::Conversation {
+    // The caller decides whose messages a session sees (ADR-0047): a conversation its lineage's dialogue,
+    // any other session only its own lineage's messages.
+    {
         let mut dialogue = input.dialogue.clone();
         dialogue.sort_by_key(|m| std::cmp::Reverse(m.seq));
         let mut chosen: Vec<String> = vec![];
@@ -408,8 +414,6 @@ pub fn assemble_context(
                 truncated,
             ),
         );
-    } else {
-        add(RecentDialogue, (String::new(), false));
     }
     let mut total: usize = sections.iter().map(|s| s.tokens).sum();
     for name in [RecentDialogue, Memories, TaskBrief] {
@@ -427,13 +431,25 @@ pub fn assemble_context(
     }
     let mut tools = input.tool_schemas.clone();
     tools.sort_by(|a, b| utf16_cmp(&a.name, &b.name));
-    let tools_value = serde_json::to_value(tools).expect("schemas");
+    let tools_value = serde_json::to_value(&tools).expect("schemas");
     let instructions = format!(
         "# Runtime instructions v{}\n{}",
         input.instructions.version,
         crate::grant::js_trim(&input.instructions.text)
     );
-    let tools_block = format!("# Tools\n{}", crate::canonical_json(&tools_value));
+    let tools_block = if input.tools_listed_separately {
+        let names: Vec<String> = tools.iter().map(|t| t.name.clone()).collect();
+        format!(
+            "# Tools\nYour tools come with each request: {}.",
+            if names.is_empty() {
+                "none".to_owned()
+            } else {
+                names.join(", ")
+            }
+        )
+    } else {
+        format!("# Tools\n{}", crate::canonical_json(&tools_value))
+    };
     let stable: Vec<_> = sections
         .iter()
         .filter(|s| matches!(s.name, Identity | Policy | SkillIndex) && !s.text.is_empty())

@@ -17,13 +17,17 @@ pub struct SessionManagerDeps {
     pub tasks: Arc<dyn TaskRepository>,
     pub chums: Arc<dyn ChumRepository>,
     pub responsibilities: Arc<dyn ResponsibilityRepository>,
+    /// The conversation log: a session starts from its lineage's dialogue (ADR-0047).
+    pub messages: Arc<dyn MessageRepository>,
+    /// The Chum's skills, for the skill index.
+    pub skills: Arc<dyn SkillStore>,
     pub engine: Arc<dyn AgentEngine>,
     pub host: Arc<dyn SessionHost>,
     pub ids: Arc<dyn IdGen>,
     pub clock: Arc<dyn Clock>,
     /// The configured model roles; each session starts on the router's choice (§7.5, ADR-0043).
     pub routing: RoutingConfig,
-    /// Where each choice is recorded (`ModelRoute`).
+    /// Where each choice is recorded (`ModelRoute`), and each session's prefix version.
     pub routes: Arc<dyn RoutingRepository>,
     pub limits: ContinuationLimits,
     pub budgets: ContextBudgets,
@@ -49,9 +53,27 @@ pub struct SessionTurn {
 
 struct Live {
     engine: Arc<dyn EngineSession>,
-    /// The changing part of the start-up context, sent ahead of the session's first turn.
-    pending: Option<String>,
+    /// What the changing part of the start-up context is built from, until the first turn sends it.
+    pending: Option<Pending>,
 }
+
+/// The changing part of the start-up context (task brief, memories, dialogue) is read from the store when
+/// the session's first turn is sent, not when the engine session starts: a rotation starts the successor
+/// before the turn that caused it has stored its reply (ADR-0047).
+struct Pending {
+    handoff: Option<HandoffNote>,
+    tools: Vec<ToolDescriptor>,
+}
+
+/// An engine session that started, with the prefix version its packet pinned.
+struct Started {
+    live: Live,
+    prefix_version: PrefixVersionId,
+}
+
+/// How many sessions back a lineage's dialogue is read (the session and those it replaced). Each one is
+/// bounded by the continuation limit, so the read is bounded too (INV-06).
+const MAX_LINEAGE: usize = 8;
 
 /// How long the engine's model list is reused before it is asked again.
 const MODELS_TTL_MS: i64 = 5 * 60 * 1000;
@@ -188,32 +210,41 @@ impl SessionManager {
         self.live.lock().expect("live sessions").contains_key(id)
     }
 
-    /// Open the session's environment and start its engine session from a fresh context packet.
-    async fn start_engine(&self, session: &Session, handoff: Option<&HandoffNote>) -> PortResult<Live> {
+    /// The messages of a session and of the sessions it replaced, oldest lineage first (ADR-0047).
+    fn lineage_messages(&self, session: &Session) -> PortResult<Vec<Message>> {
+        let mut out = self.d.messages.list_by_session(&session.id)?;
+        let mut previous = session.previous_session_id.clone();
+        for _ in 1..MAX_LINEAGE {
+            let Some(id) = previous else { break };
+            out.extend(self.d.messages.list_by_session(&id)?);
+            previous = self.d.sessions.get(&id)?.and_then(|s| s.previous_session_id);
+        }
+        Ok(out)
+    }
+
+    /// Route the session, open its environment and start its engine session from a fresh context packet
+    /// built from the store (§7.4), pinning the packet's prefix version (§7.6).
+    async fn start_engine(&self, session: &Session, handoff: Option<&HandoffNote>) -> PortResult<Started> {
         let chum = self.d.chums.get(&session.chum_id)?.ok_or_else(|| {
             err(
                 ErrorCode::NotFound,
                 format!("Chum {} does not exist.", session.chum_id),
             )
         })?;
-        let responsibilities = self.d.responsibilities.list_by_chum(&chum.id)?;
         let task = match &session.task_id {
             Some(id) => Some(self.task(id)?),
             None => None,
         };
-        let packet = session_context_packet(
-            &SessionContext {
-                session,
-                chum: &chum,
-                responsibilities: &responsibilities,
-                task: task.as_ref(),
-                handoff,
-                now: self.d.clock.now(),
-            },
-            self.d.budgets,
-        );
         let model = self.route(session, task.as_ref()).await?;
         let env = self.d.host.open(session)?;
+        let prepared = self.prepare(session, &chum, task.as_ref(), handoff, &env.tools);
+        let (packet, prefix_version) = match prepared {
+            Ok(p) => p,
+            Err(e) => {
+                self.d.host.close(&session.id);
+                return Err(e);
+            }
+        };
         let spec = SessionSpec {
             session_id: session.id.clone(),
             chum_id: session.chum_id.clone(),
@@ -229,15 +260,98 @@ impl SessionManager {
             cache_key: None,
         };
         match self.d.engine.start_session(spec).await {
-            Ok(engine) => Ok(Live {
-                engine: Arc::from(engine),
-                pending: (!packet.suffix.is_empty()).then_some(packet.suffix),
+            Ok(engine) => Ok(Started {
+                live: Live {
+                    engine: Arc::from(engine),
+                    pending: Some(Pending {
+                        handoff: handoff.cloned(),
+                        tools: env.tools,
+                    }),
+                },
+                prefix_version,
             }),
             Err(e) => {
                 self.d.host.close(&session.id);
                 Err(e)
             }
         }
+    }
+
+    /// The session's context packet as the store has it now.
+    fn packet(
+        &self,
+        session: &Session,
+        chum: &Chum,
+        task: Option<&Task>,
+        handoff: Option<&HandoffNote>,
+        tools: &[ToolDescriptor],
+    ) -> PortResult<ContextPacket> {
+        let responsibilities = self.d.responsibilities.list_by_chum(&chum.id)?;
+        let skills = self.d.skills.list(&chum.id, None)?;
+        let dialogue = self.lineage_messages(session)?;
+        Ok(session_context_packet(
+            &SessionContext {
+                session,
+                chum,
+                responsibilities: &responsibilities,
+                task,
+                handoff,
+                tools,
+                skills: &skills,
+                memories: &[],
+                dialogue: &dialogue,
+                now: self.d.clock.now(),
+            },
+            self.d.budgets,
+        ))
+    }
+
+    /// The changing part of a session's start-up context, read when its first turn is sent.
+    fn pending_context(&self, id: &SessionId, pending: &Pending) -> PortResult<String> {
+        let session = self.session(id)?;
+        let chum = self.d.chums.get(&session.chum_id)?.ok_or_else(|| {
+            err(
+                ErrorCode::NotFound,
+                format!("Chum {} does not exist.", session.chum_id),
+            )
+        })?;
+        let task = match &session.task_id {
+            Some(t) => Some(self.task(t)?),
+            None => None,
+        };
+        Ok(self
+            .packet(
+                &session,
+                &chum,
+                task.as_ref(),
+                pending.handoff.as_ref(),
+                &pending.tools,
+            )?
+            .suffix)
+    }
+
+    /// The session's context packet and its interned prefix version.
+    fn prepare(
+        &self,
+        session: &Session,
+        chum: &Chum,
+        task: Option<&Task>,
+        handoff: Option<&HandoffNote>,
+        tools: &[ToolDescriptor],
+    ) -> PortResult<(ContextPacket, PrefixVersionId)> {
+        let packet = self.packet(session, chum, task, handoff, tools)?;
+        let id = self
+            .d
+            .ids
+            .next::<PrefixVersionId>()
+            .map_err(|_| err(ErrorCode::Internal, "A prefix version id could not be generated."))?;
+        let version = self.d.routes.intern_prefix_version(&prefix_version_of(
+            &packet,
+            id,
+            &chum.id,
+            self.d.clock.now(),
+        ))?;
+        Ok((packet, version.id))
     }
 
     async fn stop_engine(&self, id: &SessionId, live: Option<Live>) {
@@ -284,8 +398,9 @@ impl SessionManager {
             .next::<SessionId>()
             .map_err(|_| err(ErrorCode::Internal, "A session id could not be generated."))?;
         let now = self.d.clock.now();
-        let session = plan_session(id, &req.chum_id, req.kind, task.as_ref(), None, now);
-        let live = self.start_engine(&session, None).await?;
+        let mut session = plan_session(id, &req.chum_id, req.kind, task.as_ref(), None, now);
+        let Started { live, prefix_version } = self.start_engine(&session, None).await?;
+        session.prefix_version_id = Some(prefix_version);
         let stored = self.d.tx.transaction(&mut || {
             if let Some(t) = &session.task_id {
                 let task = self.task(t)?;
@@ -318,7 +433,20 @@ impl SessionManager {
             ));
         }
         let handoff = self.inherited_handoff(&session)?;
-        let live = self.start_engine(&session, handoff.as_ref()).await?;
+        let Started { live, prefix_version } = self.start_engine(&session, handoff.as_ref()).await?;
+        if session.prefix_version_id.as_ref() != Some(&prefix_version) {
+            // The prefix changed while no engine session ran (a new skill or tool): the rebuilt session
+            // records its new version, a cache boundary (§7.6).
+            let recorded = self.d.tx.transaction(&mut || {
+                let mut current = self.session(id)?;
+                current.prefix_version_id = Some(prefix_version.clone());
+                self.d.sessions.update(&current)
+            });
+            if let Err(e) = recorded {
+                self.stop_engine(id, Some(live)).await;
+                return Err(e);
+            }
+        }
         self.live.lock().expect("live sessions").insert(id.clone(), live);
         Ok(())
     }
@@ -333,6 +461,19 @@ impl SessionManager {
                 .get_mut(id)
                 .ok_or_else(|| err(ErrorCode::Unavailable, format!("Session {id} is not running.")))?;
             (live.engine.clone(), live.pending.take())
+        };
+        let pending = match pending {
+            Some(p) => match self.pending_context(id, &p) {
+                Ok(context) => (!context.is_empty()).then_some(context),
+                Err(e) => {
+                    // Keep it for the next attempt: the context has not been sent.
+                    if let Some(live) = self.live.lock().expect("live sessions").get_mut(id) {
+                        live.pending = Some(p);
+                    }
+                    return Err(e);
+                }
+            },
+            None => None,
         };
         let turn_id = self
             .d
@@ -404,7 +545,8 @@ impl SessionManager {
             .map_err(|_| err(ErrorCode::Internal, "A session id could not be generated."))?;
         let now = self.d.clock.now();
         let mut next = plan_session(next_id, &old.chum_id, old.kind, task.as_ref(), Some(&old), now);
-        let live = self.start_engine(&next, Some(&note)).await?;
+        let Started { live, prefix_version } = self.start_engine(&next, Some(&note)).await?;
+        next.prefix_version_id = Some(prefix_version);
         let switched = self.d.tx.transaction(&mut || {
             // Re-read: the gateway may have tainted the old session since it was loaded.
             let current = self.session(id)?;

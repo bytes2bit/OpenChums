@@ -503,6 +503,8 @@ impl Daemon {
                 tasks: repos.tasks.clone(),
                 chums: repos.chums.clone(),
                 responsibilities: repos.responsibilities.clone(),
+                messages: repos.messages.clone(),
+                skills: repos.skills.clone(),
                 engine,
                 host: Arc::new(GatewaySessionHost {
                     home: home.clone(),
@@ -779,6 +781,7 @@ impl SessionHost for GatewaySessionHost {
                 ErrorEnvelope::new(ErrorCode::Internal, "A session workspace path is empty.")
                     .expect("non-empty message")
             })?,
+            tools: opened.surface.tools,
         })
     }
     fn close(&self, id: &SessionId) {

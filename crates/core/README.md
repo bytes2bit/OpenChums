@@ -62,8 +62,11 @@ Public API: exported from `src/lib.rs`:
   `plan_session` starts an `active` record, tainted for untrusted task input or a tainted predecessor;
   `needs_rotation(&session, last_input_tokens, limits)`; `HANDOFF_REQUEST`, `parse_handoff_note` (first JSON
   object, bounded fields) and `fallback_handoff_note(task)`; `session_context_packet(&SessionContext, budgets)`
-  builds the start-up packet (instructions, identity, task brief with the handoff note) until S-090. The
-  `SessionHost` port opens a session's workspace and gateway endpoint (`SessionEnvironment`).
+  builds the start-up packet (ADR-0047): instructions, tool names, identity, `policy_summary(tools)` and the
+  skill index in the prefix; task brief with the handoff note, memories and `session_lineage_dialogue` in the
+  suffix; `prefix_version_of` gives the `PromptPrefixVersion` to intern. The prefix serialization is pinned by
+  `src/snapshots/session_prefix.txt`. The `SessionHost` port opens a session's workspace and gateway endpoint
+  (`SessionEnvironment`, with the pinned tools).
 - Coordinator rules (`coordinator.rs`, ADR-0024): `task_lease_names` reads the needed leases from the task
   input's `leases`; `may_promote` (queued, Chum not paused, batch window closed via `task_not_before`);
   `is_startable` (ready, or blocked on a lease or `no_engine_block()`); `turn_verdict` maps a finished

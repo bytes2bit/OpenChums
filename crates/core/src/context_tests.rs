@@ -16,6 +16,7 @@ fn base() -> ContextInputs {
                 json!({"name":"chum.memory.search","description":"Search memory","inputSchema":{"type":"object"}}),
             ),
         ],
+        tools_listed_separately: false,
         identity: ContextIdentity {
             chum_name: "Ledger".into(),
             profile: "Helps with the warehouse quantity report.".into(),
@@ -136,35 +137,72 @@ fn inv_06_packet_size_independent_of_history_length() {
     assert_eq!(assemble(&big).assembled_tokens, assemble(&small).assembled_tokens);
 }
 #[test]
-fn recent_dialogue_chronological_and_conversation_only() {
-    let mut i = base();
-    i.session_kind = SessionKind::Conversation;
-    i.dialogue = (0..2000)
-        .map(|n| ContextDialogue {
-            seq: n + 1,
-            role: MessageRole::User,
-            text: format!("message {} {}", n + 1, huge(3)),
-        })
-        .collect();
-    let p = assemble(&i);
-    let text = &p
-        .sections
-        .iter()
-        .find(|s| s.name == SectionName::RecentDialogue)
-        .unwrap()
-        .text;
-    assert!(text.contains("message 2000 "));
-    assert!(!text.contains("message 1 "));
-    assert!(text.find("message 1999 ").unwrap() < text.find("message 2000 ").unwrap());
-    i.session_kind = SessionKind::Task;
-    assert_eq!(
-        assemble(&i)
+fn recent_dialogue_is_chronological_bounded_and_rendered_for_any_kind() {
+    // Which messages a session sees is the caller's choice (ADR-0047); assembly keeps the newest that fit,
+    // oldest first, for every session kind.
+    for kind in [
+        SessionKind::Conversation,
+        SessionKind::Task,
+        SessionKind::Maintenance,
+    ] {
+        let mut i = base();
+        i.session_kind = kind;
+        i.dialogue = (0..2000)
+            .map(|n| ContextDialogue {
+                seq: n + 1,
+                role: MessageRole::User,
+                text: format!("message {} {}", n + 1, huge(3)),
+            })
+            .collect();
+        let p = assemble(&i);
+        let section = p
             .sections
             .iter()
             .find(|s| s.name == SectionName::RecentDialogue)
-            .unwrap()
-            .text,
-        ""
+            .unwrap();
+        let text = &section.text;
+        assert!(text.contains("message 2000 "), "{kind:?}");
+        assert!(!text.contains("message 1 "), "{kind:?}");
+        assert!(text.find("message 1999 ").unwrap() < text.find("message 2000 ").unwrap());
+        assert!(section.truncated);
+        assert!(section.tokens <= DEFAULT_CONTEXT_BUDGETS.recent_dialogue);
+        assert!(p.suffix.contains("message 2000 ") && !p.prefix.contains("message 2000 "));
+        i.dialogue.clear();
+        let empty = assemble(&i);
+        let section = empty
+            .sections
+            .iter()
+            .find(|s| s.name == SectionName::RecentDialogue)
+            .unwrap();
+        assert_eq!(section.text, "");
+    }
+}
+#[test]
+fn inv_17_tools_listed_separately_are_named_but_hashed_in_full() {
+    let full = assemble(&base());
+    let mut i = base();
+    i.tools_listed_separately = true;
+    let named = assemble(&i);
+    assert!(
+        named
+            .prefix
+            .contains("Your tools come with each request: chum.memory.search, files.read."),
+        "{}",
+        named.prefix
+    );
+    assert!(!named.prefix.contains("Read a granted file"));
+    assert!(full.prefix.contains("Read a granted file"));
+    assert_eq!(
+        named.fingerprint.tool_schema_hash,
+        full.fingerprint.tool_schema_hash
+    );
+    // A changed schema behind an unchanged name still changes the recorded version.
+    i.tool_schemas[0].description = "Read a granted file, now with ranges".into();
+    let changed = assemble(&i);
+    assert_eq!(changed.prefix, named.prefix);
+    assert_ne!(
+        changed.fingerprint.tool_schema_hash,
+        named.fingerprint.tool_schema_hash
     );
 }
 #[test]

@@ -339,10 +339,10 @@ Built by plain code for every session start and every rotation. Default budgets 
 | Skill index | Name and description of candidate skills; full text loads on demand | 400 |
 | Task brief | Objective, scope, state, blockers, budget, handoff note | 1,200 |
 | Memories | Retrieved records with labels and provenance | 1,200 |
-| Recent dialogue | Conversation sessions only | 2,000 |
+| Recent dialogue | The session's lineage: its own messages and those of the sessions it replaced (ADR-0047) | 2,000 |
 | **Total** | Excluding task inputs, which are referenced as artifacts | **6,000** |
 
-Rules: large artifacts are referenced, never inlined. Tool outputs are truncated with a retrieval handle. A file a connector returns as an embedded resource is staged: the gateway stores it as an artifact of the session's Chum and the session receives a reference (ADR-0021). Exact rules, calculations and validation examples live in skill files and artifacts, not in summaries. Complete history is never cloned into a session. Stable, version-pinned identity/instructions, policy summary, skill index and tool schemas precede changing task inputs and retrieved context (§7.6). This is an assembly budget; the full request budget also counts transport instructions, tool schemas, loaded skill content and tool/input payloads (§15.2).
+Rules: large artifacts are referenced, never inlined. Tool outputs are truncated with a retrieval handle. A file a connector returns as an embedded resource is staged: the gateway stores it as an artifact of the session's Chum and the session receives a reference (ADR-0021). Exact rules, calculations and validation examples live in skill files and artifacts, not in summaries. Complete history is never cloned into a session. Stable, version-pinned identity/instructions, policy summary, skill index and tool schemas precede changing task inputs and retrieved context (§7.6). `[DEFAULT]` (ADR-0047): the prefix names the session's tools while the engine sends their schemas with each request; every start records the packet's prefix version; the changing part is read from the store when the session's first turn is sent. This is an assembly budget; the full request budget also counts transport instructions, tool schemas, loaded skill content and tool/input payloads (§15.2).
 
 ### 7.5 Dynamic models and reasoning `[OWNER]` (D-34)
 
@@ -856,6 +856,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — session start-up context (2026-11-18, S-090)
+
+§7.4's recent dialogue row was limited to conversation sessions. ADR-0047 gives every session its lineage's dialogue (a task session only its own messages), names tools in the prefix while their schemas travel with each request, records a prefix version at every start and reads the changing part at the first turn.
 
 ### v0.6 clarification — resuming after a subscription limit (2026-11-18, S-084e)
 

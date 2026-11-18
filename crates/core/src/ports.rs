@@ -232,6 +232,9 @@ pub trait EngineSession: Send + Sync {
 pub struct SessionEnvironment {
     pub gateway: GatewayEndpoint,
     pub workspace_dir: NonEmpty,
+    /// The tools the gateway pinned for the session (its capability surface), for the context packet's
+    /// tool list and policy summary (§7.4, §7.6).
+    pub tools: Vec<crate::ToolDescriptor>,
 }
 pub trait SessionHost: Send + Sync {
     /// Prepare the session's workspace and open its gateway endpoint with a fresh token.

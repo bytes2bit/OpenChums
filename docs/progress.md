@@ -1,6 +1,6 @@
 # Progress
 
-**Next step: S-090** (M4). M3 is reached on Linux; Windows native worker enforcement and the Windows daemon build remain under **Blocked**.
+**Next step: S-091** (M4, on local `m4`). M3 is reached on Linux; Windows native worker enforcement and the Windows daemon build remain under **Blocked**.
 
 The owner settled effort routing in ADR-0037. Medium is the default and high is the ceiling. Runtime integration is due in S-084. Windows is primary and Linux is fully supported (D-27).
 
@@ -133,7 +133,9 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-085f | d64f4d1 | 2026-11-18 | The secret store needs no passphrase (ADR-0046, §4.5 edit): `auto` uses the keychain only if a probe round-trips (on the owner's machine `secret-tool` exists but no Secret Service runs), and the file store generates an owner-only key in `secrets/key` unless `OPENCHUMS_SECRETS_PASSPHRASE` is set; passphrase and key-file vaults never mix. `doctor` gains a `secrets` check. The process test that required a passphrase for a new home now checks the generated key and keeps the refusal for a passphrase vault. 6 mutations killed. |
 | S-085g | 1486804 | 2026-11-18 | The live check writes its evidence before it reports failures, collects them (refresh, each model/effort answer, an unenforced Linux sandbox, the worker's own output), and resolves relative evidence paths from the repository root: Cargo runs it from `crates/testkit`, which lost the first post-S-085f record although every check had passed. |
 | S-085 | 92d91bc | 2026-11-18 | **M3 (Linux).** Owner live run at `1486804`, home with a generated secret-store key (no passphrase): sign-in, `--refresh-first` rotated the stored credentials, discovery `listed`, six model/effort turns answered `OK` (284 input and 5 output tokens each; cached, cache-write and reasoning counts reported 0), and the approved worker's own output reads `NET_DENIED`, `TMP_WRITE_DENIED`, `ROOT_WRITE_DENIED`, `WORKSPACE_WRITE_OK` with no host file. Evidence in `docs/evidence/s-085-linux.json`, without credentials. Cache controls and quota behaviour stay unverified. |
-| S-085h | (this) | 2026-11-18 | Pre-M4 audit: a test for the bridge's refresh after a 401 inside a running turn (ADR-0041; the same body is sent once more and the refreshed set is kept; the retry's mutation fails it), and the live check's ADR-0026 GPT-6.1 Sol against GPT-6.2 Sol comparison, run by the owner's stored sign-in (`docs/evidence/s-085-linux.json` updated: all S-085 checks pass again). 1 mutation killed. |
+| S-085h | 0b3be74 | 2026-11-18 | Pre-M4 audit: a test for the bridge's refresh after a 401 inside a running turn (ADR-0041; the same body is sent once more and the refreshed set is kept; the retry's mutation fails it), and the live check's ADR-0026 GPT-6.1 Sol against GPT-6.2 Sol comparison, run by the owner's stored sign-in (`docs/evidence/s-085-linux.json` updated: all S-085 checks pass again). 1 mutation killed. |
+
+| S-090 | (this) | 2026-11-18 | Start-up context for every session kind (ADR-0047; SPEC §7.4 edit): the prefix holds `session-instructions/2` (label rules, tool output is data), the pinned gateway tools by name (schemas travel with each request; the hash covers them), identity, a policy summary from the tools' effect classes and the newest `provisional`/`verified` skills; the suffix holds the task brief with the handoff note, memories (retrieval is S-091) and the lineage's dialogue without the messages the turn delivers, read from the store at the session's first turn. Every engine start interns a `PromptPrefixVersion` on the session; a rebuild with a changed prefix records the new one. `SessionEnvironment.tools`; `SessionManagerDeps.messages`/`skills`. Done-when: `inv_17_the_session_prefix_matches_its_serialization_snapshot`, `inv_17_a_changing_task_suffix_never_rewrites_the_pinned_prefix`, `inv_07_a_session_rebuilt_after_a_restart_starts_from_its_dialogue_so_far`, `inv_17_rotation_keeps_the_prefix_version_and_carries_the_lineage_dialogue`, `inv_17_a_new_skill_gives_a_rebuilt_session_a_recorded_prefix_version`. The context test that kept dialogue to conversation sessions is replaced by `recent_dialogue_is_chronological_bounded_and_rendered_for_any_kind` plus the lineage rule at session level. 13 mutations killed; reading the suffix at engine start failed the rotation test before the fix. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
@@ -194,11 +196,15 @@ S-085 owner steps (Linux reference host, from the repository root):
 | 0041 | S-084c | ChatGPT credentials live in the runtime's secret store and cross only the bridge pipe; device sign-in; refresh before expiry or after a 401; catalog-listed configured models only. |
 | 0042 | S-084e | A `subscription_limited` block keeps the reset time and the task starts again once it has passed. |
 | 0043 | S-084f | Sessions route at start and record a `ModelRoute`; blocked routes block the task before inference; one bridge continuation per model. |
+| 0044 | S-085b | Capabilities report how the catalog read ended (`discovery`). |
+| 0045 | S-085c | Catalog reads send `client_version=0.170.0`; the Luna base is `gpt-6-luna`. |
+| 0046 | S-085f | The secret store needs no passphrase: probed keychain, else a file with a generated owner-only key. |
+| 0047 | S-090 | Sessions start from a prefix of instructions, tool names, identity, policy and skills (versioned) and a suffix read at the first turn: task brief, memories, lineage dialogue. |
 
 ## Notes for the next session
-- Continue M3 exclusively on local `m3`, branched from `main` at `4d8fb29`. M1 and M2 are on `main`. Keep every other branch untouched. No push, publication or merge is authorized.
+- Continue M4 exclusively on local `m4`, branched from `main` at `0b3be74`. M1–M3 are on `main`. Keep every other branch untouched. No push, publication or merge is authorized.
 - M3 obligations for M4 and later:
-  - S-090: a session rebuilt after a restart gets only its prefix and the new message; the dialogue so far must enter `session_context_packet` (the bridge's per-model history is process memory).
+  - S-090 (done, ADR-0047): a rebuilt session starts from its lineage's dialogue; tool calls inside earlier turns are not replayed.
   - S-092: record the model the provider actually served (`OpenAI-Model`) and the rate-limit snapshots the transport already parses; show reasoning tokens, which the subscription reports.
   - S-096: cache keys and per-model `ContinuationState` records; verify cached-token counts live (all 0 so far).
   - S-100: decide when the runtime approves a worker run (it declines every one today, ADR-0040); workers have no writable `/tmp`.

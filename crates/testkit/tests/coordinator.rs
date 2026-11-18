@@ -20,6 +20,7 @@ impl SessionHost for Host {
                 "token": "test-token-not-real-0002"}))
             .unwrap(),
             workspace_dir: NonEmpty::new(format!("/tmp/ws/{}", session.id)).unwrap(),
+            tools: vec![],
         })
     }
     fn close(&self, _: &SessionId) {}
@@ -71,6 +72,8 @@ impl Rig {
             tasks: self.sc.repos.tasks.clone(),
             chums: self.sc.repos.chums.clone(),
             responsibilities: self.sc.repos.responsibilities.clone(),
+            messages: self.sc.repos.messages.clone(),
+            skills: self.sc.repos.skills.clone(),
             engine: Arc::new(self.engine.clone()),
             host: Arc::new(Host),
             ids: self.sc.ids.clone(),

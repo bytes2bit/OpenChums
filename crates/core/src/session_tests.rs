@@ -133,6 +133,10 @@ fn the_start_up_packet_carries_identity_task_and_handoff() {
             responsibilities: &[],
             task: Some(&t),
             handoff: Some(&note),
+            tools: &[],
+            skills: &[],
+            memories: &[],
+            dialogue: &[],
             now: at(1_794_895_200_000),
         },
         DEFAULT_CONTEXT_BUDGETS,
@@ -156,9 +160,238 @@ fn the_start_up_packet_carries_identity_task_and_handoff() {
             responsibilities: &[],
             task: None,
             handoff: Some(&note),
+            tools: &[],
+            skills: &[],
+            memories: &[],
+            dialogue: &[],
             now: at(1),
         },
         DEFAULT_CONTEXT_BUDGETS,
     );
     assert!(packet.suffix.contains("3 of 5 statements matched"));
+}
+
+fn tool(name: &str, effect: Option<&str>) -> ToolDescriptor {
+    let mut v = json!({"name":name,"description":format!("The {name} tool"),
+        "inputSchema":{"type":"object","properties":{"path":{"type":"string"}}}});
+    if let Some(e) = effect {
+        v["effect"] = json!(e);
+    }
+    serde_json::from_value(v).unwrap()
+}
+fn tools() -> Vec<ToolDescriptor> {
+    vec![
+        tool("files.read", Some("read")),
+        tool("chum.memory.propose", Some("internal")),
+        tool("files.overwrite", Some("external.irreversible")),
+        tool("mail.send", None),
+    ]
+}
+fn skill(name: &str, version: u64, status: &str) -> SkillVersion {
+    serde_json::from_value(json!({"chumId":"chum_000001","name":name,"version":version,
+        "contentHash":"b".repeat(64),"status":status,"meta":{"description":format!("{name} v{version}"),
+        "inputs":[],"outputs":[],"checks":[],"neededTools":[],"statusHistory":[],"provenance":[]},
+        "createdAt":0}))
+    .unwrap()
+}
+fn memory(id: u32, statement: &str, label: &str) -> MemoryRecord {
+    serde_json::from_value(
+        json!({"id":format!("mem_{id:06}"),"chumId":"chum_000001","kind":"fact",
+        "subjectKey":format!("report.fact{id}"),"statement":statement,"epistemic":label,
+        "provenance":[{"kind":"session","ref":"ses_000009"}],"scope":"chum","createdAt":0}),
+    )
+    .unwrap()
+}
+fn message(seq: u64, role: &str, text: &str) -> Message {
+    serde_json::from_value(
+        json!({"id":format!("msg_{seq:06}"),"chumId":"chum_000001","seq":seq,
+        "sessionId":"ses_000001","role":role,"content":{"text":text},"createdAt":0}),
+    )
+    .unwrap()
+}
+
+struct Parts {
+    task: Task,
+    note: HandoffNote,
+    tools: Vec<ToolDescriptor>,
+    skills: Vec<SkillVersion>,
+    memories: Vec<MemoryRecord>,
+    dialogue: Vec<Message>,
+    now: EpochMs,
+}
+fn parts() -> Parts {
+    Parts {
+        task: task(json!({})),
+        note: HandoffNote {
+            goal: "Reconcile March".into(),
+            state: "3 of 5 statements matched".into(),
+            decisions: vec![],
+            open_questions: vec![],
+        },
+        tools: tools(),
+        skills: vec![
+            skill("bank-reconcile", 1, "verified"),
+            skill("bank-reconcile", 2, "provisional"),
+            skill("old-report", 1, "retired"),
+            skill("drafty", 1, "draft"),
+        ],
+        memories: vec![memory(1, "Statements arrive on the 3rd.", "observed")],
+        dialogue: vec![
+            message(1, "user", "Which bank is it?"),
+            message(2, "chum", "The cooperative bank."),
+        ],
+        now: at(1_794_895_200_000),
+    }
+}
+fn packet_of(p: &Parts, kind: SessionKind) -> ContextPacket {
+    let c = chum();
+    let s = plan_session(
+        sid(1),
+        &c.id,
+        kind,
+        (kind == SessionKind::Task).then_some(&p.task),
+        None,
+        at(1),
+    );
+    session_context_packet(
+        &SessionContext {
+            session: &s,
+            chum: &c,
+            responsibilities: &[],
+            task: (kind == SessionKind::Task).then_some(&p.task),
+            handoff: Some(&p.note),
+            tools: &p.tools,
+            skills: &p.skills,
+            memories: &p.memories,
+            dialogue: &p.dialogue,
+            now: p.now,
+        },
+        DEFAULT_CONTEXT_BUDGETS,
+    )
+}
+
+/// The serialized prefix for fixed inputs. A change here changes every Chum's prefix version and cold-starts
+/// its provider cache (§7.6), so it must be deliberate: update the snapshot and the serialization version.
+const PREFIX_SNAPSHOT: &str = include_str!("snapshots/session_prefix.txt");
+
+#[test]
+fn inv_17_the_session_prefix_matches_its_serialization_snapshot() {
+    let packet = packet_of(&parts(), SessionKind::Task);
+    assert_eq!(packet.prefix, PREFIX_SNAPSHOT.trim_end_matches('\n'));
+    assert_eq!(packet.fingerprint.prefix_hash, crate::sha256_hex(&packet.prefix));
+}
+
+#[test]
+fn inv_17_a_changing_task_suffix_never_rewrites_the_pinned_prefix() {
+    let base = parts();
+    let first = packet_of(&base, SessionKind::Task);
+    let mut changed = parts();
+    changed.task.state = TaskState::WaitingInput;
+    changed.task.title = Title::new("Reconcile April statements").unwrap();
+    changed.note.state = "5 of 5 statements matched".into();
+    changed.memories = vec![memory(2, "The fee is expected.", "user_stated")];
+    changed.dialogue.push(message(3, "user", "Thanks."));
+    changed.dialogue.push(message(4, "chum", "You're welcome."));
+    changed.now = at(1_794_981_600_000);
+    let second = packet_of(&changed, SessionKind::Task);
+    assert_ne!(second.suffix, first.suffix);
+    assert_eq!(second.prefix, first.prefix);
+    assert_eq!(second.fingerprint, first.fingerprint);
+    for moving in [
+        "Reconcile",
+        "statements matched",
+        "Statements arrive",
+        "cooperative bank",
+        "2026-11-",
+    ] {
+        assert!(!first.prefix.contains(moving), "{moving} leaked into the prefix");
+        assert!(
+            first.suffix.contains(moving),
+            "{moving} is missing from the suffix"
+        );
+    }
+    let id = PrefixVersionId::new("pfx_000001").unwrap();
+    assert_eq!(
+        prefix_version_of(&first, id.clone(), &chum().id, at(1)),
+        prefix_version_of(&second, id, &chum().id, at(1))
+    );
+}
+
+#[test]
+fn inv_17_tools_skills_and_instructions_make_a_new_prefix_version() {
+    let id = || PrefixVersionId::new("pfx_000001").unwrap();
+    let version = |p: &Parts| prefix_version_of(&packet_of(p, SessionKind::Task), id(), &chum().id, at(1));
+    let base = version(&parts());
+    let mut p = parts();
+    p.tools.pop();
+    let fewer = version(&p);
+    assert_ne!(fewer.tool_schema_hash, base.tool_schema_hash);
+    let mut p = parts();
+    p.tools[0].description = "Reads a granted file by range".into();
+    assert_ne!(version(&p).tool_schema_hash, base.tool_schema_hash);
+    let mut p = parts();
+    p.skills.push(skill("bank-reconcile", 3, "verified"));
+    assert_ne!(version(&p).profile_hash, base.profile_hash);
+    assert_eq!(version(&p).tool_schema_hash, base.tool_schema_hash);
+    let mut p = parts();
+    p.task.skill_pin = Some(serde_json::from_value(json!({"name":"bank-reconcile","version":1})).unwrap());
+    assert_ne!(version(&p).skill_pins, base.skill_pins);
+    assert_eq!(
+        base.instructions_hash,
+        crate::sha256_hex(format!(
+            "# Runtime instructions v{SESSION_INSTRUCTIONS_VERSION}\n{SESSION_INSTRUCTIONS}"
+        ))
+    );
+}
+
+#[test]
+fn the_packet_carries_policy_skills_memories_and_the_dialogue_so_far() {
+    let p = parts();
+    let packet = packet_of(&p, SessionKind::Conversation);
+    assert!(
+        packet
+            .prefix
+            .contains("Without asking: chum.memory.propose, files.read."),
+        "{}",
+        packet.prefix
+    );
+    assert!(
+        packet
+            .prefix
+            .contains("Needs the user's approval or a standing grant: files.overwrite, mail.send.")
+    );
+    assert!(
+        packet
+            .prefix
+            .contains("bank-reconcile@2 [provisional]: bank-reconcile v2")
+    );
+    assert!(!packet.prefix.contains("bank-reconcile@1"));
+    assert!(!packet.prefix.contains("old-report") && !packet.prefix.contains("drafty"));
+    assert!(
+        packet
+            .prefix
+            .contains("chum.memory.propose, files.overwrite, files.read, mail.send")
+    );
+    assert!(
+        packet
+            .suffix
+            .contains("[observed] Statements arrive on the 3rd. — session ses_000009")
+    );
+    let dialogue = packet.suffix.find("User: Which bank is it?").unwrap();
+    assert!(dialogue < packet.suffix.find("You: The cooperative bank.").unwrap());
+}
+
+#[test]
+fn adr_0047_the_lineage_dialogue_leaves_out_messages_the_next_turn_delivers() {
+    let answered = [message(1, "user", "a"), message(2, "chum", "b")];
+    assert_eq!(session_lineage_dialogue(&answered).len(), 2);
+    let mut waiting = answered.to_vec();
+    waiting.push(message(4, "user", "d"));
+    waiting.insert(0, message(3, "user", "c"));
+    let seen: Vec<_> = session_lineage_dialogue(&waiting)
+        .into_iter()
+        .map(|d| d.seq)
+        .collect();
+    assert_eq!(seen, [1, 2]);
+    assert!(session_lineage_dialogue(&[message(1, "user", "only")]).is_empty());
 }

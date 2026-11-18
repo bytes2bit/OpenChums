@@ -272,6 +272,7 @@ mod tests {
                 .iter()
                 .map(|t| serde_json::from_value(listed_schema(t)).unwrap())
                 .collect(),
+            tools_listed_separately: false,
             identity: crate::ContextIdentity {
                 chum_name: "Ada".into(),
                 profile: String::new(),

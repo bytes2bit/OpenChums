@@ -26,6 +26,7 @@ impl SessionHost for Host {
                 "token": "test-token-not-real-0001"}))
             .unwrap(),
             workspace_dir: NonEmpty::new(format!("/tmp/ws/{}", session.id)).unwrap(),
+            tools: vec![],
         })
     }
     fn close(&self, id: &SessionId) {
@@ -127,6 +128,8 @@ impl Rig {
             tasks: self.sc.repos.tasks.clone(),
             chums: self.sc.repos.chums.clone(),
             responsibilities: self.sc.repos.responsibilities.clone(),
+            messages: self.sc.repos.messages.clone(),
+            skills: self.sc.repos.skills.clone(),
             engine: self.engine.clone(),
             host: self.host.clone(),
             ids: self.sc.ids.clone(),
@@ -431,4 +434,134 @@ async fn shutdown_stops_engine_sessions_and_keeps_records() {
     assert!(!m.is_live(&s.id));
     assert!(r.engine.inner.closed_sessions().contains(&s.id));
     assert_eq!(r.session(&s.id).state, SessionState::Active);
+}
+
+impl Rig {
+    fn conversation(&self) -> NewSession {
+        NewSession {
+            chum_id: self.chum.id.clone(),
+            kind: SessionKind::Conversation,
+            task_id: None,
+        }
+    }
+    /// Store a message as the Conversations service does.
+    fn say(&self, session: &SessionId, role: MessageRole, text: &str) {
+        let m: Message = serde_json::from_value(json!({"id": self.sc.ids.next::<MessageId>().unwrap(),
+            "chumId": self.chum.id, "seq": 1, "sessionId": session, "role": role,
+            "content": {"text": text}, "createdAt": self.sc.clock.now()}))
+        .unwrap();
+        self.sc.repos.messages.append(&m).unwrap();
+    }
+    fn verified_skill(&self, name: &str) {
+        let files = std::collections::BTreeMap::from([("SKILL.md".to_owned(), b"# Reconcile\n".to_vec())]);
+        let meta: SkillMeta = serde_json::from_value(json!({"description": "Reconcile bank statements",
+            "inputs": [], "outputs": [], "checks": [], "neededTools": [], "statusHistory": [],
+            "provenance": []}))
+        .unwrap();
+        let skill: SkillVersion = serde_json::from_value(json!({"chumId": self.chum.id, "name": name,
+            "version": 1, "contentHash": skill_content_hash(&meta, &files).unwrap(),
+            "status": "verified", "meta": meta, "createdAt": self.sc.clock.now()}))
+        .unwrap();
+        self.sc.repos.skills.put(&skill, &files).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn inv_07_a_session_rebuilt_after_a_restart_starts_from_its_dialogue_so_far() {
+    let r = Rig::new();
+    let m = r.manager(10);
+    let s = m.create(r.conversation()).await.unwrap();
+    r.say(&s.id, MessageRole::User, "Which bank holds the March statements?");
+    m.send(
+        &s.id,
+        "Which bank holds the March statements?",
+        TurnHandlers::default(),
+    )
+    .await
+    .unwrap();
+    r.say(
+        &s.id,
+        MessageRole::Chum,
+        "The cooperative bank, account ending 042.",
+    );
+
+    // The process dies: the engine thread and its history are gone; the store keeps the dialogue.
+    let restarted = r.manager(10);
+    r.say(&s.id, MessageRole::User, "And the fee on 12 March?");
+    restarted
+        .send(&s.id, "And the fee on 12 March?", TurnHandlers::default())
+        .await
+        .unwrap();
+    let (prefix, turn) = r.turns_of(&s.id).last().unwrap().clone();
+    let asked = turn
+        .find("User: Which bank holds the March statements?")
+        .expect(&turn);
+    let answered = turn
+        .find("You: The cooperative bank, account ending 042.")
+        .expect(&turn);
+    assert!(asked < answered);
+    // The new message is delivered once, after the context, never inside the dialogue.
+    assert_eq!(turn.matches("And the fee on 12 March?").count(), 1, "{turn}");
+    assert!(turn.ends_with("And the fee on 12 March?"));
+    assert!(!prefix.contains("cooperative bank"));
+    // The rebuilt session keeps its prefix version: nothing in the prefix changed.
+    assert_eq!(prefix, r.turns_of(&s.id)[0].0);
+    assert_eq!(r.session(&s.id).prefix_version_id, s.prefix_version_id);
+    assert!(s.prefix_version_id.is_some());
+}
+
+#[tokio::test]
+async fn inv_17_rotation_keeps_the_prefix_version_and_carries_the_lineage_dialogue() {
+    let r = Rig::new();
+    let m = r.manager(1);
+    let first = m.create(r.conversation()).await.unwrap();
+    r.say(&first.id, MessageRole::User, "Remind me which bank it was.");
+    let turn = m
+        .send(&first.id, "Remind me which bank it was.", TurnHandlers::default())
+        .await
+        .unwrap();
+    r.say(&first.id, MessageRole::Chum, "Working on it.");
+    let second = turn.rotated_to.expect("rotated at the turn limit");
+    r.say(&second, MessageRole::User, "Thanks, continue.");
+    m.send(&second, "Thanks, continue.", TurnHandlers::default())
+        .await
+        .unwrap();
+    let (prefix, turn) = r.turns_of(&second)[0].clone();
+    // Same stable prefix and version: rotation is a continuation boundary, not a prefix change (§7.2).
+    assert_eq!(prefix, r.turns_of(&first.id)[0].0);
+    assert_eq!(r.session(&second).prefix_version_id, first.prefix_version_id);
+    // The successor starts from the handoff note and the predecessor's dialogue, not from nothing.
+    assert!(turn.contains("3 of 5 statements matched"), "{turn}");
+    assert!(turn.contains("User: Remind me which bank it was."), "{turn}");
+    assert!(turn.contains("You: Working on it."), "{turn}");
+    assert_eq!(turn.matches("Thanks, continue.").count(), 1);
+}
+
+#[tokio::test]
+async fn inv_17_a_new_skill_gives_a_rebuilt_session_a_recorded_prefix_version() {
+    let r = Rig::new();
+    let m = r.manager(10);
+    let s = m.create(r.conversation()).await.unwrap();
+    m.send(&s.id, "Hello.", TurnHandlers::default()).await.unwrap();
+    let before = s.prefix_version_id.clone().unwrap();
+    r.verified_skill("bank-reconcile");
+    // A live session keeps its pinned prefix; the skill reaches it only when it is rebuilt (§7.6).
+    m.send(&s.id, "Again.", TurnHandlers::default()).await.unwrap();
+    assert_eq!(r.turns_of(&s.id).len(), 2);
+    assert!(!r.turns_of(&s.id)[1].0.contains("bank-reconcile"));
+    m.detach(&s.id).await;
+    m.send(&s.id, "Once more.", TurnHandlers::default())
+        .await
+        .unwrap();
+    let (prefix, _) = r.turns_of(&s.id).last().unwrap().clone();
+    assert!(
+        prefix.contains("bank-reconcile@1 [verified]: Reconcile bank statements"),
+        "{prefix}"
+    );
+    let after = r.session(&s.id).prefix_version_id.unwrap();
+    assert_ne!(after, before);
+    let version = r.sc.repos.routing.get_prefix_version(&after).unwrap().unwrap();
+    let old = r.sc.repos.routing.get_prefix_version(&before).unwrap().unwrap();
+    assert_ne!(version.profile_hash, old.profile_hash);
+    assert_eq!(version.instructions_hash, old.instructions_hash);
 }

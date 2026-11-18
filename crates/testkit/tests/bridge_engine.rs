@@ -373,3 +373,50 @@ async fn inv_05_stored_credentials_sign_in_each_new_bridge_and_refreshed_ones_ar
         AuthState::SignedOut
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn inv_05_a_401_mid_turn_refreshes_once_and_the_same_request_is_sent_again() {
+    let home = tempfile::tempdir().unwrap();
+    let gateway = gateway();
+    let sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = sent.clone();
+    // The provider refuses the first request (an access token revoked early), then answers.
+    let responses = SyntheticResponses::start(Arc::new(move |_: &Value| {
+        if counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            Reply::Http("401 Unauthorized", json!({"error":{"code":"token_expired"}}))
+        } else {
+            Reply::Events(answer("Still here."))
+        }
+    }))
+    .await;
+    let secrets = Arc::new(MemorySecrets::default());
+    // Valid until 2100, so only the 401 can cause the refresh.
+    let current = json!({"idToken": SYNTHETIC_ID_TOKEN, "accessToken": "e30.eyJleHAiOjQxMDI0NDQ4MDF9.sig",
+        "refreshToken": "current-refresh-token", "accountId": "synthetic-account"});
+    secrets
+        .set(CHATGPT_CREDENTIALS_KEY, current.to_string().as_bytes())
+        .unwrap();
+    let engine = BridgeEngine::new(BridgeConfig {
+        program: synthetic_bridge(),
+        extra_args: vec!["--synthetic-account".into(), responses.addr.to_string().into()],
+        state_dir: home.path().join("engine/harness"),
+        models: Vec::new(),
+        secrets: Some(secrets.clone()),
+    });
+    let session = engine.start_session(spec(&gateway)).await.unwrap();
+    let result = run_turn(session.as_ref(), turn("turn_000001", "hello"))
+        .await
+        .unwrap();
+    assert_eq!(result.status, TurnStatus::Completed, "{result:?}");
+    assert_eq!(result.text, "Still here.");
+    // Refused once, sent again once with the same body: nothing was processed the first time.
+    let requests = responses.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0], requests[1]);
+    let stored: Value =
+        serde_json::from_slice(&secrets.get(CHATGPT_CREDENTIALS_KEY).unwrap().unwrap()).unwrap();
+    assert_eq!(
+        stored["refreshToken"], SYNTHETIC_REFRESH_TOKEN,
+        "the refreshed set is kept"
+    );
+}

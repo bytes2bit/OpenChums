@@ -73,7 +73,7 @@
       "effortListed": true,
       "failure": null,
       "family": "luna",
-      "latencyMs": 943,
+      "latencyMs": 1320,
       "listedByCatalog": true,
       "model": "gpt-6-luna",
       "status": "completed",
@@ -93,7 +93,7 @@
       "effortListed": true,
       "failure": null,
       "family": "luna",
-      "latencyMs": 1240,
+      "latencyMs": 1920,
       "listedByCatalog": true,
       "model": "gpt-6-luna",
       "status": "completed",
@@ -113,7 +113,7 @@
       "effortListed": true,
       "failure": null,
       "family": "terra",
-      "latencyMs": 1533,
+      "latencyMs": 1544,
       "listedByCatalog": true,
       "model": "gpt-6.1-terra",
       "status": "completed",
@@ -133,7 +133,7 @@
       "effortListed": true,
       "failure": null,
       "family": "terra",
-      "latencyMs": 1543,
+      "latencyMs": 1355,
       "listedByCatalog": true,
       "model": "gpt-6.1-terra",
       "status": "completed",
@@ -153,7 +153,7 @@
       "effortListed": true,
       "failure": null,
       "family": "sol",
-      "latencyMs": 1929,
+      "latencyMs": 2467,
       "listedByCatalog": true,
       "model": "gpt-6.2-sol",
       "status": "completed",
@@ -173,7 +173,7 @@
       "effortListed": true,
       "failure": null,
       "family": "sol",
-      "latencyMs": 1733,
+      "latencyMs": 1630,
       "listedByCatalog": true,
       "model": "gpt-6.2-sol",
       "status": "completed",
@@ -199,5 +199,41 @@
     "workerOutput": "NET_DENIED\nTMP_WRITE_DENIED\nROOT_WRITE_DENIED\nWORKSPACE_WRITE_OK\n",
     "workerRan": true
   },
+  "solComparison": [
+    {
+      "answeredCorrectly": true,
+      "effort": "medium",
+      "latencyMs": 2769,
+      "listedByCatalog": true,
+      "model": "gpt-6.1-sol",
+      "status": "completed",
+      "usage": [
+        {
+          "cacheWriteTokens": 0,
+          "cachedInputTokens": 0,
+          "inputTokens": 309,
+          "outputTokens": 21,
+          "reasoningTokens": 14
+        }
+      ]
+    },
+    {
+      "answeredCorrectly": true,
+      "effort": "medium",
+      "latencyMs": 2306,
+      "listedByCatalog": true,
+      "model": "gpt-6.2-sol",
+      "status": "completed",
+      "usage": [
+        {
+          "cacheWriteTokens": 0,
+          "cachedInputTokens": 0,
+          "inputTokens": 309,
+          "outputTokens": 5,
+          "reasoningTokens": 0
+        }
+      ]
+    }
+  ],
   "step": "S-085"
 }

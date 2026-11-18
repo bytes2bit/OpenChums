@@ -173,6 +173,52 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
         }
     }
     evidence["runs"] = json!(runs);
+
+    // ADR-0026: GPT-6.2 Sol against GPT-6.1 Sol on one question that needs a little reasoning, at
+    // the routine effort, so their usage can be compared where the provider reports it.
+    let listed: Vec<&str> = caps
+        .discovery
+        .as_ref()
+        .map(|d| d.catalog.iter().map(NonEmpty::as_str).collect())
+        .unwrap_or_default();
+    let mut comparison = Vec::new();
+    for id in ["gpt-6.1-sol", roles[2].1.as_str()] {
+        let mut record = json!({"model": id, "effort": "medium", "listedByCatalog": listed.contains(&id)});
+        if listed.contains(&id) {
+            n += 1;
+            let model = ModelSelection {
+                family: ModelFamily::Sol,
+                model_id: NonEmpty::new(id).unwrap(),
+                effort: Effort::new("medium").unwrap(),
+            };
+            let session = engine
+                .start_session(spec(model, n))
+                .await
+                .expect("session starts");
+            let input = TurnInput {
+                turn_id: TurnId::new(format!("turn_live{n:06}")).unwrap(),
+                text: "A train leaves at 09:47 and arrives at 13:12 the same day. How many minutes is the journey? Reply with the number only.".into(),
+                model: None,
+            };
+            let started = std::time::Instant::now();
+            let result = tokio::time::timeout(Duration::from_secs(180), run_turn(session.as_ref(), input))
+                .await
+                .expect("the turn ends in time");
+            let _ = session.close().await;
+            record["latencyMs"] = json!(started.elapsed().as_millis() as u64);
+            match result {
+                Ok(r) => {
+                    record["status"] = json!(r.status);
+                    record["usage"] =
+                        serde_json::to_value(r.usage.iter().map(|u| &u.usage).collect::<Vec<_>>()).unwrap();
+                    record["answeredCorrectly"] = json!(r.text.trim() == "205");
+                }
+                Err(e) => record["error"] = json!(e.message()),
+            }
+        }
+        comparison.push(record);
+    }
+    evidence["solComparison"] = json!(comparison);
     if cfg!(target_os = "linux") && !caps.sandbox.workers_enforced {
         failures.push("the worker sandbox is not enforced, so SC-06 did not run".into());
     }

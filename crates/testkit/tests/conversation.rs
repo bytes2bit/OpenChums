@@ -58,10 +58,8 @@ impl Rig {
                 host: Arc::new(Host),
                 ids: sc.ids.clone(),
                 clock: sc.clock.clone(),
-                model: serde_json::from_value(
-                    json!({"family":"luna","modelId":"gpt-luna-6","effort":"medium"}),
-                )
-                .unwrap(),
+                routing: RoutingConfig::default(),
+                routes: sc.repos.routing.clone(),
                 limits: DEFAULT_CONTINUATION_LIMITS,
                 budgets: DEFAULT_CONTEXT_BUDGETS,
             })

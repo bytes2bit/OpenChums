@@ -383,7 +383,10 @@ pub(crate) async fn run(
     events: &Events,
 ) -> EngineEvent {
     let model = input.model.clone().unwrap_or_else(|| session.spec.model.clone());
-    let mut history = session.history.lock().await;
+    let mut histories = session.history.lock().await;
+    let history = histories
+        .entry(model.model_id.to_string())
+        .or_insert_with(|| vec![developer_message(&session.spec.prefix.text)]);
     history.push(user_message(&input.text));
     let mut functions = session.tools.functions().to_vec();
     if session.worker.is_some() {

@@ -16,7 +16,13 @@ fn bridge_engine(home: &Path, responses: &SyntheticResponses) -> Arc<BridgeEngin
         program: synthetic_bridge(),
         extra_args: synthetic_args(responses.addr),
         state_dir: home.join("engine/harness"),
-        models: Vec::new(),
+        // The default roles, which the synthetic catalog lists.
+        models: serde_json::from_value(json!([
+            {"family":"luna","modelId":"gpt-luna-6"},
+            {"family":"terra","modelId":"gpt-6.1-terra"},
+            {"family":"sol","modelId":"gpt-6.2-sol"}
+        ]))
+        .unwrap(),
         secrets: None,
     }))
 }

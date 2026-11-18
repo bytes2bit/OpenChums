@@ -775,3 +775,61 @@ async fn e1_a_gateway_tool_cannot_shadow_the_built_in_worker() {
         matches!(daemon.next().await.body, BridgeReply::Error { error } if error.code() == ErrorCode::Conflict)
     );
 }
+
+#[tokio::test]
+async fn sc_30_each_model_keeps_its_own_continuation_and_the_base_survives_a_specialist_turn() {
+    let (endpoint, _) = gateway().await;
+    let done = |id: &str| {
+        vec![
+            json!({"type":"response.output_text.delta","delta":id}),
+            json!({"type":"response.output_item.done","item":{"type":"message","role":"assistant","content":[{"type":"output_text","text":id}]}}),
+            json!({"type":"response.completed","response":{"id":id}}),
+        ]
+    };
+    let (addr, bodies) = responses(vec![done("base-1"), done("sol-1"), done("base-2")]).await;
+    let mut daemon = bridge(addr);
+    daemon.send(1, json!({"op":"start","spec":spec(&endpoint)})).await;
+    daemon.next().await;
+    let sol = json!({"family":"sol","modelId":"fixture-sol","effort":"high"});
+    for (id, turn, text, model) in [
+        (2, "turn_000001", "Routine one", None),
+        (3, "turn_000002", "Analyse deeply", Some(sol)),
+        (4, "turn_000003", "Routine two", None),
+    ] {
+        let mut input = json!({"turnId": turn, "text": text});
+        if let Some(m) = model {
+            input["model"] = m;
+        }
+        daemon
+            .send(id, json!({"op":"send","sessionId":"ses_000001","input":input}))
+            .await;
+        daemon.turn(id).await;
+    }
+    let bodies = bodies.lock().unwrap().clone();
+    let texts = |b: &Value| -> Vec<String> {
+        b["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|i| i["content"][0]["text"].as_str().map(str::to_owned))
+            .collect()
+    };
+    assert_eq!(
+        (
+            bodies[1]["model"].as_str(),
+            bodies[1]["reasoning"]["effort"].as_str()
+        ),
+        (Some("fixture-sol"), Some("high"))
+    );
+    assert_eq!(
+        texts(&bodies[1]),
+        ["You are a Chum.", "Analyse deeply"],
+        "the specialist starts its own continuation"
+    );
+    assert_eq!(bodies[2]["model"], "fixture-luna");
+    assert_eq!(
+        texts(&bodies[2]),
+        ["You are a Chum.", "Routine one", "base-1", "Routine two"],
+        "the base continuation is intact and holds no specialist turn"
+    );
+}

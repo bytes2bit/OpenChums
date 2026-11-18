@@ -405,12 +405,15 @@ impl Coordinator {
     async fn run(self: Arc<Self>, id: TaskId) {
         let beat = self.heartbeat(id.clone());
         if let Err(e) = self.run_turn(&id).await {
+            // A blocked start (no route, signed out) blocks the task with its reason before any
+            // inference; whatever else happened, a task left in `running` goes back to `ready`.
+            if !self.block_on_error(&id, &e).unwrap_or(false) {
+                let _ = self.requeue(&id);
+            }
             self.emit(CoordinatorEvent::Error {
                 task: id.clone(),
                 error: e,
             });
-            // Whatever happened, a task this run left in `running` goes back to `ready`.
-            let _ = self.requeue(&id);
         }
         beat.cancel();
         self.state
@@ -419,6 +422,32 @@ impl Coordinator {
             .in_flight
             .remove(&id);
         let _ = self.tick();
+    }
+
+    fn block_on_error(&self, id: &TaskId, e: &ErrorEnvelope) -> PortResult<bool> {
+        let Some(reason) = e.blocked_reason() else {
+            return Ok(false);
+        };
+        let now = self.d.clock.now();
+        let blocked = BlockedInfo {
+            reason,
+            message: NonEmpty::new(e.message().to_owned()).map_err(|_| internal("empty block message"))?,
+            retry_at: None,
+        };
+        let mut done = false;
+        self.d.tx.transaction(&mut || {
+            let Some(task) = self.d.tasks.get(id)? else {
+                return Ok(());
+            };
+            if task.state == TaskState::Running
+                && let Some(next) = apply_verdict(&task, &TurnVerdict::Block(blocked.clone()), now)?
+            {
+                self.d.tasks.update(&next)?;
+                done = true;
+            }
+            self.d.leases.release(id)
+        })?;
+        Ok(done)
     }
 
     fn requeue(&self, id: &TaskId) -> PortResult<()> {

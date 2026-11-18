@@ -510,7 +510,8 @@ impl Daemon {
                 }),
                 ids: ids.clone(),
                 clock: clock.clone(),
-                model: base_model(&config),
+                routing: routing_config(&config),
+                routes: repos.routing.clone(),
                 limits: DEFAULT_CONTINUATION_LIMITS,
                 budgets: DEFAULT_CONTEXT_BUDGETS,
             })
@@ -730,13 +731,13 @@ impl Daemon {
     }
 }
 
-/// The configured base model at medium effort: where every session starts (§7.5, D-34).
-fn base_model(config: &Config) -> ModelSelection {
-    ModelSelection {
-        family: ModelFamily::Luna,
-        model_id: NonEmpty::new(config.models.base.clone()).expect("validated base model"),
-        effort: Effort::new("medium").expect("known effort"),
-    }
+/// The configured model roles at the effort policy of ADR-0037 (§7.5, D-34).
+fn routing_config(config: &Config) -> RoutingConfig {
+    let mut routing = RoutingConfig::default();
+    routing.base.model_id = config.models.base.clone();
+    routing.specialist_code.model_id = config.models.specialist_code.clone();
+    routing.specialist_analysis.model_id = config.models.specialist_analysis.clone();
+    routing
 }
 
 /// Gives each session its own workspace under its Chum and its own gateway endpoint (§7.1, D-13).

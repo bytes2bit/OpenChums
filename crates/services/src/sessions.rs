@@ -21,8 +21,10 @@ pub struct SessionManagerDeps {
     pub host: Arc<dyn SessionHost>,
     pub ids: Arc<dyn IdGen>,
     pub clock: Arc<dyn Clock>,
-    /// The model new sessions start on (the configured base model, §7.5).
-    pub model: ModelSelection,
+    /// The configured model roles; each session starts on the router's choice (§7.5, ADR-0043).
+    pub routing: RoutingConfig,
+    /// Where each choice is recorded (`ModelRoute`).
+    pub routes: Arc<dyn RoutingRepository>,
     pub limits: ContinuationLimits,
     pub budgets: ContextBudgets,
 }
@@ -51,8 +53,12 @@ struct Live {
     pending: Option<String>,
 }
 
+/// How long the engine's model list is reused before it is asked again.
+const MODELS_TTL_MS: i64 = 5 * 60 * 1000;
+
 pub struct SessionManager {
     d: SessionManagerDeps,
+    models: Mutex<Option<(i64, Vec<AvailableModel>)>>,
     live: Mutex<HashMap<SessionId, Live>>,
 }
 
@@ -74,6 +80,92 @@ impl SessionManager {
         Arc::new(Self {
             d,
             live: Mutex::new(HashMap::new()),
+            models: Mutex::new(None),
+        })
+    }
+
+    /// The models the account can use, from the engine's capabilities, reused for a few minutes.
+    async fn models(&self) -> PortResult<Vec<AvailableModel>> {
+        let now = self.d.clock.now().get();
+        if let Some((at, models)) = self.models.lock().expect("models").as_ref()
+            && now - at < MODELS_TTL_MS
+        {
+            return Ok(models.clone());
+        }
+        let models = self.d.engine.capabilities().await?.models;
+        *self.models.lock().expect("models") = Some((now, models.clone()));
+        Ok(models)
+    }
+
+    /// Chooses the model this session starts on and records why (§7.5, SC-28). A blocked route stops
+    /// the session before any inference, with the router's reason.
+    async fn route(&self, session: &Session, task: Option<&Task>) -> PortResult<ModelSelection> {
+        let models = self.models().await?;
+        let prior = match task {
+            Some(t) => self.d.routes.routes_by_task(&t.id)?,
+            None => self.d.routes.routes_by_session(&session.id)?,
+        };
+        let declared = task.and_then(|t| t.input.as_ref()?.get("need")?.as_str().map(str::to_owned));
+        let need = match declared.as_deref() {
+            Some("hard_code") => TaskNeed::HardCode,
+            Some("hard_analysis") => TaskNeed::HardAnalysis,
+            _ => TaskNeed::Routine,
+        };
+        let budget = task
+            .map(|t| t.budget.clone())
+            .unwrap_or_else(|| serde_json::from_value(serde_json::json!({})).expect("empty budget"));
+        let specialist_used = prior.iter().filter(|r| r.role != ModelRole::Base).count() as i64;
+        let request = RouteRequest {
+            need,
+            need_source: (need != TaskNeed::Routine).then(|| "task".to_owned()),
+            validation_failures: 0,
+            user_request: None,
+            policy: task.map(|t| t.route_policy.clone()).unwrap_or_else(|| {
+                serde_json::from_value(serde_json::json!({})).expect("default route policy")
+            }),
+            escalations_so_far: prior
+                .iter()
+                .filter(|r| r.role != ModelRole::Base || r.effort.as_str() != ROUTINE_EFFORT)
+                .count() as u64,
+            previous_role: prior.last().map(|r| r.role),
+            remaining: RouteRemaining {
+                tokens: None,
+                specialist_calls: budget.specialist_calls.map(|n| n.get() as i64 - specialist_used),
+            },
+            models,
+            required_effort: None,
+        };
+        let choice = match choose_route(&self.d.routing, &request) {
+            RouteDecision::Route(c) => c,
+            RouteDecision::Blocked(b) => {
+                return Err(ErrorEnvelope::blocked(b.reason, b.message.to_string()).expect("blocked"));
+            }
+        };
+        let route = ModelRoute {
+            id: self
+                .d
+                .ids
+                .next::<RouteId>()
+                .map_err(|_| err(ErrorCode::Internal, "A route id could not be generated."))?,
+            session_id: session.id.clone(),
+            task_id: session.task_id.clone(),
+            role: choice.role,
+            family: choice.family,
+            resolved_model_id: SelectableModelId::new(choice.model_id.clone())
+                .map_err(|_| err(ErrorCode::Blocked, "The routed model is not selectable."))?,
+            effort: choice.effort.clone(),
+            reason: choice.reason,
+            detail: Text::new(choice.detail.chars().take(1000).collect::<String>()).ok(),
+            budget,
+            continuation_ref: None,
+            created_at: self.d.clock.now(),
+        };
+        self.d.routes.insert_route(&route)?;
+        Ok(ModelSelection {
+            family: choice.family,
+            model_id: NonEmpty::new(choice.model_id)
+                .map_err(|_| err(ErrorCode::Internal, "empty model id"))?,
+            effort: choice.effort,
         })
     }
 
@@ -120,12 +212,13 @@ impl SessionManager {
             },
             self.d.budgets,
         );
+        let model = self.route(session, task.as_ref()).await?;
         let env = self.d.host.open(session)?;
         let spec = SessionSpec {
             session_id: session.id.clone(),
             chum_id: session.chum_id.clone(),
             kind: session.kind,
-            model: self.d.model.clone(),
+            model,
             prefix: EnginePrefix {
                 text: packet.prefix,
                 hash: packet.fingerprint.prefix_hash,

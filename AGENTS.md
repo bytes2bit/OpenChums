@@ -68,7 +68,7 @@ Extend this table in the same commit that introduces a path.
 | `crates/gateway` (`openchums-gateway`) | present | `gateway`: session MCP endpoint, tool surfaces, action pipeline, `chum.*` tools, taint tracking |
 | `crates/testkit` (`openchums-testkit`) | present | `testkit`: fake clock/IDs, temp home, scenario harness, `check_schema` (published JSON Schema subset checker), `bridge` (builds the synthetic bridge, scripted loopback Responses server), test binaries (`plain-mcp-server`, `event-mcp-server`, `env-probe`); cross-crate and scenario tests in `tests/` |
 | `crates/connector-host` (`openchums-connector-host`) | present | `connector-host`: manifest validation, packages, install lifecycle, standard MCP client, supervision, event intake and polling, trust tiers and updates |
-| `crates/services` (`openchums-services`) | present | event router (S-056a), scheduler (S-061), session manager (S-062), coordinator (S-063), conversations (S-072) |
+| `crates/services` (`openchums-services`) | present | event router (S-056a), scheduler (S-061), session manager with model routing at start (S-062, ADR-0043), coordinator (S-063), conversations (S-072) |
 | `crates/client-api` (`openchums-client-api`) | present | `client-api`: WebSocket JSON-RPC server, client pairing tokens, change feed and resumable per-Chum event stream, method table |
 | `crates/client-sdk` (`openchums-client-sdk`) | present | typed Client API client over the protocol's method table (`call::<M>`, typed events); used by the CLI and the scenario harness |
 | `crates/cli` (`openchums-cli`, bin `openchums`) | present | `cli`: `init` (local pairing), `start` (foreground runtime), `signin`/`signout` (ChatGPT device sign-in), and Client API commands through the SDK |

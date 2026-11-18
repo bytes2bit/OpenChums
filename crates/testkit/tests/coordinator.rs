@@ -75,8 +75,8 @@ impl Rig {
             host: Arc::new(Host),
             ids: self.sc.ids.clone(),
             clock: self.sc.clock.clone(),
-            model: serde_json::from_value(json!({"family":"luna","modelId":"gpt-luna-6","effort":"medium"}))
-                .unwrap(),
+            routing: RoutingConfig::default(),
+            routes: self.sc.repos.routing.clone(),
             limits: DEFAULT_CONTINUATION_LIMITS,
             budgets: DEFAULT_CONTEXT_BUDGETS,
         });
@@ -827,4 +827,98 @@ fn sc_31_a_rate_limit_delay_counts_from_the_end_of_the_turn() {
         block(Some(5)),
         "a reset time wins"
     );
+}
+
+#[tokio::test]
+async fn sc_28_routine_then_a_specialist_task_then_routine_routes_base_terra_base() {
+    let r = Rig::new();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    r.behave(move |ctx| {
+        log.lock().unwrap().push(ctx.spec.model.clone());
+        vec![FakeStep::Say("Done.".into())]
+    });
+    let mut tasks: Vec<Task> = Vec::new();
+    for (i, over) in [
+        json!({}),
+        json!({"input": {"need": "hard_code"}, "budget": {"tokens": 50000, "specialistCalls": 2}}),
+        json!({}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        tasks.push(r.task(&format!("Step {i}"), over));
+        r.sc.clock.advance(1).await;
+    }
+    let c = r.coordinator(limits(1, 1), true);
+    c.start().unwrap();
+    r.until("all three tasks to finish", || {
+        tasks.iter().all(|t| r.get(t).state == TaskState::Succeeded)
+    })
+    .await;
+    let models: Vec<(String, String)> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|m| (m.model_id.to_string(), m.effort.to_string()))
+        .collect();
+    assert_eq!(
+        models,
+        [
+            ("gpt-luna-6", "medium"),
+            ("gpt-6.1-terra", "medium"),
+            ("gpt-luna-6", "medium")
+        ]
+        .map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+    for (t, (reason, family)) in tasks.iter().zip([
+        (RouteReason::Routine, ModelFamily::Luna),
+        (RouteReason::TaskRequirement, ModelFamily::Terra),
+        (RouteReason::Routine, ModelFamily::Luna),
+    ]) {
+        let routes = r.sc.repos.routing.routes_by_task(&t.id).unwrap();
+        assert_eq!(routes.len(), 1, "one route, one owning session (INV-09)");
+        assert_eq!((routes[0].reason, routes[0].family), (reason, family));
+        assert_eq!(
+            routes[0].budget,
+            r.get(t).budget,
+            "the task's budget is recorded with the route"
+        );
+        assert!(!routes[0].resolved_model_id.as_str().contains("astra"));
+        assert_eq!(r.sc.repos.sessions.list_by_task(&t.id).unwrap().len(), 1);
+    }
+    c.stop();
+}
+
+#[tokio::test]
+async fn sc_31_a_route_the_account_cannot_serve_blocks_before_any_inference() {
+    let r = Rig::new();
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = calls.clone();
+    r.behave(move |_| {
+        seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        vec![FakeStep::Say("Done.".into())]
+    });
+    // The fake account lists gpt-6.1-sol; the analysis role is configured as gpt-6.2-sol.
+    let t = r.task("Deep analysis", json!({"input": {"need": "hard_analysis"}}));
+    let c = r.coordinator(limits(4, 4), true);
+    c.start().unwrap();
+    r.until("the route to block the task", || {
+        r.get(&t).state == TaskState::Blocked
+    })
+    .await;
+    let blocked = r.get(&t).blocked.unwrap();
+    assert_eq!(blocked.reason, BlockedReason::ModelUnavailable);
+    assert!(
+        blocked.message.as_str().contains("gpt-6.2-sol"),
+        "{}",
+        blocked.message
+    );
+    // Passes leave it blocked; no model was called and nothing substituted another model.
+    r.sc.clock.advance(120_000).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(r.get(&t).state, TaskState::Blocked);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(r.sc.repos.routing.routes_by_task(&t.id).unwrap().is_empty());
+    c.stop();
 }

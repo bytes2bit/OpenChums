@@ -131,8 +131,8 @@ impl Rig {
             host: self.host.clone(),
             ids: self.sc.ids.clone(),
             clock: self.sc.clock.clone(),
-            model: serde_json::from_value(json!({"family":"luna","modelId":"gpt-luna-6","effort":"medium"}))
-                .unwrap(),
+            routing: RoutingConfig::default(),
+            routes: self.sc.repos.routing.clone(),
             limits: ContinuationLimits {
                 max_turns,
                 max_tokens: 50_000,

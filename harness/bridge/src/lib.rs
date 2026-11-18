@@ -95,7 +95,8 @@ struct ActiveTurn {
 pub(crate) struct Session {
     spec: SessionSpec,
     tools: GatewayTools,
-    history: tokio::sync::Mutex<Vec<serde_json::Value>>,
+    /// One continuation per model (SPEC §7.6): a specialist turn does not rewrite the base model's.
+    history: tokio::sync::Mutex<HashMap<String, Vec<serde_json::Value>>>,
     active: Mutex<Option<ActiveTurn>>,
     worker: Option<WorkerSandbox>,
     /// The engine-side approval the running turn waits for: its ID and where the answer goes.
@@ -302,13 +303,12 @@ async fn start(
         tools.close().await;
         return error(ErrorCode::Conflict, "A gateway tool shadows the built-in worker.");
     }
-    let history = vec![turn::developer_message(&spec.prefix.text)];
     sessions.insert(
         spec.session_id.clone(),
         Arc::new(Session {
             spec,
             tools,
-            history: tokio::sync::Mutex::new(history),
+            history: tokio::sync::Mutex::new(HashMap::new()),
             active: Mutex::new(None),
             worker,
             approval: Mutex::new(None),

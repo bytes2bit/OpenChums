@@ -39,3 +39,125 @@ fn message_bodies_are_cut_to_the_stored_limit() {
     );
     assert_eq!(message_body("short").to_string(), "short");
 }
+
+fn resume(topic: &[&str]) -> MessageIntent {
+    MessageIntent::ResumeLesson {
+        topic: topic.iter().map(|t| t.to_string()).collect(),
+    }
+}
+
+#[test]
+fn messages_are_classified_by_rules() {
+    use MessageIntent::*;
+    for (text, want) in [
+        ("What are you working on?", StatusQuery),
+        ("hey, what are you up to right now?", StatusQuery),
+        ("Whats your status", StatusQuery),
+        ("status", StatusQuery),
+        (
+            "What are you working on in the report? Use the March sheet.",
+            Ordinary,
+        ),
+        ("By the way, what are you working on?", StatusQuery),
+        ("Let's continue the report lesson", resume(&["report"])),
+        (
+            "lets get back to the quantity report lesson please!",
+            resume(&["quantity", "report"]),
+        ),
+        ("Continue the lesson", resume(&[])),
+        (
+            "Anyway, let\u{2019}s resume learning the SAP export",
+            resume(&["sap", "export"]),
+        ),
+        ("Continue with the report", Ordinary),
+        ("Let's stop the lesson for now", PauseLesson),
+        ("pause the lesson", PauseLesson),
+        ("Let's take a break.", PauseLesson),
+        ("Stop the lesson and send it", Ordinary),
+        ("By the way, is it going to rain on Saturday?", TopicChange),
+        ("Quick question: who signs the invoice?", TopicChange),
+        ("btw", TopicChange),
+        ("Unrelated \u{2014} book a table", TopicChange),
+        ("Anywayward is not a word", Ordinary),
+        ("The quantities in column C are wrong", Ordinary),
+    ] {
+        assert_eq!(classify_message(text), want, "{text}");
+    }
+}
+
+fn ses(n: u32) -> SessionId {
+    SessionId::new(format!("ses_{n:06}")).unwrap()
+}
+
+#[test]
+fn a_resume_request_matches_the_lesson_it_names_or_asks() {
+    let lessons = vec![
+        (
+            ses(1),
+            "Let me teach you the quantity report. Column C holds quantities.".to_owned(),
+        ),
+        (ses(2), "Learn the SAP export for invoices".to_owned()),
+    ];
+    let t = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(match_lesson(&t(&["reports"]), &lessons), LessonMatch::One(ses(1)));
+    assert_eq!(
+        match_lesson(&t(&["sap", "invoice"]), &lessons),
+        LessonMatch::One(ses(2))
+    );
+    assert_eq!(match_lesson(&t(&["cooking"]), &lessons), LessonMatch::None);
+    assert_eq!(
+        match_lesson(&t(&["report", "export"]), &lessons),
+        LessonMatch::Ambiguous(vec![ses(1), ses(2)])
+    );
+    assert_eq!(
+        match_lesson(&[], &lessons),
+        LessonMatch::Ambiguous(vec![ses(1), ses(2)])
+    );
+    assert_eq!(match_lesson(&[], &lessons[..1]), LessonMatch::One(ses(1)));
+    assert_eq!(match_lesson(&[], &[]), LessonMatch::None);
+}
+
+#[test]
+fn the_status_answer_comes_from_runtime_state() {
+    use crate::{Activity, ActivityKind};
+    let a = |kind, title: &str, parked| Activity {
+        kind,
+        title: title.into(),
+        task_id: None,
+        session_id: None,
+        blocked: None,
+        parked,
+    };
+    let idle = ChumStatus {
+        paused: false,
+        activities: vec![],
+        headline: ActivityKind::Available,
+    };
+    assert_eq!(status_answer(&idle), "I'm not working on anything right now.");
+    let busy = ChumStatus {
+        paused: false,
+        activities: vec![
+            a(ActivityKind::WaitingApproval, "Send the report", false),
+            a(ActivityKind::Working, "Morning briefing", false),
+            a(ActivityKind::Learning, "the quantity report", true),
+        ],
+        headline: ActivityKind::WaitingApproval,
+    };
+    let text = status_answer(&busy);
+    assert!(
+        text.contains("Waiting for your approval: \u{201c}Send the report\u{201d}."),
+        "{text}"
+    );
+    assert!(
+        text.contains("Working on: \u{201c}Morning briefing\u{201d}."),
+        "{text}"
+    );
+    assert!(
+        text.contains("Parked lessons: \u{201c}the quantity report\u{201d}"),
+        "{text}"
+    );
+    assert!(!text.contains("not working"), "{text}");
+    assert_eq!(lesson_title(Some("  Let me teach you  ")), "Let me teach you");
+    assert_eq!(lesson_title(None), "learning session");
+    assert_eq!(lesson_title(Some(&"x".repeat(70))).chars().count(), 61);
+}

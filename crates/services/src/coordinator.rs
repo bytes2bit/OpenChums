@@ -1,7 +1,7 @@
 //! The coordinator: the task execution loop (SPEC §6, §15.2, ADR-0024). It moves queued tasks to `ready`,
 //! starts ready tasks within the concurrency limits once their leases are held, runs each in its own task
 //! session, records usage, and applies the outcome. Plain code (INV-15).
-use crate::{NewSession, SessionManager, SessionTurn};
+use crate::{NewSession, SessionManager, SessionTurn, turn_usage_records};
 use openchums_core::*;
 use openchums_protocol::*;
 use openchums_util::{TimerHandle, Timers};
@@ -534,32 +534,15 @@ impl Coordinator {
 
     fn record_usage(&self, task: &Task, session: &SessionId, turn: &SessionTurn) -> PortResult<()> {
         let now = self.d.clock.now();
-        for u in &turn.result.usage {
-            let n = normalize_provider_usage(&ProviderUsage {
-                input_tokens: u.usage.input_tokens.map(|v| v.get()),
-                cached_input_tokens: u.usage.cached_input_tokens.map(|v| v.get()),
-                cache_write_tokens: u.usage.cache_write_tokens.map(|v| v.get()),
-                output_tokens: u.usage.output_tokens.map(|v| v.get()),
-                reasoning_tokens: u.usage.reasoning_tokens.map(|v| v.get()),
-            });
-            self.d.usage.insert(&UsageRecord {
-                turn_id: turn.turn_id.clone(),
-                session_id: session.clone(),
-                chum_id: task.chum_id.clone(),
-                task_id: Some(task.id.clone()),
-                routine_id: task.trigger_id.clone(),
-                category: UsageCategory::Execution,
-                family: u.model.family,
-                model_id: u.model.model_id.clone(),
-                effort: u.model.effort.clone(),
-                input_tokens: n.input_tokens,
-                output_tokens: n.output_tokens,
-                cache_read_tokens: n.cache_read_tokens,
-                cache_write_tokens: n.cache_write_tokens,
-                reasoning_tokens: n.reasoning_tokens,
-                quota_snapshot: None,
-                recorded_at: now,
-            })?;
+        for r in turn_usage_records(
+            turn,
+            session,
+            &task.chum_id,
+            Some(task),
+            UsageCategory::Execution,
+            now,
+        ) {
+            self.d.usage.insert(&r)?;
         }
         Ok(())
     }

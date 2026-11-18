@@ -189,6 +189,7 @@ pub struct Daemon {
     /// Present when an engine is configured.
     pub sessions: Option<Arc<SessionManager>>,
     pub coordinator: Arc<Coordinator>,
+    pub conversations: Arc<Conversations>,
     pub control: Arc<DaemonControl>,
     pub pipeline: Arc<ActionPipeline>,
     pub gateway: Arc<Gateway>,
@@ -482,6 +483,30 @@ impl Daemon {
         scheduler.start().map_err(store)?;
         coordinator.start().map_err(store)?;
 
+        // The user's messages are routed by rules to the foreground session (§7.3, ADR-0028).
+        let runtime = tokio::runtime::Handle::current();
+        let wake = Arc::downgrade(&coordinator);
+        let conversations = Conversations::new(ConversationDeps {
+            tx: Arc::new(db.clone()),
+            chums: repos.chums.clone(),
+            tasks: repos.tasks.clone(),
+            sessions: repos.sessions.clone(),
+            messages: repos.messages.clone(),
+            usage: repos.usage.clone(),
+            audit: repos.audit.clone(),
+            manager: sessions.clone(),
+            ids: ids.clone(),
+            clock: clock.clone(),
+            spawn: Arc::new(move |f| {
+                runtime.spawn(f);
+            }),
+            wake: Arc::new(move || {
+                if let Some(c) = wake.upgrade() {
+                    let _ = c.tick();
+                }
+            }),
+        });
+
         // Clients reach the runtime last, once everything they can call is composed (§12, ADR-0027).
         let clients = ClientRegistry::new(ClientRegistryDeps {
             tx: Arc::new(db.clone()),
@@ -505,33 +530,36 @@ impl Daemon {
                 feed: feed.clone(),
                 chums: repos.chums.clone(),
             },
-            methods: work_methods(WorkDeps {
-                tx: Arc::new(db.clone()),
-                chums: repos.chums.clone(),
-                tasks: repos.tasks.clone(),
-                sessions: repos.sessions.clone(),
-                leases: repos.leases.clone(),
-                actions: repos.actions.clone(),
-                alerts: repos.alerts.clone(),
-                routing: repos.routing.clone(),
-                usage: repos.usage.clone(),
-                audit: repos.audit.clone(),
-                ids: ids.clone(),
-                clock: clock.clone(),
-                feed: feed.clone(),
-                control: Arc::new(RuntimeHandle {
-                    control: control.clone(),
-                    engine: health_engine,
-                    models: config.models.clone(),
-                    connectors: connector_host.clone(),
-                    db: db.clone(),
-                    home: home.clone(),
-                    clock: clock.clone(),
+            methods: client_methods_table(
+                WorkDeps {
+                    tx: Arc::new(db.clone()),
+                    chums: repos.chums.clone(),
+                    tasks: repos.tasks.clone(),
+                    sessions: repos.sessions.clone(),
+                    leases: repos.leases.clone(),
+                    actions: repos.actions.clone(),
+                    alerts: repos.alerts.clone(),
+                    routing: repos.routing.clone(),
+                    usage: repos.usage.clone(),
                     audit: repos.audit.clone(),
-                    coordinator: Arc::downgrade(&coordinator),
-                }),
-                action_control: Arc::new(PipelineDecisions(pipeline.clone())),
-            }),
+                    ids: ids.clone(),
+                    clock: clock.clone(),
+                    feed: feed.clone(),
+                    control: Arc::new(RuntimeHandle {
+                        control: control.clone(),
+                        engine: health_engine,
+                        models: config.models.clone(),
+                        connectors: connector_host.clone(),
+                        db: db.clone(),
+                        home: home.clone(),
+                        clock: clock.clone(),
+                        audit: repos.audit.clone(),
+                        coordinator: Arc::downgrade(&coordinator),
+                    }),
+                    action_control: Arc::new(PipelineDecisions(pipeline.clone())),
+                },
+                conversations.clone(),
+            ),
         })
         .await
         .map(Arc::new)
@@ -554,6 +582,7 @@ impl Daemon {
             scheduler,
             sessions,
             coordinator,
+            conversations,
             control,
             pipeline,
             gateway,
@@ -1007,5 +1036,36 @@ fn install_builtins(host: &ConnectorHost, dir: &Path, log: &Logger) {
             ),
             Some(_) => {}
         }
+    }
+}
+
+/// Every Client API method the daemon serves.
+fn client_methods_table(work: WorkDeps, conversations: Arc<Conversations>) -> MethodTable {
+    let mut t = work_methods(work);
+    t.merge(conversation_methods(Arc::new(ConversationHandle(conversations))));
+    t
+}
+
+/// The conversation service behind the Client API's port.
+struct ConversationHandle(Arc<Conversations>);
+impl ConversationControl for ConversationHandle {
+    fn send(
+        &self,
+        client: &ClientId,
+        p: ConversationSendParams,
+    ) -> BoxFuture<'_, PortResult<ConversationSent>> {
+        let client = client.clone();
+        Box::pin(async move { self.0.send(&client, &p).await })
+    }
+    fn resume(
+        &self,
+        client: &ClientId,
+        p: ConversationResumeParams,
+    ) -> BoxFuture<'_, PortResult<ConversationResumed>> {
+        let client = client.clone();
+        Box::pin(async move { self.0.resume(&client, &p).await })
+    }
+    fn history(&self, p: &ConversationHistoryParams) -> PortResult<ConversationHistory> {
+        self.0.history(p)
     }
 }

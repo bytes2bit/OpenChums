@@ -4,11 +4,13 @@
 //! `core` ports (INV-15). The event router (S-056) and the scheduler (S-061) create tasks, the session
 //! manager (S-062) runs sessions and the coordinator (S-063) runs tasks in them.
 
+mod conversation;
 mod coordinator;
 mod event_router;
 mod scheduler;
 mod sessions;
 
+pub use conversation::*;
 pub use coordinator::*;
 pub use event_router::*;
 pub use scheduler::*;

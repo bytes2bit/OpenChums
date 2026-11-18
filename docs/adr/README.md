@@ -33,3 +33,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0025](0025-restart-recovery-of-running-work.md) Restart recovery of running work | §15.1, INV-07 / S-064 | Default |
 | [0026](0026-gpt-6-2-sol-and-no-speed-modes.md) GPT-6.2 Sol as the analysis specialist; no speed modes | D-34, D-38 / S-024 | Settled (owner) |
 | [0027](0027-client-api-pairing-and-event-stream.md) Client API endpoint, client pairing and the resumable event stream | D-07, §12 / S-070 | Default |
+| [0028](0028-conversation-routing.md) Conversation routing, parked lessons and answers to waiting tasks | §7.3, INV-15 / S-072 | Default |

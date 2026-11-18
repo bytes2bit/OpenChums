@@ -346,6 +346,81 @@ record!(ActivityStatus, ActivityStatusWire, |_:&ActivityStatus| Ok(()), {
     recent:Vec<Task>,
 });
 
+// ---- conversation.* (S-072) ----
+/// Where `conversation.send` took a message (§7.3, ADR-0028).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversationRoute {
+    /// To the foreground session; its reply follows as a `message.created` event.
+    Session,
+    /// The answer to a task waiting for input; the task runs again.
+    Task,
+    /// Answered from the store with no model call (status questions, lesson choices).
+    Answered,
+    /// A parked learning session was resumed and is now the foreground session.
+    Resumed,
+    /// The learning session in the foreground was parked; the message went to the conversation session.
+    Parked,
+}
+record!(ConversationSendParams, ConversationSendParamsWire, |_:&ConversationSendParams| Ok(()), {
+    chum_id:ChumId,
+    text:Text<1,32000>,
+    /// Answer this task's question; the task must be waiting for input.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="TaskId")]
+    task_id:Option<TaskId>,
+});
+record!(ConversationSent, ConversationSentWire, |_:&ConversationSent| Ok(()), {
+    /// The stored user message.
+    message:Message,
+    route:ConversationRoute,
+    /// The session the message went to.
+    session_id:SessionId,
+    /// A reply the runtime wrote from the store.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="Message")]
+    reply:Option<Message>,
+    /// The learning session this message parked.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="SessionId")]
+    parked_session_id:Option<SessionId>,
+    /// Why no session will reply for now (`model_unavailable` without an engine).
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="BlockedInfo")]
+    blocked:Option<BlockedInfo>,
+});
+record!(ConversationHistoryParams, ConversationHistoryParamsWire, |_:&ConversationHistoryParams| Ok(()), {
+    chum_id:ChumId,
+    /// Only messages after this sequence number; 0 or absent for the oldest.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="NonNegInt")]
+    after_seq:Option<NonNegInt>,
+    /// At most this many messages (default and maximum 500), oldest first.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="PositiveInt")]
+    limit:Option<PositiveInt>,
+});
+record!(ConversationHistory, ConversationHistoryWire, |_:&ConversationHistory| Ok(()), {
+    /// Every session's messages of the Chum in sequence order: one conversation across sessions and clients.
+    messages:Vec<Message>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="SessionId")]
+    foreground_session_id:Option<SessionId>,
+});
+record!(ConversationResumeParams, ConversationResumeParamsWire, |_:&ConversationResumeParams| Ok(()), {
+    chum_id:ChumId,
+    /// A parked session of this Chum.
+    session_id:SessionId,
+});
+record!(ConversationResumed, ConversationResumedWire, |_:&ConversationResumed| Ok(()), {
+    /// The resumed session, now active and in the foreground.
+    session:Session,
+    /// The learning session it replaced in the foreground, now parked.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="SessionId")]
+    parked_session_id:Option<SessionId>,
+});
+
 /// One Client API method: its name, parameters and result, declared once for server and clients.
 pub trait ClientMethod {
     const NAME: &'static str;
@@ -423,6 +498,13 @@ client_methods! {
     TaskCancel = "task.cancel" (TaskRef) -> Task;
     /// What a Chum is doing now (headline and activities) and what it finished recently.
     ActivityList = "activity.list" (ChumRef) -> ActivityStatus;
+    /// Send the user's message: status questions are answered from the store, lesson requests park or
+    /// resume learning, an answer with `taskId` resumes that task, everything else goes to the foreground session.
+    ConversationSend = "conversation.send" (ConversationSendParams) -> ConversationSent;
+    /// A Chum's messages across all its sessions, oldest first, after a sequence number.
+    ConversationHistoryMethod = "conversation.history" (ConversationHistoryParams) -> ConversationHistory;
+    /// Resume a parked session and make it the foreground session.
+    ConversationResume = "conversation.resume" (ConversationResumeParams) -> ConversationResumed;
 }
 
 fn schema_json(schema: schemars::schema::RootSchema) -> serde_json::Value {

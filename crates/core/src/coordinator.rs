@@ -107,7 +107,8 @@ pub enum TurnVerdict {
     Requeue,
 }
 
-fn inference_failure(f: &InferenceFailureMessage) -> Option<InferenceFailure> {
+/// The runtime's reading of an engine's failure report; `None` for a plain engine error.
+pub fn inference_failure(f: &InferenceFailureMessage) -> Option<InferenceFailure> {
     Some(match f {
         InferenceFailureMessage::AuthRequired { detail } => InferenceFailure::AuthRequired {
             detail: detail.clone(),

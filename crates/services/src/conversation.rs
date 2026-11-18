@@ -1,0 +1,677 @@
+//! Conversations (SPEC §7.3, ADR-0028): the user's messages, routed by rules to the Chum's foreground
+//! session. Status questions are answered from the store, a change of subject parks the learning session
+//! in the foreground and resuming a lesson brings it back, and an answer to a task's question resumes the
+//! task. No model reads a message to route it (INV-15). Sessions are records first: an engine session is
+//! started for one only when a turn runs, and rebuilt from the store after a park or a restart (INV-07).
+use crate::{SessionManager, SessionTurn, Spawner};
+use openchums_core::*;
+use openchums_protocol::*;
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::{Arc, Mutex},
+};
+
+/// The most messages `conversation.history` returns at once.
+pub const MAX_HISTORY_MESSAGES: usize = 500;
+
+#[derive(Clone)]
+pub struct ConversationDeps {
+    pub tx: Arc<dyn Transactor>,
+    pub chums: Arc<dyn ChumRepository>,
+    pub tasks: Arc<dyn TaskRepository>,
+    pub sessions: Arc<dyn SessionRepository>,
+    pub messages: Arc<dyn MessageRepository>,
+    pub usage: Arc<dyn UsageRepository>,
+    pub audit: Arc<dyn AuditLog>,
+    /// None when no engine is configured: messages are stored and wait with `model_unavailable`.
+    pub manager: Option<Arc<SessionManager>>,
+    pub ids: Arc<dyn IdGen>,
+    pub clock: Arc<dyn Clock>,
+    pub spawn: Spawner,
+    /// A task can run again (an answered question): run a coordinator pass.
+    pub wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+pub struct Conversations {
+    d: ConversationDeps,
+    /// Sessions with a delivery loop running in this process; one turn at a time per session.
+    delivering: Mutex<HashSet<SessionId>>,
+}
+
+fn err(code: ErrorCode, message: impl Into<String>) -> ErrorEnvelope {
+    ErrorEnvelope::new(code, message.into()).expect("non-empty message")
+}
+
+fn actor(client: &ClientId) -> AuditActor {
+    AuditActor {
+        kind: AuditActorKind::Client,
+        id: Some(Text::new(client.as_str()).expect("client ids fit")),
+    }
+}
+
+/// The usage records of one turn, normalized (§15.2).
+pub fn turn_usage_records(
+    turn: &SessionTurn,
+    session: &SessionId,
+    chum: &ChumId,
+    task: Option<&Task>,
+    category: UsageCategory,
+    now: EpochMs,
+) -> Vec<UsageRecord> {
+    turn.result
+        .usage
+        .iter()
+        .map(|u| {
+            let n = normalize_provider_usage(&ProviderUsage {
+                input_tokens: u.usage.input_tokens.map(|v| v.get()),
+                cached_input_tokens: u.usage.cached_input_tokens.map(|v| v.get()),
+                cache_write_tokens: u.usage.cache_write_tokens.map(|v| v.get()),
+                output_tokens: u.usage.output_tokens.map(|v| v.get()),
+                reasoning_tokens: u.usage.reasoning_tokens.map(|v| v.get()),
+            });
+            UsageRecord {
+                turn_id: turn.turn_id.clone(),
+                session_id: session.clone(),
+                chum_id: chum.clone(),
+                task_id: task.map(|t| t.id.clone()),
+                routine_id: task.and_then(|t| t.trigger_id.clone()),
+                category,
+                family: u.model.family,
+                model_id: u.model.model_id.clone(),
+                effort: u.model.effort.clone(),
+                input_tokens: n.input_tokens,
+                output_tokens: n.output_tokens,
+                cache_read_tokens: n.cache_read_tokens,
+                cache_write_tokens: n.cache_write_tokens,
+                reasoning_tokens: n.reasoning_tokens,
+                quota_snapshot: None,
+                recorded_at: now,
+            }
+        })
+        .collect()
+}
+
+/// What a routing decision stored, before any turn runs.
+struct Routed {
+    message: Message,
+    route: ConversationRoute,
+    session: SessionId,
+    reply: Option<Message>,
+    parked: Option<SessionId>,
+    deliver: bool,
+}
+
+impl Conversations {
+    pub fn new(d: ConversationDeps) -> Arc<Self> {
+        Arc::new(Self {
+            d,
+            delivering: Mutex::new(HashSet::new()),
+        })
+    }
+
+    fn chum(&self, id: &ChumId) -> PortResult<Chum> {
+        self.d
+            .chums
+            .get(id)?
+            .ok_or_else(|| err(ErrorCode::NotFound, format!("Chum {id} does not exist.")))
+    }
+
+    fn session(&self, id: &SessionId) -> PortResult<Session> {
+        self.d
+            .sessions
+            .get(id)?
+            .ok_or_else(|| err(ErrorCode::NotFound, format!("Session {id} does not exist.")))
+    }
+
+    fn append(
+        &self,
+        chum: &ChumId,
+        session: &SessionId,
+        role: MessageRole,
+        text: &str,
+        client: Option<&ClientId>,
+    ) -> PortResult<Message> {
+        self.d.messages.append(&Message {
+            id: self
+                .d
+                .ids
+                .next()
+                .map_err(|_| err(ErrorCode::Internal, "A message id could not be generated."))?,
+            chum_id: chum.clone(),
+            seq: PositiveInt::new(1).expect("placeholder; the store assigns it"),
+            session_id: session.clone(),
+            role,
+            content: MessageContent::Text {
+                text: message_body(text),
+            },
+            client_id: client.cloned(),
+            created_at: self.d.clock.now(),
+        })
+    }
+
+    /// The foreground session when it is active.
+    fn foreground(&self, chum: &ChumId) -> PortResult<Option<Session>> {
+        Ok(match self.d.sessions.get_foreground(chum)? {
+            Some(id) => self
+                .d
+                .sessions
+                .get(&id)?
+                .filter(|s| s.state == SessionState::Active),
+            None => None,
+        })
+    }
+
+    /// The Chum's newest active conversation session, or a new one (a record only; its engine session
+    /// starts with its first turn).
+    fn conversation_session(&self, chum: &ChumId) -> PortResult<Session> {
+        let mut active: Vec<Session> = self
+            .d
+            .sessions
+            .list_by_chum(chum)?
+            .into_iter()
+            .filter(|s| s.kind == SessionKind::Conversation && s.state == SessionState::Active)
+            .collect();
+        active.sort_by(|a, b| (a.created_at, a.id.as_str()).cmp(&(b.created_at, b.id.as_str())));
+        if let Some(s) = active.pop() {
+            return Ok(s);
+        }
+        let id = self
+            .d
+            .ids
+            .next::<SessionId>()
+            .map_err(|_| err(ErrorCode::Internal, "A session id could not be generated."))?;
+        let s = plan_session(
+            id,
+            chum,
+            SessionKind::Conversation,
+            None,
+            None,
+            self.d.clock.now(),
+        );
+        self.d.sessions.insert(&s)?;
+        Ok(s)
+    }
+
+    /// The foreground session, or the conversation session made the foreground.
+    fn foreground_or_conversation(&self, chum: &ChumId) -> PortResult<Session> {
+        if let Some(s) = self.foreground(chum)? {
+            return Ok(s);
+        }
+        let s = self.conversation_session(chum)?;
+        self.d.sessions.set_foreground(chum, Some(&s.id))?;
+        Ok(s)
+    }
+
+    fn set_state(&self, s: &Session, to: SessionState) -> PortResult<Session> {
+        let next = transition_session(s, to, self.d.clock.now())?;
+        self.d.sessions.update(&next)?;
+        Ok(next)
+    }
+
+    fn texts(&self, session: &SessionId) -> PortResult<Vec<Message>> {
+        self.d.messages.list_by_session(session)
+    }
+
+    /// A lesson's title: its first user message.
+    fn lesson_title(&self, s: &Session) -> PortResult<String> {
+        let first = self
+            .texts(&s.id)?
+            .into_iter()
+            .find(|m| m.role == MessageRole::User)
+            .map(|m| message_text(&m));
+        Ok(lesson_title(first.as_deref()))
+    }
+
+    fn parked_lessons(&self, chum: &ChumId) -> PortResult<Vec<Session>> {
+        let mut parked: Vec<Session> = self
+            .d
+            .sessions
+            .list_by_chum(chum)?
+            .into_iter()
+            .filter(|s| s.kind == SessionKind::Learning && s.state == SessionState::Parked)
+            .collect();
+        parked.sort_by(|a, b| (a.created_at, a.id.as_str()).cmp(&(b.created_at, b.id.as_str())));
+        Ok(parked)
+    }
+
+    /// The Chum's status from the store, with lessons titled by their first message (§12.3).
+    pub fn status(&self, chum: &Chum) -> PortResult<ChumStatus> {
+        let tasks = self.d.tasks.list_by_state(
+            &[
+                TaskState::Running,
+                TaskState::WaitingInput,
+                TaskState::WaitingApproval,
+                TaskState::Blocked,
+            ],
+            Some(&chum.id),
+        )?;
+        let sessions = self.d.sessions.list_by_chum(&chum.id)?;
+        let mut titles = BTreeMap::new();
+        for s in sessions.iter().filter(|s| s.kind == SessionKind::Learning) {
+            titles.insert(s.id.clone(), self.lesson_title(s)?);
+        }
+        Ok(derive_status_with_title(chum.paused, &tasks, &sessions, |s| {
+            titles
+                .get(&s.id)
+                .cloned()
+                .unwrap_or_else(|| "learning session".into())
+        }))
+    }
+
+    /// Route and store a user message (§7.3). Everything the routing changes is written in one
+    /// transaction; a turn, when one is due, runs afterwards and its reply arrives as a message.
+    pub async fn send(
+        self: &Arc<Self>,
+        client: &ClientId,
+        p: &ConversationSendParams,
+    ) -> PortResult<ConversationSent> {
+        let chum = self.chum(&p.chum_id)?;
+        let text = p.text.to_string();
+        if let Some(task) = &p.task_id {
+            return self.answer_task(client, &chum, task, &text);
+        }
+        let intent = classify_message(&text);
+        let mut routed = None;
+        self.d.tx.transaction(&mut || {
+            routed = Some(self.route(client, &chum, &intent, &text)?);
+            Ok(())
+        })?;
+        let r = routed.expect("routed in the transaction");
+        if let Some(parked) = &r.parked {
+            self.detach(parked).await;
+        }
+        let blocked = (r.deliver && self.d.manager.is_none()).then(no_engine_block);
+        if r.deliver {
+            self.deliver(r.session.clone());
+        }
+        Ok(ConversationSent {
+            message: r.message,
+            route: r.route,
+            session_id: r.session,
+            reply: r.reply,
+            parked_session_id: r.parked,
+            blocked,
+        })
+    }
+
+    fn route(
+        &self,
+        client: &ClientId,
+        chum: &Chum,
+        intent: &MessageIntent,
+        text: &str,
+    ) -> PortResult<Routed> {
+        let fg = self.foreground(&chum.id)?;
+        let learning = fg.clone().filter(|s| s.kind == SessionKind::Learning);
+        let user = |s: &SessionId| self.append(&chum.id, s, MessageRole::User, text, Some(client));
+        let answered = |s: &Session, reply: String| -> PortResult<Routed> {
+            let message = user(&s.id)?;
+            let reply = self.append(&chum.id, &s.id, MessageRole::Chum, &reply, None)?;
+            Ok(Routed {
+                message,
+                route: ConversationRoute::Answered,
+                session: s.id.clone(),
+                reply: Some(reply),
+                parked: None,
+                deliver: false,
+            })
+        };
+        match (intent, &learning) {
+            (MessageIntent::StatusQuery, _) => {
+                let s = self.foreground_or_conversation(&chum.id)?;
+                answered(&s, status_answer(&self.status(chum)?))
+            }
+            (MessageIntent::PauseLesson, Some(lesson)) => {
+                let title = self.lesson_title(lesson)?;
+                let conv = self.park_into_conversation(client, lesson)?;
+                let mut r = answered(&conv, lesson_parked_answer(&title))?;
+                r.parked = Some(lesson.id.clone());
+                Ok(r)
+            }
+            (MessageIntent::TopicChange, Some(lesson)) => {
+                let conv = self.park_into_conversation(client, lesson)?;
+                Ok(Routed {
+                    message: user(&conv.id)?,
+                    route: ConversationRoute::Parked,
+                    session: conv.id,
+                    reply: None,
+                    parked: Some(lesson.id.clone()),
+                    deliver: true,
+                })
+            }
+            (MessageIntent::ResumeLesson { topic }, _) => {
+                let parked = self.parked_lessons(&chum.id)?;
+                if parked.is_empty() {
+                    return self.ordinary(chum, user);
+                }
+                let mut lessons = vec![];
+                for s in &parked {
+                    let mut text: Vec<String> = self.texts(&s.id)?.iter().map(message_text).collect();
+                    if let Some(h) = &s.handoff {
+                        text.push(h.goal.clone());
+                    }
+                    lessons.push((s.id.clone(), text.join("\n")));
+                }
+                match match_lesson(topic, &lessons) {
+                    LessonMatch::One(id) => {
+                        let (session, parked) = self.resume_into_foreground(client, &chum.id, &id)?;
+                        Ok(Routed {
+                            message: user(&session.id)?,
+                            route: ConversationRoute::Resumed,
+                            session: session.id,
+                            reply: None,
+                            parked,
+                            deliver: true,
+                        })
+                    }
+                    LessonMatch::None | LessonMatch::Ambiguous(_) => {
+                        let titles = parked
+                            .iter()
+                            .map(|s| self.lesson_title(s))
+                            .collect::<PortResult<Vec<_>>>()?;
+                        let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
+                        let s = self.foreground_or_conversation(&chum.id)?;
+                        answered(&s, lesson_choice_answer(&titles))
+                    }
+                }
+            }
+            _ => self.ordinary(chum, user),
+        }
+    }
+
+    fn ordinary(&self, chum: &Chum, user: impl Fn(&SessionId) -> PortResult<Message>) -> PortResult<Routed> {
+        let s = self.foreground_or_conversation(&chum.id)?;
+        Ok(Routed {
+            message: user(&s.id)?,
+            route: ConversationRoute::Session,
+            session: s.id,
+            reply: None,
+            parked: None,
+            deliver: true,
+        })
+    }
+
+    /// Park a learning session and make the conversation session the foreground one (§7.3).
+    fn park_into_conversation(&self, client: &ClientId, lesson: &Session) -> PortResult<Session> {
+        self.set_state(lesson, SessionState::Parked)?;
+        let conv = self.conversation_session(&lesson.chum_id)?;
+        self.d.sessions.set_foreground(&lesson.chum_id, Some(&conv.id))?;
+        self.audit(client, "conversation.park", &lesson.id)?;
+        Ok(conv)
+    }
+
+    /// Resume a parked session into the foreground, parking a learning session it replaces there.
+    fn resume_into_foreground(
+        &self,
+        client: &ClientId,
+        chum: &ChumId,
+        id: &SessionId,
+    ) -> PortResult<(Session, Option<SessionId>)> {
+        let s = self.session(id)?;
+        if &s.chum_id != chum {
+            return Err(err(
+                ErrorCode::InvalidArgument,
+                "The session belongs to another Chum.",
+            ));
+        }
+        if s.state != SessionState::Parked {
+            return Err(err(
+                ErrorCode::FailedPrecondition,
+                format!("Session {id} is not parked."),
+            ));
+        }
+        let mut parked = None;
+        if let Some(fg) = self.foreground(chum)?
+            && fg.kind == SessionKind::Learning
+            && &fg.id != id
+        {
+            self.set_state(&fg, SessionState::Parked)?;
+            self.audit(client, "conversation.park", &fg.id)?;
+            parked = Some(fg.id);
+        }
+        let active = self.set_state(&s, SessionState::Active)?;
+        self.d.sessions.set_foreground(chum, Some(id))?;
+        self.audit(client, "conversation.resume", id)?;
+        Ok((active, parked))
+    }
+
+    fn audit(&self, client: &ClientId, what: &str, session: &SessionId) -> PortResult<()> {
+        self.d.audit.append(&AuditEntry {
+            id: self
+                .d
+                .ids
+                .next()
+                .map_err(|_| err(ErrorCode::Internal, "An audit id could not be generated."))?,
+            at: self.d.clock.now(),
+            actor: actor(client),
+            what: AuditVerb::new(what).map_err(|_| err(ErrorCode::Internal, "invalid audit verb"))?,
+            refs: [(
+                "session".to_owned(),
+                Text::new(session.as_str()).expect("session ids fit"),
+            )]
+            .into_iter()
+            .collect(),
+            hashes: vec![],
+        })
+    }
+
+    /// Resume a parked session and make it the foreground session (`conversation.resume`).
+    pub async fn resume(
+        self: &Arc<Self>,
+        client: &ClientId,
+        p: &ConversationResumeParams,
+    ) -> PortResult<ConversationResumed> {
+        self.chum(&p.chum_id)?;
+        let mut out = None;
+        self.d.tx.transaction(&mut || {
+            out = Some(self.resume_into_foreground(client, &p.chum_id, &p.session_id)?);
+            Ok(())
+        })?;
+        let (session, parked) = out.expect("resumed in the transaction");
+        if let Some(id) = &parked {
+            self.detach(id).await;
+        }
+        // Messages it was sent before it was parked get their answer now.
+        self.deliver(session.id.clone());
+        Ok(ConversationResumed {
+            session,
+            parked_session_id: parked,
+        })
+    }
+
+    /// The answer to a task's question: stored in the task's session, and the task runs again (§6.1).
+    fn answer_task(
+        &self,
+        client: &ClientId,
+        chum: &Chum,
+        id: &TaskId,
+        text: &str,
+    ) -> PortResult<ConversationSent> {
+        let mut out = None;
+        self.d.tx.transaction(&mut || {
+            let task = self
+                .d
+                .tasks
+                .get(id)?
+                .filter(|t| t.chum_id == chum.id)
+                .ok_or_else(|| err(ErrorCode::NotFound, format!("Task {id} does not exist.")))?;
+            if task.state != TaskState::WaitingInput {
+                return Err(err(
+                    ErrorCode::FailedPrecondition,
+                    format!("Task {id} is not waiting for an answer."),
+                ));
+            }
+            let session = task.owner_session_id.clone().ok_or_else(|| {
+                err(
+                    ErrorCode::FailedPrecondition,
+                    format!("Task {id} has no session to answer."),
+                )
+            })?;
+            let message = self.append(&chum.id, &session, MessageRole::User, text, Some(client))?;
+            let next = transition_task(
+                &task,
+                TaskState::Running,
+                TransitionOptions {
+                    at: self.d.clock.now(),
+                    blocked: None,
+                },
+            )?
+            .task;
+            self.d.tasks.update(&next)?;
+            out = Some((message, session));
+            Ok(())
+        })?;
+        let (message, session) = out.expect("answered in the transaction");
+        (self.d.wake)();
+        Ok(ConversationSent {
+            message,
+            route: ConversationRoute::Task,
+            session_id: session,
+            reply: None,
+            parked_session_id: None,
+            blocked: self.d.manager.is_none().then(no_engine_block),
+        })
+    }
+
+    /// A Chum's messages across its sessions, oldest first.
+    pub fn history(&self, p: &ConversationHistoryParams) -> PortResult<ConversationHistory> {
+        self.chum(&p.chum_id)?;
+        let limit = p.limit.map_or(MAX_HISTORY_MESSAGES, |l| {
+            (l.get() as usize).min(MAX_HISTORY_MESSAGES)
+        });
+        Ok(ConversationHistory {
+            messages: self
+                .d
+                .messages
+                .list_by_chum(&p.chum_id, p.after_seq.map(|s| s.get()), Some(limit))?,
+            foreground_session_id: self.d.sessions.get_foreground(&p.chum_id)?,
+        })
+    }
+
+    /// Stop a parked session's engine session unless a turn of it is still running (that turn's loop
+    /// stops it when the turn ends).
+    async fn detach(&self, id: &SessionId) {
+        if let Some(m) = &self.d.manager
+            && !self.delivering.lock().expect("delivering").contains(id)
+        {
+            m.detach(id).await;
+        }
+    }
+
+    /// Run turns in `session` until every user message in it has a reply, one turn at a time.
+    fn deliver(self: &Arc<Self>, session: SessionId) {
+        if self.d.manager.is_none() {
+            return;
+        }
+        if !self
+            .delivering
+            .lock()
+            .expect("delivering")
+            .insert(session.clone())
+        {
+            return;
+        }
+        let me = self.clone();
+        (self.d.spawn)(Box::pin(async move {
+            me.deliver_loop(&session).await;
+            me.delivering.lock().expect("delivering").remove(&session);
+            // A message stored after the loop's last check, or a park during its last turn.
+            let pending = me
+                .texts(&session)
+                .map(|m| !pending_user_messages(&m).is_empty())
+                .unwrap_or(false);
+            match me.d.sessions.get(&session) {
+                Ok(Some(s)) if s.state == SessionState::Active => {
+                    if pending {
+                        me.deliver(session);
+                    }
+                }
+                _ => {
+                    if let Some(m) = &me.d.manager {
+                        m.detach(&session).await;
+                    }
+                }
+            }
+        }));
+    }
+
+    async fn deliver_loop(&self, id: &SessionId) {
+        let Some(manager) = self.d.manager.clone() else {
+            return;
+        };
+        // Messages that arrive during a turn have a seq above the last delivered one (ADR-0028).
+        let mut delivered = 0u64;
+        loop {
+            let Ok(Some(session)) = self.d.sessions.get(id) else {
+                return;
+            };
+            if session.state != SessionState::Active {
+                return;
+            }
+            let Ok(messages) = self.texts(id) else { return };
+            let pending: Vec<Message> = if delivered == 0 {
+                pending_user_messages(&messages)
+            } else {
+                messages
+                    .into_iter()
+                    .filter(|m| m.role == MessageRole::User && m.seq.get() > delivered)
+                    .collect()
+            };
+            let Some(last) = pending.iter().map(|m| m.seq.get()).max() else {
+                return;
+            };
+            delivered = last;
+            let outcome = manager
+                .send(id, &conversation_prompt(&pending), TurnHandlers::default())
+                .await;
+            let now = self.d.clock.now();
+            let reply = match outcome {
+                Ok(turn) => {
+                    let category = if session.kind == SessionKind::Learning {
+                        UsageCategory::Learning
+                    } else {
+                        UsageCategory::Execution
+                    };
+                    for r in turn_usage_records(&turn, id, &session.chum_id, None, category, now) {
+                        let _ = self.d.usage.insert(&r);
+                    }
+                    match turn.result.status {
+                        TurnStatus::Completed if !turn.result.text.trim().is_empty() => {
+                            (MessageRole::Chum, turn.result.text.trim().to_owned())
+                        }
+                        TurnStatus::Completed => (MessageRole::System, ANSWER_DELIVERED_NOTE.to_owned()),
+                        TurnStatus::Interrupted => (
+                            MessageRole::System,
+                            "The reply was interrupted; send the message again to retry.".to_owned(),
+                        ),
+                        TurnStatus::Failed => (MessageRole::System, turn_failure_text(&turn.result)),
+                    }
+                }
+                Err(e) => (
+                    MessageRole::System,
+                    format!("The model engine could not answer: {}", e.message()),
+                ),
+            };
+            if self
+                .append(&session.chum_id, id, reply.0, &reply.1, None)
+                .is_err()
+            {
+                return;
+            }
+        }
+    }
+}
+
+/// A failed turn in plain language (§15.1).
+fn turn_failure_text(result: &TurnResult) -> String {
+    match &result.failure {
+        Some(InferenceFailureMessage::EngineError { message }) if !message.trim().is_empty() => {
+            format!("The model engine failed: {message}")
+        }
+        Some(f) => match inference_failure(f) {
+            Some(f) => block_for_inference_failure(&f).blocked.message.to_string(),
+            None => "The model engine failed while answering.".into(),
+        },
+        None => "The model engine failed while answering.".into(),
+    }
+}

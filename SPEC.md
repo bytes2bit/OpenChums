@@ -326,6 +326,8 @@ When a session reaches its limit, the runtime asks it for a structured handoff n
 - If the user changes topic during learning, the learning session is **parked**, not lost: its state is `parked`, it appears in activity, and "let's continue the report lesson" resumes it.
 - Intent classification uses rules first. A bounded base-model call is allowed only when rules cannot decide; routine messages do not take an automatic trip through a stronger model.
 
+`[DEFAULT]` (ADR-0028): the rules recognize status questions, lesson pauses, lesson resumes (matched by topic words to exactly one parked lesson, otherwise the Chum lists the choices) and announced changes of subject; any other message stays with the foreground session, and no routing model call is made yet. A message with no active foreground session goes to the Chum's conversation session. An answer to a task's question (`taskId`) resumes that task. Each session runs one turn at a time and receives its unanswered messages together; its reply is stored after them.
+
 ### 7.4 Context packet
 
 Built by plain code for every session start and every rotation. Default budgets `[DEFAULT]` (D-20), configurable:
@@ -847,6 +849,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — conversation routing (2026-11-18, S-072)
+
+§7.3 named the routing outcomes but not the rules, the session that receives a message when none is in the foreground, or how an answer reaches a task waiting for input. ADR-0028 decides: fixed rules for status questions, lesson pauses and resumes and announced topic changes, with no routing model call yet; a conversation session as the default foreground; resumes matched by topic words or answered with the choices; answers delivered to a waiting task's session; one turn at a time per session.
 
 ### v0.6 clarification — Client API pairing and event stream (2026-11-17, S-070a)
 

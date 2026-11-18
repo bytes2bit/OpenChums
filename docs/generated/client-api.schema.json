@@ -820,6 +820,650 @@
       },
       "summary": "Revoke a client's token; its open connections close."
     },
+    "conversation.history": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "afterSeq": {
+            "allOf": [
+              {
+                "format": "uint64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            ],
+            "description": "Only messages after this sequence number; 0 or absent for the oldest."
+          },
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "limit": {
+            "allOf": [
+              {
+                "format": "uint64",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            ],
+            "description": "At most this many messages (default and maximum 500), oldest first."
+          }
+        },
+        "required": [
+          "chumId"
+        ],
+        "title": "ConversationHistoryParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "foregroundSessionId": {
+            "pattern": "^ses_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "messages": {
+            "description": "Every session's messages of the Chum in sequence order: one conversation across sessions and clients.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "chumId": {
+                  "pattern": "^chum_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "clientId": {
+                  "pattern": "^client_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "content": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "text": {
+                          "maxLength": 32000,
+                          "type": "string",
+                          "x-length-unit": "utf16"
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "ref": {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "ref"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "createdAt": {
+                  "format": "int64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "id": {
+                  "pattern": "^msg_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "role": {
+                  "enum": [
+                    "user",
+                    "chum",
+                    "system"
+                  ],
+                  "type": "string"
+                },
+                "seq": {
+                  "format": "uint64",
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "sessionId": {
+                  "pattern": "^ses_[0-9a-z]{6,48}$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "chumId",
+                "content",
+                "createdAt",
+                "id",
+                "role",
+                "seq",
+                "sessionId"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "title": "ConversationHistory",
+        "type": "object"
+      },
+      "summary": "A Chum's messages across all its sessions, oldest first, after a sequence number."
+    },
+    "conversation.resume": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "sessionId": {
+            "allOf": [
+              {
+                "pattern": "^ses_[0-9a-z]{6,48}$",
+                "type": "string"
+              }
+            ],
+            "description": "A parked session of this Chum."
+          }
+        },
+        "required": [
+          "chumId",
+          "sessionId"
+        ],
+        "title": "ConversationResumeParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "parkedSessionId": {
+            "allOf": [
+              {
+                "pattern": "^ses_[0-9a-z]{6,48}$",
+                "type": "string"
+              }
+            ],
+            "description": "The learning session it replaced in the foreground, now parked."
+          },
+          "session": {
+            "allOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "chumId": {
+                    "pattern": "^chum_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "closedAt": {
+                    "format": "int64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "continuations": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "family": {
+                          "enum": [
+                            "luna",
+                            "terra",
+                            "sol"
+                          ],
+                          "type": "string"
+                        },
+                        "ref": {
+                          "maxLength": 512,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-length-unit": "utf16"
+                        }
+                      },
+                      "required": [
+                        "family",
+                        "ref"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "createdAt": {
+                    "format": "int64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "engineRef": {
+                    "maxLength": 512,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "handoff": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "decisions": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "goal": {
+                        "type": "string"
+                      },
+                      "openQuestions": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "state": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "decisions",
+                      "goal",
+                      "openQuestions",
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  "id": {
+                    "pattern": "^ses_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "conversation",
+                      "learning",
+                      "task",
+                      "maintenance"
+                    ],
+                    "type": "string"
+                  },
+                  "prefixVersionId": {
+                    "pattern": "^pfx_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "previousSessionId": {
+                    "pattern": "^ses_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "state": {
+                    "enum": [
+                      "active",
+                      "parked",
+                      "closed",
+                      "archived"
+                    ],
+                    "type": "string"
+                  },
+                  "tainted": {
+                    "type": "boolean"
+                  },
+                  "taskId": {
+                    "pattern": "^task_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "turns": {
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "chumId",
+                  "continuations",
+                  "createdAt",
+                  "id",
+                  "kind",
+                  "state",
+                  "tainted",
+                  "turns"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "The resumed session, now active and in the foreground."
+          }
+        },
+        "required": [
+          "session"
+        ],
+        "title": "ConversationResumed",
+        "type": "object"
+      },
+      "summary": "Resume a parked session and make it the foreground session."
+    },
+    "conversation.send": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "taskId": {
+            "allOf": [
+              {
+                "pattern": "^task_[0-9a-z]{6,48}$",
+                "type": "string"
+              }
+            ],
+            "description": "Answer this task's question; the task must be waiting for input."
+          },
+          "text": {
+            "maxLength": 32000,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "chumId",
+          "text"
+        ],
+        "title": "ConversationSendParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "allOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "message": {
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "reason": {
+                    "description": "Why a request is blocked, always paired with a plain-language message (SPEC §6.1).",
+                    "enum": [
+                      "connector_unavailable",
+                      "device_offline",
+                      "lease_held",
+                      "budget_exhausted",
+                      "missing_input",
+                      "auth_required",
+                      "model_unavailable",
+                      "subscription_limited"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "message",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "Why no session will reply for now (`model_unavailable` without an engine)."
+          },
+          "message": {
+            "allOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "chumId": {
+                    "pattern": "^chum_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "clientId": {
+                    "pattern": "^client_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "text": {
+                            "maxLength": 32000,
+                            "type": "string",
+                            "x-length-unit": "utf16"
+                          }
+                        },
+                        "required": [
+                          "text"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "ref": {
+                            "pattern": "^[0-9a-f]{64}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "ref"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "createdAt": {
+                    "format": "int64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "id": {
+                    "pattern": "^msg_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "role": {
+                    "enum": [
+                      "user",
+                      "chum",
+                      "system"
+                    ],
+                    "type": "string"
+                  },
+                  "seq": {
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "sessionId": {
+                    "pattern": "^ses_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "chumId",
+                  "content",
+                  "createdAt",
+                  "id",
+                  "role",
+                  "seq",
+                  "sessionId"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "The stored user message."
+          },
+          "parkedSessionId": {
+            "allOf": [
+              {
+                "pattern": "^ses_[0-9a-z]{6,48}$",
+                "type": "string"
+              }
+            ],
+            "description": "The learning session this message parked."
+          },
+          "reply": {
+            "allOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "chumId": {
+                    "pattern": "^chum_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "clientId": {
+                    "pattern": "^client_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "text": {
+                            "maxLength": 32000,
+                            "type": "string",
+                            "x-length-unit": "utf16"
+                          }
+                        },
+                        "required": [
+                          "text"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "ref": {
+                            "pattern": "^[0-9a-f]{64}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "ref"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "createdAt": {
+                    "format": "int64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "id": {
+                    "pattern": "^msg_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "role": {
+                    "enum": [
+                      "user",
+                      "chum",
+                      "system"
+                    ],
+                    "type": "string"
+                  },
+                  "seq": {
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "sessionId": {
+                    "pattern": "^ses_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "chumId",
+                  "content",
+                  "createdAt",
+                  "id",
+                  "role",
+                  "seq",
+                  "sessionId"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A reply the runtime wrote from the store."
+          },
+          "route": {
+            "description": "Where `conversation.send` took a message (§7.3, ADR-0028).",
+            "oneOf": [
+              {
+                "description": "To the foreground session; its reply follows as a `message.created` event.",
+                "enum": [
+                  "session"
+                ],
+                "type": "string"
+              },
+              {
+                "description": "The answer to a task waiting for input; the task runs again.",
+                "enum": [
+                  "task"
+                ],
+                "type": "string"
+              },
+              {
+                "description": "Answered from the store with no model call (status questions, lesson choices).",
+                "enum": [
+                  "answered"
+                ],
+                "type": "string"
+              },
+              {
+                "description": "A parked learning session was resumed and is now the foreground session.",
+                "enum": [
+                  "resumed"
+                ],
+                "type": "string"
+              },
+              {
+                "description": "The learning session in the foreground was parked; the message went to the conversation session.",
+                "enum": [
+                  "parked"
+                ],
+                "type": "string"
+              }
+            ]
+          },
+          "sessionId": {
+            "allOf": [
+              {
+                "pattern": "^ses_[0-9a-z]{6,48}$",
+                "type": "string"
+              }
+            ],
+            "description": "The session the message went to."
+          }
+        },
+        "required": [
+          "message",
+          "route",
+          "sessionId"
+        ],
+        "title": "ConversationSent",
+        "type": "object"
+      },
+      "summary": "Send the user's message: status questions are answered from the store, lesson requests park or resume learning, an answer with `taskId` resumes that task, everything else goes to the foreground session."
+    },
     "events.subscribe": {
       "params": {
         "$schema": "http://json-schema.org/draft-07/schema#",

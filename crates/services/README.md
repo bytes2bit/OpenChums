@@ -43,13 +43,25 @@ Public API:
   and every 5 s; `stop()` stops starting tasks. Every pass also recovers `running` tasks with no run in this
   process (ADR-0025): their input's leases are re-taken and they continue in their own session. `CoordinatorEvent`s go to an optional observer. While `runtime_paused` reports true, no task is promoted or started. A task resumed after `waiting_input` gets the user's unanswered messages in its session (`pending_user_messages`) with the continue prompt; the session's reply, or a delivery marker, is stored after them so nothing is delivered twice, and a turn that leaves the task in `waiting_input` stores its question as a Chum message.
 
+- `Conversations::new(ConversationDeps)` routes the user's messages (§7.3,
+  [ADR-0028](../../docs/adr/0028-conversation-routing.md)) by the rules in `core::classify_message`.
+  `send(client, params)` stores the message and returns its route: `answered` (status questions, pauses and
+  lesson choices, from the store with no model call), `parked` (a topic change or pause parks the learning
+  session in the foreground and moves the foreground to the conversation session, one transaction), `resumed`
+  (a resume request matching one parked lesson brings it back), `task` (an answer to a `waiting_input` task
+  moves it to `running` and wakes the coordinator) or `session` (the foreground or conversation session).
+  Each session runs one turn at a time over its unanswered messages; the reply is stored as a message and
+  the turn's usage recorded (`learning` for lessons). `resume`, `history` and `status` (lessons titled by
+  their first message). `SessionManager::detach` stops a parked session's engine session; the next turn
+  rebuilds it from the store. `turn_usage_records` normalizes a turn's usage for both services.
+
 Dependencies: `openchums-protocol`, `openchums-core`, `openchums-util` (`Timers`), `serde_json`. Never another subsystem crate (AGENTS.md
 rule 4); tests that need the real store live in `crates/testkit/tests/`.
 
 Invariants/scenarios: INV-08 (one task per event, key and occurrence), INV-15 (no model call), §10.5 /
 ADR-0016 (event payloads are tainted, event tasks untrusted, their sessions start tainted, taint survives
 rotation), INV-07 (sessions rebuilt from the store), INV-09 (one owner per task, leases for shared resources), §15.2 (concurrency
-limits, budgets, usage per turn); SC-01 to SC-03 at M1.
+limits, budgets, usage per turn); SC-01 to SC-03 at M1; §7.3 routing (`tests/conversation.rs`).
 
-Validation: `cargo test -p openchums-testkit --test event_router --test scheduler --test sessions --test coordinator`;
-`cargo test -p openchums-core schedule session coordinator`.
+Validation: `cargo test -p openchums-testkit --test event_router --test scheduler --test sessions --test coordinator --test conversation`;
+`cargo test -p openchums-core schedule session coordinator conversation`.

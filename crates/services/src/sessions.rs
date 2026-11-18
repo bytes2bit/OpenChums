@@ -408,6 +408,16 @@ impl SessionManager {
         Ok(active)
     }
 
+    /// Stop a session's engine session, if this process runs one, without changing its record. Used when
+    /// the record moved elsewhere (a park decided with other changes in one transaction); the next turn
+    /// rebuilds it from the store.
+    pub async fn detach(&self, id: &SessionId) {
+        let live = self.take_live(id);
+        if live.is_some() {
+            self.stop_engine(id, live).await;
+        }
+    }
+
     /// Close an active or parked session. It stops being the foreground session and releases its task.
     pub async fn close(&self, id: &SessionId) -> PortResult<Session> {
         let closed = self.set_state(id, SessionState::Closed)?;

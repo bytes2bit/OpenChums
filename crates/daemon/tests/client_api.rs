@@ -290,3 +290,219 @@ async fn a_change_that_rolls_back_takes_its_event_with_it() {
     assert_eq!(d.repos.stream.latest_seq(&id).unwrap(), before + 1);
     l.stop().await;
 }
+
+fn session(chum: &str, id: &str, kind: &str, state: &str, task: Option<&str>, now: EpochMs) -> Session {
+    let mut v = json!({"id": id, "chumId": chum, "kind": kind, "state": state, "tainted": false,
+        "continuations": [], "turns": 0, "createdAt": now});
+    if let Some(t) = task {
+        v["taskId"] = json!(t);
+    }
+    serde_json::from_value(v).unwrap()
+}
+
+#[tokio::test]
+async fn conversation_methods_match_their_schemas_and_route_messages() {
+    let l = local_daemon(|o| o.engine = Some(engine())).await;
+    let d = &l.daemon;
+    let mut c = l.client().await;
+    let chum = c
+        .call(
+            "chum.create",
+            json!({"name": "Ledger", "timezone": "Europe/Paris", "locale": "fr-FR"}),
+        )
+        .await;
+    let chum_id = chum["id"].as_str().unwrap().to_owned();
+    c.call("events.subscribe", json!({"chumId": chum_id, "afterSeq": 0}))
+        .await;
+
+    // An ordinary message goes to a new conversation session; the reply arrives on the stream.
+    let sent = c
+        .call(
+            "conversation.send",
+            json!({"chumId": chum_id, "text": "Hello there"}),
+        )
+        .await;
+    assert_eq!(sent["route"], "session");
+    assert_eq!(sent["message"]["role"], "user");
+    assert_eq!(
+        sent["message"]["clientId"],
+        c.call("runtime.info", json!({})).await["clientId"]
+    );
+    assert!(sent.get("blocked").is_none());
+    let conv = sent["sessionId"].clone();
+    assert_eq!(
+        c.event_of("conversation.foreground").await["data"]["sessionId"],
+        conv
+    );
+    loop {
+        let e = c.event_of("message.created").await;
+        if e["data"]["message"]["role"] == "chum" {
+            assert_eq!(e["data"]["message"]["sessionId"], conv);
+            assert_eq!(e["data"]["message"]["content"]["text"], "ok");
+            break;
+        }
+    }
+
+    // A status question is answered from the store, in the result.
+    let status = c
+        .call(
+            "conversation.send",
+            json!({"chumId": chum_id, "text": "What are you working on?"}),
+        )
+        .await;
+    assert_eq!(status["route"], "answered");
+    assert_eq!(
+        status["reply"]["content"]["text"],
+        "I'm not working on anything right now."
+    );
+    let history = c.call("conversation.history", json!({"chumId": chum_id})).await;
+    let texts: Vec<&str> = history["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["content"]["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "Hello there",
+            "ok",
+            "What are you working on?",
+            "I'm not working on anything right now."
+        ]
+    );
+    assert_eq!(history["foregroundSessionId"], conv);
+    let page = c
+        .call(
+            "conversation.history",
+            json!({"chumId": chum_id, "afterSeq": 2, "limit": 1}),
+        )
+        .await;
+    assert_eq!(page["messages"][0]["seq"], 3);
+    assert_eq!(page["messages"].as_array().unwrap().len(), 1);
+
+    // A task that asked a question resumes with the answer and finishes (§6.1).
+    let now = l.clock.now();
+    let mut asks = task(&chum_id, "task_000010", "running", now);
+    d.repos.tasks.insert_if_new(&asks).unwrap();
+    d.repos
+        .sessions
+        .insert(&session(
+            &chum_id,
+            "ses_000010",
+            "task",
+            "active",
+            Some("task_000010"),
+            now,
+        ))
+        .unwrap();
+    asks.state = TaskState::WaitingInput;
+    asks.owner_session_id = Some(SessionId::new("ses_000010").unwrap());
+    d.repos.tasks.update(&asks).unwrap();
+    // A task waiting for an approval cannot be "answered" past it (§10.4).
+    let mut approval = task(&chum_id, "task_000011", "running", now);
+    d.repos.tasks.insert_if_new(&approval).unwrap();
+    d.repos
+        .sessions
+        .insert(&session(
+            &chum_id,
+            "ses_000011",
+            "task",
+            "active",
+            Some("task_000011"),
+            now,
+        ))
+        .unwrap();
+    approval.state = TaskState::WaitingApproval;
+    approval.owner_session_id = Some(SessionId::new("ses_000011").unwrap());
+    d.repos.tasks.update(&approval).unwrap();
+    let refused = c
+        .fail(
+            "conversation.send",
+            json!({"chumId": chum_id, "text": "Sheet 2", "taskId": "task_000011"}),
+        )
+        .await;
+    assert_eq!(refused["data"]["code"], "failed_precondition");
+    assert_eq!(
+        d.repos.tasks.get(&approval.id).unwrap().unwrap().state,
+        TaskState::WaitingApproval
+    );
+    let answered = c
+        .call(
+            "conversation.send",
+            json!({"chumId": chum_id, "text": "Sheet 2", "taskId": "task_000010"}),
+        )
+        .await;
+    assert_eq!(answered["route"], "task");
+    assert_eq!(answered["sessionId"], "ses_000010");
+    loop {
+        let e = c.event_of("task.updated").await;
+        if e["data"]["task"]["id"] == "task_000010" && e["data"]["task"]["state"] == "succeeded" {
+            break;
+        }
+    }
+    let task_messages = d
+        .repos
+        .messages
+        .list_by_session(&SessionId::new("ses_000010").unwrap())
+        .unwrap();
+    assert_eq!(task_messages.len(), 2, "the answer and the task's reply");
+    assert_eq!(task_messages[1].role, MessageRole::Chum);
+
+    // conversation.resume brings a parked lesson back into the foreground.
+    d.repos
+        .sessions
+        .insert(&session(&chum_id, "ses_000020", "learning", "parked", None, now))
+        .unwrap();
+    let resumed = c
+        .call(
+            "conversation.resume",
+            json!({"chumId": chum_id, "sessionId": "ses_000020"}),
+        )
+        .await;
+    assert_eq!(resumed["session"]["state"], "active");
+    assert!(resumed.get("parkedSessionId").is_none());
+    let activity = c.call("activity.list", json!({"chumId": chum_id})).await;
+    let lesson = activity["activities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["sessionId"] == "ses_000020")
+        .unwrap();
+    assert_eq!(lesson["kind"], "learning");
+    assert_eq!(lesson["parked"], false);
+    let audit = d.repos.audit.list(None).unwrap();
+    assert!(audit.iter().any(|a| a.what.as_str() == "conversation.resume"));
+    let missing = c
+        .fail(
+            "conversation.resume",
+            json!({"chumId": chum_id, "sessionId": "ses_404404"}),
+        )
+        .await;
+    assert_eq!(missing["data"]["code"], "not_found");
+    l.stop().await;
+}
+
+#[tokio::test]
+async fn without_an_engine_a_message_is_kept_and_reported_as_waiting() {
+    let l = local_daemon(|_| {}).await;
+    let mut c = l.client().await;
+    let chum = c
+        .call(
+            "chum.create",
+            json!({"name": "Ledger", "timezone": "Europe/Paris", "locale": "fr-FR"}),
+        )
+        .await;
+    let sent = c
+        .call(
+            "conversation.send",
+            json!({"chumId": chum["id"], "text": "Prepare the report"}),
+        )
+        .await;
+    assert_eq!(sent["blocked"]["reason"], "model_unavailable");
+    let history = c
+        .call("conversation.history", json!({"chumId": chum["id"]}))
+        .await;
+    assert_eq!(history["messages"].as_array().unwrap().len(), 1);
+    l.stop().await;
+}

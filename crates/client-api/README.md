@@ -26,6 +26,9 @@ Public API:
   `activity.list` (headline and activities derived from runtime state, recent tasks). `RuntimeControl` and
   `ActionControl` are the ports the composition root implements. Every change is audited with the client as actor.
 
+- `conversation_methods(Arc<dyn ConversationControl>)` (S-072): `conversation.send`, `conversation.history`
+  and `conversation.resume`, served by the composition root's conversation service (ADR-0028).
+
 Dependencies: `openchums-protocol`, `openchums-core`, `openchums-util`; `tokio`, `axum` (`ws`),
 `futures-util`, `serde`, `serde_json`, `serde_path_to_error`, `sha2`, `hex`, `base64`, `rand`, `subtle`.
 Never another subsystem crate (AGENTS.md rule 4). Dev: `tokio-tungstenite` (a real WebSocket client),

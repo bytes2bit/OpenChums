@@ -242,6 +242,24 @@ pub trait SessionHost: Send + Sync {
 pub trait AgentEngine: Send + Sync {
     fn capabilities(&self) -> BoxFuture<'_, PortResult<EngineCapabilities>>;
     fn start_session(&self, spec: SessionSpec) -> BoxFuture<'_, PortResult<Box<dyn EngineSession>>>;
+    /// Starts subscription sign-in and returns what the user enters, and where (ADR-0041).
+    fn sign_in(&self) -> BoxFuture<'_, PortResult<EngineSignIn>> {
+        Box::pin(async {
+            Err(
+                ErrorEnvelope::new(ErrorCode::FailedPrecondition, "This engine has no sign-in.")
+                    .expect("static error"),
+            )
+        })
+    }
+    /// Forgets and revokes the subscription credentials.
+    fn sign_out(&self) -> BoxFuture<'_, PortResult<()>> {
+        Box::pin(async {
+            Err(
+                ErrorEnvelope::new(ErrorCode::FailedPrecondition, "This engine has no sign-in.")
+                    .expect("static error"),
+            )
+        })
+    }
 }
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]

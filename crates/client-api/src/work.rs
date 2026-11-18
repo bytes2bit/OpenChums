@@ -16,6 +16,10 @@ pub trait RuntimeControl: Send + Sync {
     fn engine(&self) -> bool;
     /// The `doctor` checks (§15.3).
     fn health(&self) -> BoxFuture<'_, Vec<HealthCheck>>;
+    /// Start subscription sign-in on the engine (ADR-0041).
+    fn sign_in(&self) -> BoxFuture<'_, PortResult<EngineSignIn>>;
+    /// Sign out of the subscription: delete and revoke the credentials.
+    fn sign_out(&self) -> BoxFuture<'_, PortResult<()>>;
     /// Create a new Chum's private directories (§4.5).
     fn prepare_chum(&self, id: &ChumId) -> PortResult<()>;
     /// A change may let work start: run a coordinator pass soon.
@@ -391,6 +395,24 @@ pub fn work_methods(d: WorkDeps) -> MethodTable {
             Ok(Health {
                 checks: x.control.health().await,
             })
+        }
+    });
+    let x = d.clone();
+    t.add::<EngineSignInMethod, _, _>(move |caller, _| {
+        let x = x.clone();
+        async move {
+            let started = x.control.sign_in().await?;
+            x.audit(&caller, "engine.sign_in", &[])?;
+            Ok(started)
+        }
+    });
+    let x = d.clone();
+    t.add::<EngineSignOutMethod, _, _>(move |caller, _| {
+        let x = x.clone();
+        async move {
+            x.control.sign_out().await?;
+            x.audit(&caller, "engine.sign_out", &[])?;
+            Ok(Done { ok: true })
         }
     });
     let x = d.clone();

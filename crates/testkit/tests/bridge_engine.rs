@@ -98,6 +98,8 @@ async fn engine(state: &std::path::Path) -> (BridgeEngine, SyntheticResponses) {
         program: synthetic_bridge(),
         extra_args: synthetic_args(responses.addr),
         state_dir: state.join("engine/harness"),
+        models: Vec::new(),
+        secrets: None,
     });
     (engine, responses)
 }
@@ -252,6 +254,8 @@ async fn sc_31_a_signed_out_bridge_blocks_with_auth_required() {
         program: synthetic_bridge(),
         extra_args: Vec::new(),
         state_dir: home.path().join("engine/harness"),
+        models: Vec::new(),
+        secrets: None,
     });
     let caps = engine.capabilities().await.unwrap();
     assert_eq!(caps.auth.state, AuthState::SignedOut);
@@ -269,6 +273,8 @@ async fn inv_05_the_bridge_child_gets_a_cleared_environment_and_the_harness_fold
         program: env!("CARGO_BIN_EXE_env-probe").into(),
         extra_args: vec![report.clone().into()],
         state_dir: state.clone(),
+        models: Vec::new(),
+        secrets: None,
     });
     // The probe exits without answering, which the engine reports as unavailable.
     assert_eq!(
@@ -299,4 +305,69 @@ async fn inv_05_the_bridge_child_gets_a_cleared_environment_and_the_harness_fold
     assert!(keys.iter().all(|k| allowed.contains(k)), "{keys:?}");
     // The test process itself has a PATH; the bridge must not inherit it.
     assert!(std::env::var_os("PATH").is_some() && !keys.contains(&"PATH"));
+}
+
+#[derive(Default)]
+struct MemorySecrets(std::sync::Mutex<std::collections::BTreeMap<String, Vec<u8>>>);
+impl SecretStore for MemorySecrets {
+    fn set(&self, key: &str, value: &[u8]) -> PortResult<()> {
+        self.0.lock().unwrap().insert(key.into(), value.into());
+        Ok(())
+    }
+    fn get(&self, key: &str) -> PortResult<Option<Vec<u8>>> {
+        Ok(self.0.lock().unwrap().get(key).cloned())
+    }
+    fn delete(&self, key: &str) -> PortResult<()> {
+        self.0.lock().unwrap().remove(key);
+        Ok(())
+    }
+    fn has(&self, key: &str) -> PortResult<bool> {
+        Ok(self.0.lock().unwrap().contains_key(key))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn inv_05_stored_credentials_sign_in_each_new_bridge_and_refreshed_ones_are_kept() {
+    let home = tempfile::tempdir().unwrap();
+    let responses = SyntheticResponses::start(responder()).await;
+    let secrets = Arc::new(MemorySecrets::default());
+    // An access token that expired in 1970: the bridge refreshes it before reading the catalog.
+    let stale = json!({"idToken": SYNTHETIC_ID_TOKEN, "accessToken": "e30.eyJleHAiOjF9.sig",
+        "refreshToken": "stale-refresh-token", "accountId": "synthetic-account"});
+    secrets
+        .set(CHATGPT_CREDENTIALS_KEY, stale.to_string().as_bytes())
+        .unwrap();
+    let engine = BridgeEngine::new(BridgeConfig {
+        program: synthetic_bridge(),
+        extra_args: vec!["--synthetic-account".into(), responses.addr.to_string().into()],
+        state_dir: home.path().join("engine/harness"),
+        models: serde_json::from_value(
+            json!([{"family":"luna","modelId":"gpt-luna-6"},{"family":"sol","modelId":"gpt-6.2-sol"}]),
+        )
+        .unwrap(),
+        secrets: Some(secrets.clone()),
+    });
+    let caps = engine.capabilities().await.unwrap();
+    assert_eq!(caps.auth.state, AuthState::SignedIn);
+    let ids: Vec<&str> = caps.models.iter().map(|m| m.model_id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["gpt-luna-6", "gpt-6.2-sol"],
+        "only configured roles the catalog lists"
+    );
+    let stored: Value =
+        serde_json::from_slice(&secrets.get(CHATGPT_CREDENTIALS_KEY).unwrap().unwrap()).unwrap();
+    assert_eq!(
+        stored["accessToken"], SYNTHETIC_ACCESS_TOKEN,
+        "the rotated tokens replaced the stale ones"
+    );
+    assert_eq!(stored["refreshToken"], SYNTHETIC_REFRESH_TOKEN);
+    // Signing out deletes them; a new bridge process is then signed out.
+    engine.sign_out().await.unwrap();
+    assert!(!secrets.has(CHATGPT_CREDENTIALS_KEY).unwrap());
+    engine.kill_bridge().await;
+    assert_eq!(
+        engine.capabilities().await.unwrap().auth.state,
+        AuthState::SignedOut
+    );
 }

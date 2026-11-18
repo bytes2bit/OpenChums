@@ -674,6 +674,11 @@ client_methods! {
     RuntimePause = "runtime.pause" (PauseParams) -> RuntimePaused;
     /// Usage records and totals, raw provider counters kept apart from estimates and unmeasured counters.
     RuntimeUsage = "runtime.usage" (UsageParams) -> UsageReport;
+    /// Start ChatGPT sign-in: open the URL in any browser and enter the code (ADR-0041). The
+    /// `auth` health check turns ok once the user approves.
+    EngineSignInMethod = "engine.signIn" (NoParams) -> EngineSignIn;
+    /// Sign out of ChatGPT: the stored credentials are deleted and revoked.
+    EngineSignOutMethod = "engine.signOut" (NoParams) -> Done;
     /// Every Chum.
     ChumListMethod = "chum.list" (NoParams) -> ChumList;
     /// Create a Chum with its private directories.

@@ -35,6 +35,8 @@ pub const USAGE: &str = "usage: openchums [--home DIR] [--url URL] <command> …
              | disable ID | remove ID | update ID DIR [--hash H] | classify ID TOOL EFFECT|none
   skills [--chum C] | skills show|confirm|retire NAME VERSION [--chum C]
   usage [--chum C] [--task ID]
+  signin                                sign in to ChatGPT: open the link anywhere and enter the code
+  signout                               sign out of ChatGPT and delete the stored credentials
   doctor                                runtime health checks";
 
 /// A failed command: a plain-language message and the process exit code.
@@ -278,6 +280,12 @@ pub async fn run(args: &[String], env: Env, out: &mut (dyn Write + Send + Sync))
         "skills" => skills(&mut ctx, &rest).await,
         "usage" => usage_report(&mut ctx, &rest).await,
         "doctor" => doctor(&mut ctx).await,
+        "signin" => sign_in(&mut ctx).await,
+        "signout" => {
+            let c = ctx.client().await?;
+            c.call::<EngineSignOutMethod>(NoParams {}).await?;
+            ctx.say("Signed out of ChatGPT.")
+        }
         other => Err(usage(format!("unknown command {other}"))),
     }
 }
@@ -955,6 +963,32 @@ async fn usage_report(ctx: &mut Ctx<'_>, line: &Line) -> Result<(), CliError> {
         ctx.say(format!("  {model}: {turns} turns"))?;
     }
     Ok(())
+}
+
+/// How long `signin` waits for the user to approve: the code's own lifetime (ADR-0041).
+const SIGN_IN_WAIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+async fn sign_in(ctx: &mut Ctx<'_>) -> Result<(), CliError> {
+    let c = ctx.client().await?;
+    let started = c.call::<EngineSignInMethod>(NoParams {}).await?;
+    ctx.say(format!(
+        "Open {} in a browser, sign in to ChatGPT and enter the code {}.\nOnly continue if you started this sign-in.",
+        started.verification_url, started.user_code
+    ))?;
+    let deadline = std::time::Instant::now() + SIGN_IN_WAIT;
+    while std::time::Instant::now() < deadline {
+        let h = c.call::<RuntimeHealth>(NoParams {}).await?;
+        if h.checks
+            .iter()
+            .any(|check| check.name.as_str() == "auth" && check.status == HealthStatus::Ok)
+        {
+            return ctx.say("Signed in.");
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    Err(failed(
+        "The sign-in code expired before it was used; run openchums signin again.",
+    ))
 }
 
 async fn doctor(ctx: &mut Ctx<'_>) -> Result<(), CliError> {

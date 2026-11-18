@@ -86,6 +86,18 @@ impl SyntheticResponses {
                         head.push(byte);
                     }
                     let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+                    let path = head.split(' ').nth(1).unwrap_or_default().to_owned();
+                    if let Some(body) = sign_in_answer(&path) {
+                        // Sign-in requests answer at once, approved; they are not model requests.
+                        let mut rest = vec![0; content_length(&head)];
+                        let _ = socket.read_exact(&mut rest).await;
+                        let response = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = socket.write_all(response.as_bytes()).await;
+                        return;
+                    }
                     if head.starts_with("get /models") {
                         // The catalog is not a model request and is not recorded.
                         let body = catalog().to_string();
@@ -137,6 +149,40 @@ impl SyntheticResponses {
     pub fn requests(&self) -> Vec<Value> {
         self.requests.lock().unwrap().clone()
     }
+}
+
+/// The synthetic account's ID token (account `synthetic-account`) and an access token that expires in
+/// 2100, so no refresh happens during a test.
+pub const SYNTHETIC_ID_TOKEN: &str = "e30.eyJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9hY2NvdW50X2lkIjoic3ludGhldGljLWFjY291bnQifX0.sig";
+pub const SYNTHETIC_ACCESS_TOKEN: &str = "e30.eyJleHAiOjQxMDI0NDQ4MDB9.sig";
+pub const SYNTHETIC_REFRESH_TOKEN: &str = "synthetic-refresh-token-0001";
+pub const SYNTHETIC_USER_CODE: &str = "SYNT-0001";
+
+fn content_length(head: &str) -> usize {
+    head.lines()
+        .find_map(|l| l.strip_prefix("content-length: "))
+        .and_then(|n| n.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+/// The synthetic issuer: a device code approved at once, then the synthetic tokens.
+fn sign_in_answer(path: &str) -> Option<String> {
+    Some(match path {
+        "/api/accounts/deviceauth/usercode" => {
+            json!({"device_auth_id": "synthetic-device", "user_code": SYNTHETIC_USER_CODE, "interval": "1"})
+        }
+        "/api/accounts/deviceauth/token" => {
+            json!({"authorization_code": "synthetic-code", "code_challenge": "c", "code_verifier": "v"})
+        }
+        "/oauth/token" => json!({
+            "id_token": SYNTHETIC_ID_TOKEN,
+            "access_token": SYNTHETIC_ACCESS_TOKEN,
+            "refresh_token": SYNTHETIC_REFRESH_TOKEN
+        }),
+        "/oauth/revoke" => json!({}),
+        _ => return None,
+    }
+    .to_string())
 }
 
 /// The synthetic account's catalog: the default model IDs with every effort the provider might

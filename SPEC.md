@@ -626,6 +626,7 @@ JSON-RPC 2.0 over WebSocket. Loopback by default; a local (Unix-domain) socket i
 | Namespace | Purpose |
 | --- | --- |
 | `runtime.*` | Info, health, pause, usage |
+| `engine.*` | ChatGPT sign-in (device code) and sign-out; credentials stay in the secret store (ADR-0041) |
 | `chum.*` | List, create, configure, pause |
 | `conversation.*` | Send a message, read history |
 | `activity.*` | Current and recent activity per Chum |
@@ -855,6 +856,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — subscription sign-in (2026-11-18, S-084d)
+
+§12.2 gains `engine.signIn` and `engine.signOut`. ADR-0041 keeps the ChatGPT credentials in the runtime's secret store, passes them to the bridge only over its private pipe, and uses the device-code flow so sign-in works the same on a laptop or a rented server.
 
 ### v0.6 owner clarification — reasoning effort (2026-11-18, S-081i)
 

@@ -65,6 +65,9 @@ pub struct DaemonOptions {
     pub engine: Option<Arc<dyn AgentEngine>>,
     /// Connectors served in this process (ADR-0032); none in production.
     pub in_process_connectors: Vec<InProcessConnector>,
+    /// Extra arguments for the configured bridge, such as a test's synthetic transport; none in
+    /// production.
+    pub bridge_args: Vec<OsString>,
 }
 
 impl DaemonOptions {
@@ -80,6 +83,7 @@ impl DaemonOptions {
             log_sink: None,
             engine: None,
             in_process_connectors: vec![],
+            bridge_args: vec![],
         }
     }
 }
@@ -320,19 +324,7 @@ impl Daemon {
         }
         let config = Config::load(&home.config).map_err(|e| StartError::new(StartErrorKind::Config, e.0))?;
         let sink = o.log_sink.unwrap_or_else(|| Box::new(std::io::stderr()));
-        // A test or embedder may supply an engine; otherwise the configured bridge is the engine
-        // (ADR-0039), with its state in the home's harness folder.
-        let engine = o.engine.or_else(|| {
-            config.engine.bridge.clone().map(|program| {
-                Arc::new(openchums_engine::BridgeEngine::new(
-                    openchums_engine::BridgeConfig {
-                        program,
-                        extra_args: Vec::new(),
-                        state_dir: home.engine_state.clone(),
-                    },
-                )) as Arc<dyn AgentEngine>
-            })
-        });
+        let supplied_engine = o.engine;
         check_in_process(&o.in_process_connectors)?;
         let in_process = Arc::new(o.in_process_connectors);
         let log = Arc::new(Logger::new(config.runtime.log_level, clock.clone(), sink));
@@ -358,6 +350,22 @@ impl Daemon {
         let repos = publishing(raw, feed.clone());
 
         let secrets = open_secrets(&home, &config, o.secrets_passphrase.as_deref(), &log)?;
+        // A test or embedder may supply an engine; otherwise the configured bridge is the engine
+        // (ADR-0039, ADR-0041), with its state in the home's harness folder and its credentials in
+        // the secret store.
+        let engine = supplied_engine.or_else(|| {
+            config.engine.bridge.clone().map(|program| {
+                Arc::new(openchums_engine::BridgeEngine::new(
+                    openchums_engine::BridgeConfig {
+                        program,
+                        extra_args: o.bridge_args.clone(),
+                        state_dir: home.engine_state.clone(),
+                        models: config.models.configured(),
+                        secrets: Some(secrets.clone()),
+                    },
+                )) as Arc<dyn AgentEngine>
+            })
+        });
 
         let connector_host = Arc::new(ConnectorHost::new(ConnectorHostDeps {
             clock: clock.clone(),
@@ -903,6 +911,30 @@ impl RuntimeControl for RuntimeHandle {
     }
     fn engine(&self) -> bool {
         self.engine.is_some()
+    }
+    fn sign_in(&self) -> BoxFuture<'_, PortResult<EngineSignIn>> {
+        Box::pin(async move {
+            match &self.engine {
+                Some(engine) => engine.sign_in().await,
+                None => Err(ErrorEnvelope::new(
+                    ErrorCode::FailedPrecondition,
+                    "No model engine is configured.",
+                )
+                .expect("static error")),
+            }
+        })
+    }
+    fn sign_out(&self) -> BoxFuture<'_, PortResult<()>> {
+        Box::pin(async move {
+            match &self.engine {
+                Some(engine) => engine.sign_out().await,
+                None => Err(ErrorEnvelope::new(
+                    ErrorCode::FailedPrecondition,
+                    "No model engine is configured.",
+                )
+                .expect("static error")),
+            }
+        })
     }
     fn health(&self) -> BoxFuture<'_, Vec<HealthCheck>> {
         Box::pin(async move {

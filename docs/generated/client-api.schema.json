@@ -3675,6 +3675,63 @@
       },
       "summary": "Send the user's message: status questions are answered from the store, lesson requests park or resume learning, an answer with `taskId` resumes that task, everything else goes to the foreground session."
     },
+    "engine.signIn": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "description": "Parameters of a method that takes none; an omitted `params` means the same.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "description": "What the user enters, and where, to sign in.",
+        "properties": {
+          "userCode": {
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "verificationUrl": {
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "userCode",
+          "verificationUrl"
+        ],
+        "title": "EngineSignIn",
+        "type": "object"
+      },
+      "summary": "Start ChatGPT sign-in: open the URL in any browser and enter the code (ADR-0041). The `auth` health check turns ok once the user approves."
+    },
+    "engine.signOut": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "description": "Parameters of a method that takes none; an omitted `params` means the same.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "Done",
+        "type": "object"
+      },
+      "summary": "Sign out of ChatGPT: the stored credentials are deleted and revoked."
+    },
     "events.subscribe": {
       "params": {
         "$schema": "http://json-schema.org/draft-07/schema#",

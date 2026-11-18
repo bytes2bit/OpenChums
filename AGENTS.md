@@ -71,7 +71,7 @@ Extend this table in the same commit that introduces a path.
 | `crates/services` (`openchums-services`) | present | event router (S-056a), scheduler (S-061), session manager (S-062), coordinator (S-063), conversations (S-072) |
 | `crates/client-api` (`openchums-client-api`) | present | `client-api`: WebSocket JSON-RPC server, client pairing tokens, change feed and resumable per-Chum event stream, method table |
 | `crates/client-sdk` (`openchums-client-sdk`) | present | typed Client API client over the protocol's method table (`call::<M>`, typed events); used by the CLI and the scenario harness |
-| `crates/cli` (`openchums-cli`, bin `openchums`) | present | `cli`: `init` (local pairing), `start` (foreground runtime), and Client API commands through the SDK |
+| `crates/cli` (`openchums-cli`, bin `openchums`) | present | `cli`: `init` (local pairing), `start` (foreground runtime), `signin`/`signout` (ChatGPT device sign-in), and Client API commands through the SDK |
 | `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | present | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
 | `connectors/files` (`openchums-connector-files`, bin of the same name) | present | builtin Files connector: a standalone standard MCP server crate (`rmcp`) with its package manifest in `package/` |
 | `connectors/<name>` | planned (M7) | further builtin connectors, each a standalone standard MCP server crate |

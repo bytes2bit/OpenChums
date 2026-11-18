@@ -64,6 +64,26 @@ pub struct ModelsSection {
     pub specialist_analysis: String,
 }
 
+impl ModelsSection {
+    /// The configured roles as the bridge learns them: each transport ID with its family (D-34).
+    pub fn configured(&self) -> Vec<openchums_protocol::ConfiguredModel> {
+        use openchums_protocol::{ConfiguredModel, ModelFamily, NonEmpty};
+        [
+            (ModelFamily::Luna, &self.base),
+            (ModelFamily::Terra, &self.specialist_code),
+            (ModelFamily::Sol, &self.specialist_analysis),
+        ]
+        .into_iter()
+        .filter_map(|(family, id)| {
+            Some(ConfiguredModel {
+                family,
+                model_id: NonEmpty::new(id.clone()).ok()?,
+            })
+        })
+        .collect()
+    }
+}
+
 impl Default for ModelsSection {
     fn default() -> Self {
         Self {

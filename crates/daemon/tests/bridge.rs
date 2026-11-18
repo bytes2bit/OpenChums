@@ -16,6 +16,8 @@ fn bridge_engine(home: &Path, responses: &SyntheticResponses) -> Arc<BridgeEngin
         program: synthetic_bridge(),
         extra_args: synthetic_args(responses.addr),
         state_dir: home.join("engine/harness"),
+        models: Vec::new(),
+        secrets: None,
     }))
 }
 
@@ -44,6 +46,18 @@ fn responder() -> Responder {
             text.lines().last().unwrap_or_default()
         )))
     })
+}
+
+/// Names the bridge in the test home's configuration, keeping its loopback listen address.
+fn append_engine(home: &Path, program: &Path) {
+    use std::io::Write;
+    std::fs::create_dir_all(home).unwrap();
+    let mut config = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home.join("config.toml"))
+        .unwrap();
+    writeln!(config, "\n[engine]\nbridge = {:?}", program.display().to_string()).unwrap();
 }
 
 async fn chat(c: &Client, chum: &ChumId, text: &str, replies: usize) -> Vec<String> {
@@ -179,12 +193,7 @@ async fn e5_a_conversation_runs_on_the_bridge_and_continues_after_a_restart_from
 async fn the_configured_bridge_is_the_engine_and_reports_its_sign_in_state() {
     let program = synthetic_bridge();
     let l = local_daemon(|o| {
-        std::fs::create_dir_all(&o.home).unwrap();
-        std::fs::write(
-            o.home.join("config.toml"),
-            format!("[engine]\nbridge = {:?}\n", program.display().to_string()),
-        )
-        .unwrap();
+        append_engine(&o.home, &program);
     })
     .await;
     let c = l.sdk().await;
@@ -238,6 +247,103 @@ async fn e3_the_runtime_answers_worker_approvals_and_by_default_nothing_runs() {
     assert_eq!(output, "The runtime declined to run this command.");
     let workspace = l.daemon.home.chums.join(chum.as_str()).join("workspace");
     assert!(!workspace.join("marker.txt").exists());
+    c.close().await;
+    l.stop().await;
+}
+
+#[derive(Clone, Default)]
+struct Captured(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+impl std::io::Write for Captured {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+async fn auth_status(c: &Client) -> (String, String) {
+    let health = serde_json::to_value(c.call::<RuntimeHealth>(NoParams {}).await.unwrap()).unwrap();
+    let check = |name: &str| {
+        health["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .map(|c| c["status"].as_str().unwrap().to_owned())
+            .unwrap()
+    };
+    (check("auth"), check("models"))
+}
+
+/// Every byte under `dir`, to show where a secret is not.
+fn files_containing(dir: &Path, needle: &str) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(files_containing(&path, needle));
+        } else if std::fs::read(&path).is_ok_and(|b| b.windows(needle.len()).any(|w| w == needle.as_bytes()))
+        {
+            found.push(path);
+        }
+    }
+    found
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn e6_sign_in_through_the_client_api_keeps_the_credentials_in_the_secret_store_only() {
+    let responses = SyntheticResponses::start(responder()).await;
+    let program = synthetic_bridge();
+    let args: Vec<std::ffi::OsString> = vec!["--synthetic-account".into(), responses.addr.to_string().into()];
+    let log = Captured::default();
+    let mut home = None;
+    let l = local_daemon(|o| {
+        append_engine(&o.home, &program);
+        o.bridge_args = args.clone();
+        o.log_sink = Some(Box::new(log.clone()));
+        home = Some(o.home.clone());
+    })
+    .await;
+    let home = home.unwrap();
+    let c = l.sdk().await;
+    assert_eq!(auth_status(&c).await.0, "fail", "signed out at first");
+    let started = c.call::<EngineSignInMethod>(NoParams {}).await.unwrap();
+    assert_eq!(started.user_code.as_str(), SYNTHETIC_USER_CODE);
+    assert!(started.verification_url.as_str().ends_with("/codex/device"));
+    let mut status = auth_status(&c).await;
+    for _ in 0..200 {
+        if status.0 == "ok" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        status = auth_status(&c).await;
+    }
+    // Signed in, and the account's catalog lists every configured model.
+    assert_eq!(status, ("ok".to_owned(), "ok".to_owned()));
+    c.close().await;
+
+    // INV-05: no file under the home and no log line holds a token in the clear.
+    for token in [SYNTHETIC_REFRESH_TOKEN, SYNTHETIC_ACCESS_TOKEN] {
+        assert!(
+            files_containing(&home, token).is_empty(),
+            "{:?}",
+            files_containing(&home, token)
+        );
+        assert!(!String::from_utf8_lossy(&log.0.lock().unwrap()).contains(token));
+    }
+
+    // A restart signs the new bridge in from the secret store, without the user.
+    let l = l.restart(|o| o.bridge_args = args.clone()).await;
+    let c = l.sdk().await;
+    assert_eq!(auth_status(&c).await.0, "ok");
+    c.call::<EngineSignOutMethod>(NoParams {}).await.unwrap();
+    assert_eq!(auth_status(&c).await.0, "fail");
+    c.close().await;
+    let l = l.restart(|o| o.bridge_args = args.clone()).await;
+    let c = l.sdk().await;
+    assert_eq!(auth_status(&c).await.0, "fail", "signed out for good");
     c.close().await;
     l.stop().await;
 }

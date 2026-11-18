@@ -536,3 +536,36 @@ async fn doctor_prints_every_health_check() {
     assert_eq!(bad.unwrap_err().code, EXIT_USAGE);
     rt.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn signin_prints_the_code_waits_for_approval_and_signout_forgets() {
+    use openchums_testkit::bridge::*;
+    let responses =
+        SyntheticResponses::start(Arc::new(|_: &serde_json::Value| Reply::Events(answer("ok")))).await;
+    let (temp, home) = temp_home();
+    ok(&home, &["init"]).await;
+    let program = synthetic_bridge();
+    let mut config = std::fs::read_to_string(home.join("config.toml")).unwrap();
+    config.push_str(&format!(
+        "\n[engine]\nbridge = {:?}\n",
+        program.display().to_string()
+    ));
+    std::fs::write(home.join("config.toml"), config).unwrap();
+    let mut o = options(temp.path(), &home, None);
+    o.bridge_args = vec!["--synthetic-account".into(), responses.addr.to_string().into()];
+    let daemon = Daemon::start(o).await.unwrap_or_else(|e| panic!("{}", e.message));
+    let (failed, report) = cli(&home, &["doctor"], "").await;
+    assert!(failed.is_err() && report.contains("auth: fail"), "{report}");
+    let out = ok(&home, &["signin"]).await;
+    assert!(
+        out.contains(SYNTHETIC_USER_CODE) && out.contains("/codex/device"),
+        "{out}"
+    );
+    assert!(out.trim_end().ends_with("Signed in."), "{out}");
+    let out = ok(&home, &["doctor"]).await;
+    assert!(out.contains("auth: ok"), "{out}");
+    assert_eq!(ok(&home, &["signout"]).await, "Signed out of ChatGPT.\n");
+    let (_, report) = cli(&home, &["doctor"], "").await;
+    assert!(report.contains("auth: fail"), "{report}");
+    daemon.shutdown().await;
+}

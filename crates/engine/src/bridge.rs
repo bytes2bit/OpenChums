@@ -27,14 +27,42 @@ use tokio::{
 /// How long a request other than a turn may wait for its answer.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Where the ChatGPT credentials are kept in the runtime's secret store (ADR-0041).
+pub const CHATGPT_CREDENTIALS_KEY: &str = "engine:chatgpt:credentials";
+
 /// How to launch the bridge.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct BridgeConfig {
     pub program: PathBuf,
     /// Arguments after `--stdio`. Empty in production; tests pass the synthetic transport flag.
     pub extra_args: Vec<OsString>,
     /// The harness's own state folder under the runtime home; the child's working directory.
     pub state_dir: PathBuf,
+    /// The configured model roles, sent to every new bridge process.
+    pub models: Vec<ConfiguredModel>,
+    /// Where credentials are kept. Without a store the bridge stays signed out.
+    pub secrets: Option<Arc<dyn SecretStore>>,
+}
+
+impl std::fmt::Debug for BridgeConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BridgeConfig")
+            .field("program", &self.program)
+            .field("state_dir", &self.state_dir)
+            .finish_non_exhaustive()
+    }
+}
+
+fn stored_credentials(secrets: &dyn SecretStore) -> Option<EngineCredentials> {
+    let bytes = secrets.get(CHATGPT_CREDENTIALS_KEY).ok()??;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn store_credentials(secrets: &Option<Arc<dyn SecretStore>>, credentials: &EngineCredentials) {
+    if let (Some(secrets), Ok(bytes)) = (secrets, serde_json::to_vec(credentials)) {
+        // A failed write leaves the old credentials; the next refresh tries again.
+        let _ = secrets.set(CHATGPT_CREDENTIALS_KEY, &bytes);
+    }
 }
 
 fn unavailable(message: &str) -> ErrorEnvelope {
@@ -47,6 +75,7 @@ enum Waiter {
 }
 
 struct Connection {
+    secrets: Option<Arc<dyn SecretStore>>,
     stdin: tokio::sync::Mutex<ChildStdin>,
     waiters: Mutex<HashMap<u64, Waiter>>,
     next_id: AtomicU64,
@@ -88,6 +117,7 @@ impl Connection {
         let stdin = child.stdin.take().expect("piped stdin");
         let stdout = child.stdout.take().expect("piped stdout");
         let connection = Arc::new(Self {
+            secrets: config.secrets.clone(),
             stdin: tokio::sync::Mutex::new(stdin),
             waiters: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
@@ -188,17 +218,19 @@ async fn read_replies(connection: Arc<Connection>, mut stdout: ChildStdout) {
             break;
         };
         let id = frame.request_id.get();
+        // Refreshed credentials go to the secret store, whichever request caused the refresh.
+        if let BridgeReply::CredentialsRefreshed { credentials } = &frame.body {
+            store_credentials(&connection.secrets, credentials);
+            continue;
+        }
         let mut waiters = connection.waiters.lock().expect("waiters");
         match waiters.get(&id) {
             Some(Waiter::Turn(tx)) => {
-                let last = matches!(
-                    frame.body,
-                    BridgeReply::Error { .. }
-                        | BridgeReply::Event {
-                            event: EngineEvent::TurnEnd { .. },
-                            ..
-                        }
-                );
+                let last = match &frame.body {
+                    BridgeReply::SignInStarted { .. } => false,
+                    BridgeReply::Event { event, .. } => matches!(event, EngineEvent::TurnEnd { .. }),
+                    _ => true,
+                };
                 let _ = tx.send(frame.body);
                 if last {
                     waiters.remove(&id);
@@ -238,6 +270,15 @@ impl BridgeEngine {
             return Ok(c.clone());
         }
         let c = Connection::spawn(&self.config)?;
+        // Every new process learns the configured roles and, when the store has them, the account.
+        c.acknowledged(BridgeCommand::Configure {
+            models: self.config.models.clone(),
+        })
+        .await?;
+        if let Some(credentials) = self.config.secrets.as_deref().and_then(stored_credentials) {
+            // Credentials the bridge refuses (another account in the ID token) leave it signed out.
+            let _ = c.acknowledged(BridgeCommand::Authenticate { credentials }).await;
+        }
         *slot = Some(c.clone());
         Ok(c)
     }
@@ -252,6 +293,46 @@ impl BridgeEngine {
 }
 
 impl AgentEngine for BridgeEngine {
+    fn sign_in(&self) -> BoxFuture<'_, PortResult<EngineSignIn>> {
+        Box::pin(async move {
+            let c = self.connection().await?;
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let id = c.register(Waiter::Turn(tx))?;
+            c.write(id, BridgeCommand::SignIn {}).await?;
+            match rx.recv().await {
+                Some(BridgeReply::SignInStarted { sign_in }) => {
+                    // The user approves elsewhere, within the code's lifetime; the credentials
+                    // then go straight to the secret store.
+                    let secrets = self.config.secrets.clone();
+                    tokio::spawn(async move {
+                        if let Some(BridgeReply::SignedIn { credentials }) = rx.recv().await {
+                            store_credentials(&secrets, &credentials);
+                        }
+                    });
+                    Ok(sign_in)
+                }
+                Some(BridgeReply::Error { error }) => Err(error),
+                Some(_) => {
+                    c.die();
+                    Err(contract_error("the bridge answered sign-in with the wrong reply"))
+                }
+                None => Err(unavailable("The engine bridge stopped.")),
+            }
+        })
+    }
+
+    fn sign_out(&self) -> BoxFuture<'_, PortResult<()>> {
+        Box::pin(async move {
+            if let Some(secrets) = &self.config.secrets {
+                secrets.delete(CHATGPT_CREDENTIALS_KEY)?;
+            }
+            self.connection()
+                .await?
+                .acknowledged(BridgeCommand::SignOut {})
+                .await
+        })
+    }
+
     fn capabilities(&self) -> BoxFuture<'_, PortResult<EngineCapabilities>> {
         Box::pin(async move {
             let c = self.connection().await?;

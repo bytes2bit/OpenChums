@@ -25,6 +25,7 @@ fn blocked_info() -> BlockedInfo {
     BlockedInfo {
         reason: BlockedReason::LeaseHeld,
         message: NonEmpty::new("Waiting for the SAP window.").unwrap(),
+        retry_at: None,
     }
 }
 fn options(to: TaskState) -> TransitionOptions {
@@ -418,6 +419,7 @@ fn entering_blocked_keeps_supplied_machine_and_plain_reasons() {
     let reason = BlockedInfo {
         reason: BlockedReason::AuthRequired,
         message: NonEmpty::new("Please sign in again.").unwrap(),
+        retry_at: None,
     };
     let result = transition_task(
         &make_task(Ready),

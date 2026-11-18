@@ -759,3 +759,72 @@ async fn a_recovered_task_is_told_of_its_in_doubt_action_and_a_decided_wait_resu
     assert!(r.engine.calls()[1].text.contains("act_000201 mail.send"));
     c.stop();
 }
+
+#[tokio::test]
+async fn sc_31_subscription_limited_work_resumes_at_the_providers_reset_time_and_not_before() {
+    let r = Rig::new();
+    let reset = r.sc.clock.now().get() + 3_600_000;
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = calls.clone();
+    r.behave(move |_| {
+        if seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            vec![FakeStep::Fail(
+                serde_json::from_value(json!({"kind": "usage_limit", "resetsAt": reset})).unwrap(),
+            )]
+        } else {
+            vec![FakeStep::Say("Done after the reset.".into())]
+        }
+    });
+    let t = r.task("Limited", json!({}));
+    let c = r.coordinator(limits(4, 4), true);
+    c.start().unwrap();
+    r.until("the limit to block the task", || {
+        r.get(&t).state == TaskState::Blocked
+    })
+    .await;
+    let blocked = r.get(&t).blocked.unwrap();
+    assert_eq!(blocked.reason, BlockedReason::SubscriptionLimited);
+    assert_eq!(blocked.retry_at.map(|at| at.get()), Some(reset));
+    // Passes before the reset change nothing and call no model (INV-15).
+    r.sc.clock.advance(3_000_000).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(r.get(&t).state, TaskState::Blocked);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    // After the reset the coordinator starts it again.
+    r.sc.clock.advance(700_000).await;
+    r.until("the task to finish after the reset", || {
+        r.get(&t).state == TaskState::Succeeded
+    })
+    .await;
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    c.stop();
+}
+
+#[test]
+fn sc_31_a_rate_limit_delay_counts_from_the_end_of_the_turn() {
+    let result = TurnResult {
+        text: String::new(),
+        tool_activity: vec![],
+        usage: vec![],
+        approvals: vec![],
+        status: TurnStatus::Failed,
+        failure: Some(
+            serde_json::from_value(json!({"kind": "rate_limited", "retryAfterMs": 30000})).unwrap(),
+        ),
+        continuation_ref: None,
+    };
+    let block = |retry_at: Option<i64>| {
+        TurnVerdict::Block(BlockedInfo {
+            reason: BlockedReason::SubscriptionLimited,
+            message: NonEmpty::new("limited").unwrap(),
+            retry_at: retry_at.map(|ms| EpochMs::new(ms).unwrap()),
+        })
+    };
+    let now = EpochMs::new(1_000).unwrap();
+    assert_eq!(with_retry_delay(block(None), &result, now), block(Some(31_000)));
+    assert_eq!(
+        with_retry_delay(block(Some(5)), &result, now),
+        block(Some(5)),
+        "a reset time wins"
+    );
+}

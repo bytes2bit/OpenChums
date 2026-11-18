@@ -194,6 +194,7 @@ pub fn lease_held_block(conflict: &LeaseConflict, holder_title: Option<&str>) ->
             holder_title.filter(|s| !s.is_empty()).unwrap_or("another task")
         ))
         .expect("message"),
+        retry_at: None,
     }
 }
 #[cfg(test)]

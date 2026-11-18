@@ -84,6 +84,31 @@ pub fn is_startable(task: &Task) -> bool {
     }
 }
 
+/// A task blocked by the subscription limit may start again once the provider's reset time has passed
+/// (§15.2, ADR-0042). Without a reset time it waits for the user.
+pub fn limit_has_reset(task: &Task, now: EpochMs) -> bool {
+    task.state == TaskState::Blocked
+        && task.blocked.as_ref().is_some_and(|b| {
+            b.reason == BlockedReason::SubscriptionLimited && b.retry_at.is_some_and(|at| at <= now)
+        })
+}
+
+/// A rate limit's delay counts from when the turn ended: stamp it on the block.
+pub fn with_retry_delay(verdict: TurnVerdict, result: &crate::TurnResult, now: EpochMs) -> TurnVerdict {
+    match (verdict, &result.failure) {
+        (
+            TurnVerdict::Block(mut b),
+            Some(InferenceFailureMessage::RateLimited {
+                retry_after_ms: Some(ms),
+            }),
+        ) if b.retry_at.is_none() => {
+            b.retry_at = EpochMs::new(now.get().saturating_add(ms.get() as i64)).ok();
+            TurnVerdict::Block(b)
+        }
+        (verdict, _) => verdict,
+    }
+}
+
 /// The reason a task waits when the runtime has no engine to run it on.
 pub fn no_engine_block() -> BlockedInfo {
     BlockedInfo {
@@ -92,6 +117,7 @@ pub fn no_engine_block() -> BlockedInfo {
             "No model engine is set up yet, so this task is waiting; it starts once one is.",
         )
         .expect("message"),
+        retry_at: None,
     }
 }
 

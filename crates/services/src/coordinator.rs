@@ -180,7 +180,7 @@ impl Coordinator {
             .tasks
             .list_by_state(&[TaskState::Ready, TaskState::Blocked], None)?
             .into_iter()
-            .filter(is_startable)
+            .filter(|t| is_startable(t) || limit_has_reset(t, now))
             .collect();
         candidates.sort_by(|a, b| (a.created_at, a.id.as_str()).cmp(&(b.created_at, b.id.as_str())));
         for task in candidates {
@@ -228,6 +228,7 @@ impl Coordinator {
                 let blocked = BlockedInfo {
                     reason: BlockedReason::MissingInput,
                     message: NonEmpty::new(e.message()).expect("non-empty message"),
+                    retry_at: None,
                 };
                 self.block(task, blocked, now)?;
                 return Ok(false);
@@ -329,6 +330,7 @@ impl Coordinator {
                 let blocked = BlockedInfo {
                     reason: BlockedReason::MissingInput,
                     message: NonEmpty::new(e.message()).expect("non-empty message"),
+                    retry_at: None,
                 };
                 self.block(task, blocked, now)?;
                 return Ok(false);
@@ -500,7 +502,11 @@ impl Coordinator {
                 .task_actions(&current)?
                 .iter()
                 .any(|a| AWAITING_USER.contains(&a.state));
-            let verdict = task_turn_verdict(&current, &turn.result, awaiting);
+            let verdict = with_retry_delay(
+                task_turn_verdict(&current, &turn.result, awaiting),
+                &turn.result,
+                self.d.clock.now(),
+            );
             let next = match apply_verdict(&current, &verdict, now)? {
                 Some(next) => next,
                 None if current.leases.is_empty() => current,

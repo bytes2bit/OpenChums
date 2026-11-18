@@ -857,6 +857,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 
 ## 19. Revision history
 
+### v0.6 clarification — resuming after a subscription limit (2026-11-18, S-084e)
+
+§15.2 says limits honor reset guidance but did not say where the reset is kept. ADR-0042 adds an optional `retryAt` to a task's blocked information; a `subscription_limited` task starts again once that time has passed.
+
 ### v0.6 clarification — subscription sign-in (2026-11-18, S-084d)
 
 §12.2 gains `engine.signIn` and `engine.signOut`. ADR-0041 keeps the ChatGPT credentials in the runtime's secret store, passes them to the bridge only over its private pipe, and uses the device-code flow so sign-in works the same on a laptop or a rented server.

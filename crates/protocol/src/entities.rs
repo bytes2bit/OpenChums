@@ -679,6 +679,10 @@ record!(Event, EventWire, |_:&Event| Ok(()), {
 record!(BlockedInfo, BlockedInfoWire, |_:&BlockedInfo| Ok(()), {
     reason:BlockedReason,
     message:NonEmpty,
+    /// When the provider said work may resume (a subscription reset or retry guidance, ADR-0042).
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="EpochMs")]
+    retry_at:Option<EpochMs>,
 });
 
 record!(TaskBudget, TaskBudgetWire, |_:&TaskBudget| Ok(()), {

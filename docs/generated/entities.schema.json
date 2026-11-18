@@ -2115,6 +2115,17 @@
                 "subscription_limited"
               ],
               "type": "string"
+            },
+            "retryAt": {
+              "allOf": [
+                {
+                  "format": "int64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              ],
+              "description": "When the provider said work may resume (a subscription reset or retry guidance, ADR-0042)."
             }
           },
           "required": [

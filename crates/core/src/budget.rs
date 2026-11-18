@@ -121,7 +121,7 @@ pub fn check_task_budget(b: &TaskBudget, u: &BudgetUse) -> Option<BlockedInfo> {
         if let Some(limit) = limit
             && used >= limit
         {
-            return Some(BlockedInfo{reason:BlockedReason::BudgetExhausted,message:NonEmpty::new(format!("This task used its {what} budget ({used} of {limit}). Raise the budget or narrow the task to continue.")).expect("message")});
+            return Some(BlockedInfo{reason:BlockedReason::BudgetExhausted,message:NonEmpty::new(format!("This task used its {what} budget ({used} of {limit}). Raise the budget or narrow the task to continue.")).expect("message"),retry_at:None});
         }
     }
     None
@@ -151,6 +151,7 @@ InferenceFailure::RateLimited{retry_after_ms}=>(BlockedReason::SubscriptionLimit
         blocked: BlockedInfo {
             reason,
             message: NonEmpty::new(message).expect("message"),
+            retry_at,
         },
         retry_at,
         retry_after_ms,

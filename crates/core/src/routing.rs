@@ -151,6 +151,7 @@ pub fn choose_route(config: &RoutingConfig, req: &RouteRequest) -> RouteDecision
         RouteDecision::Blocked(BlockedInfo {
             reason,
             message: NonEmpty::new(message).expect("message"),
+            retry_at: None,
         })
     };
     if req.remaining.tokens.is_some_and(|n| n <= 0) {

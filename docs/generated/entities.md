@@ -286,7 +286,7 @@ String length constraints retain UTF-16 code-unit bounds (`x-length-unit`); stan
 
 | Field | Type | Required |
 | --- | --- | --- |
-| `blocked` | { message, reason } | no |
+| `blocked` | { message, reason, retryAt } | no |
 | `budget` | { retries, specialistCalls, tokens, turns, wallClockMs } | yes |
 | `chumId` | string (`^chum_[0-9a-z]{6,48}$`) | yes |
 | `createdAt` | integer | yes |

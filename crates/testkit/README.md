@@ -43,8 +43,8 @@ server. Gateway, connector-host and services are dev-dependencies for cross-crat
 raw requests to the emit endpoint. Other crates may use
 testkit only as a dev-dependency; production subsystems remain independent.
 
-Validation: `cargo test -p openchums-testkit --offline` (42 tests): a dedicated S-050 E1 MCP endpoint case, four testkit cases, all 25 archived action
-pipeline cases, and all 12 archived runtime-tool cases. The pipeline suite includes a real local MCP round
+Validation: `cargo test -p openchums-testkit --offline` (42 tests): a dedicated S-050 E1 MCP endpoint case, four testkit cases, 25 action
+pipeline cases and 12 runtime-tool cases. The pipeline suite includes a real local MCP round
 trip from FakeEngine through rmcp client and gateway into the durable policy pipeline. INV-01/02/03/04/05/08/
 09/11/16 assertions cover effect mediation, alerts, hash-bound approval, idempotency, authority/secret isolation,
 ownership, taint and per-Chum artifacts. Tests use a connector at the external boundary and real SQLite,

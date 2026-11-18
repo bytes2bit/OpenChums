@@ -84,7 +84,7 @@ Extend this table in the same commit that introduces a path.
   workspace under `harness/`, which keeps upstream pins, lints and the lockfile isolated (easier rebases, no
   `links` conflicts such as `libsqlite3-sys`). The bridge crate there depends on `openchums-protocol` by path.
   The daemon runs the bridge as a child process over a versioned IPC contract using those shared types.
-- **Crates are the component boundaries.** Unlike the earlier TypeScript layout, Rust crates enforce dependency
+- **Crates are the component boundaries.** Rust crates enforce dependency
   direction at compile time at no extra cost, so each logical component is its own crate. Crates are created
   only when a step needs them.
 - **`protocol` stays dependency-light** so the CLI, connectors, the bridge and future clients can use the types
@@ -190,6 +190,9 @@ record under **Blocked** in the progress log with evidence and move to independe
 - Async: `tokio`. Async port traits are dyn-compatible (`async-trait` or boxed futures); repository ports stay
   synchronous (ADR-0013).
 - Tests: unit tests in `#[cfg(test)] mod tests`, integration tests in `tests/`.
+- Where code comments or test names say *archived*, they mean the behaviour of the project's first
+  (TypeScript) implementation, kept for wire and storage compatibility. That code lives only on the branch
+  `ts-daemon-archive` as a reference; nothing depends on it, and new code needs no such wording.
 - Dependencies: justify each new crate in one line of the commit body. Prefer the versions the pinned upstream
   `codex-rs` uses for crates we share (`tokio`, `rmcp`, `serde`, `schemars`, `axum`, …), so the bridge and the
   daemon agree. Only take releases at least 7 days old.

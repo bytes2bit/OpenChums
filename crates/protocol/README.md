@@ -7,9 +7,9 @@ Public API: `src/lib.rs` exports the validated ID newtypes and `Sha256` (`ids.rs
 the injectable `Clock`, `IdGen` and typed `IdGenExt` ports (`ports.rs`). Constructors and deserialisation
 validate boundary values; string primitives and milliseconds implement `JsonSchema` for later entity schemas.
 
-IDs retain the archived prefixes and 6–48 lowercase alphanumeric bodies. Milliseconds retain nonnegative
-JavaScript safe-integer bounds while using `i64` storage. `TimeZone` preserves the archived Intl validator's
-accepted named zones and fixed offsets (`+01`, `-0230`, `+01:00`, including Unicode minus), with original
+IDs carry their kind's prefix and 6–48 lowercase alphanumeric bodies. Milliseconds retain nonnegative
+JavaScript safe-integer bounds while using `i64` storage. `TimeZone` accepts the Intl
+named zones and fixed offsets (`+01`, `-0230`, `+01:00`, including Unicode minus), with original
 spelling. Named zones use only jiff's bundled IANA data and reject its `Factory` placeholder; system timezone
 lookup is disabled. `TimeZone::to_jiff()` converts every validated value for scheduling, including fixed
 offsets, without host lookup. `Locale` validates the Unicode locale identifier grammar used by
@@ -17,26 +17,25 @@ offsets, without host lookup. `Locale` validates the Unicode locale identifier g
 attributes/keys. Extlangs, duplicate variants/singletons and malformed extensions are rejected.
 
 `ErrorEnvelope` requires a nonempty message and a blocked reason exactly for `blocked`; optional fields reject
-explicit JSON null. It preserves the archived primitive's unknown-field stripping; entities and supporting records reject unknown fields at every
+explicit JSON null. It strips unknown fields; entities and supporting records reject unknown fields at every
 declared object boundary. Callers must redact messages/details before construction. `Outcome<T, E = ErrorEnvelope>` wraps a
 standard Rust `Result` while preserving `{ "ok": true, "value": … }` / `{ "ok": false, "error": … }` JSON.
 
 `entities.rs` exports all eighteen SPEC §5 entity structs, every shared enum/value type, and the persisted
-`Lease` and `ContinuationState` supporting records. Struct fields use Rust snake_case names while JSON keeps
-the archived camelCase names and exact enum strings. `Text<MIN, MAX>` measures string bounds in UTF-16 code
+`Lease` and `ContinuationState` supporting records. Struct fields use Rust snake_case names while JSON uses
+camelCase names and exact enum strings. `Text<MIN, MAX>` measures string bounds in UTF-16 code
 units for valid Unicode strings. Per owner decision D-37 ([ADR-0014](../../docs/adr/0014-reject-malformed-unicode-json.md)),
 JSON boundaries reject lone surrogate escapes, malformed surrogate pairs and invalid UTF-8 bytes in values
 and keys, including arbitrary nested data, without replacement or silent repair. Valid escaped surrogate
-pairs decode and roundtrip losslessly. This explicitly narrows the archive's lone-surrogate acceptance;
-standard Rust String/serde_json enforces the decision without a custom UTF-16 layer.
+pairs decode and roundtrip losslessly. Standard Rust String/serde_json enforces the decision without a custom UTF-16 layer.
 `SafeInteger<MIN>` limits counters and versions to JavaScript's safe-integer range, accepting integer
 JSON numbers such as `1.0`. Pattern-bearing strings are validated newtypes. Optional fields reject explicit
-null, absent fields remain omitted on serialization, and archived defaults are materialized during parsing.
+null, absent fields remain omitted on serialization, and defaults are materialized during parsing.
 
 Deserialization checks task/session ownership references, blocked reasons, irreversible grant destinations,
 connector-install tool namespaces (enabled tools and `toolEffects` keys, ADR-0018),
 action alert references, and lease timestamp ordering. `ModelRoute` rejects Astra identifiers case
-insensitively; the archive permits arbitrary historical model IDs in usage and continuation records. Public
+insensitively; usage and continuation records accept any historical model ID. Public
 record fields support pure domain transformations; call that record's `validate()` after changing its own
 cross-field relationships, and revalidate changed nested records too. Validated scalar fields cannot be
 constructed with invalid contents. Schema metadata retains strict object shapes, defaults, string patterns,
@@ -62,8 +61,7 @@ time of S-010 were too recent.
 Invariants: INV-05, INV-18 through validated boundary types.
 
 Validation: `cargo test -p openchums-protocol` (96 tests plus a compile-fail doctest proving ID kinds cannot be
-interchanged). The 61 entity tests retain all 39 expanded archived cases (five grouped declarations,
-including 36 separately named fixture cases) and add strictness, null/default, pattern, integer, UTF-16,
+interchanged). The 61 entity tests cover valid and invalid fixtures for every entity and add strictness, null/default, pattern, integer, UTF-16,
 schema metadata, supporting-record regressions, and the exact lowercase-ASCII usage-counter exemption in
 the INV-05 field assertion. Six actual JSON boundary cases characterize the owner-approved Unicode policy. `cargo xtask check` is offline once dependencies are
 fetched.
@@ -74,8 +72,7 @@ Every declared object is strict, optional fields reject explicit null, counters 
 safe-integer bounds, models admit only Luna/Terra/Sol families, and bounded strings use UTF-16 limits. The
 boundary types derive `JsonSchema` for the later harness bridge; the entity-only generated schema envelope is
 unchanged. An engine may report an unentitled arbitrary model ID in an explicit failure; conformance checks
-separately reject Astra identifiers in advertised capabilities. Nine boundary tests preserve all four
-archived cases and exercise every event/failure discriminant, nested strictness, nulls, non-null optional schema metadata and malformed counters. `url` validates gateway
+separately reject Astra identifiers in advertised capabilities. Nine boundary tests exercise every event/failure discriminant, nested strictness, nulls, non-null optional schema metadata and malformed counters. `url` validates gateway
 URLs with the WHATWG parser while preserving the original stored spelling (ADR-0015).
 
 `manifest.rs` defines the connector package manifest, `connector.json` (SPEC §11.3,

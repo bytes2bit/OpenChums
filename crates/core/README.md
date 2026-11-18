@@ -13,12 +13,12 @@ Public API: exported from `src/lib.rs`:
   cancellation additionally voids pending approvals. The caller performs cleanup. Entering `blocked` requires
   its machine and plain-language reasons; leaving it clears both. Completed outputs are retained.
 - `assign_owner(&task, &session_id, at)` claims an unowned nonterminal task or refreshes the same owner.
-  `hand_off_owner(&task, &from, &to, at)` moves ownership only from its current owner. The archived handoff
+  `hand_off_owner(&task, &from, &to, at)` moves ownership only from its current owner. The handoff
   checks ownership alone, including same-owner refresh and already-owned terminal tasks.
 
 - `parse_cron(source)` returns an immutable `CronSchedule` with read-only source/field accessors. Five fields
   support names, lists, ranges and JS-compatible numeric steps. Restricted day-of-month/day-of-week use OR;
-  otherwise both fields must match, retaining the archived textual `*/` restriction rule.
+  otherwise both fields must match, with the textual `*/` restriction rule.
 - `fire_times_between(&schedule, &timezone, after, until)` returns sorted unique instants in `(after, until]`;
   `next_fire_time(&schedule, &timezone, after)` scans exactly `366 * 8` local days, beginning the previous day.
   Both return `Result` and use `TimeZone::to_jiff()` with bundled data, including fixed offsets. Compatible DST
@@ -31,16 +31,15 @@ Public API: exported from `src/lib.rs`:
   Deadlines fire at `at - leadMs`, keyed by the original deadline. `next_wake(&trigger, &timezone, after)`
   returns the next schedule/deadline occurrence. Disabled and non-time triggers have no due fire or wake.
 - `schedule_idempotency_key(&trigger_id, at)`, `deadline_idempotency_key(&trigger_id, at)`,
-  `manual_idempotency_key(scope, request_id)` and `event_idempotency_key(&trigger, &event)` retain the archived
+  `manual_idempotency_key(scope, request_id)` and `event_idempotency_key(&trigger, &event)` produce stable
   key strings. Unsafe or over-128-UTF-16-unit key parts use lowercase SHA-256. Event keys use a configured
   payload primitive or external ID; batching uses epoch-aligned windows. `batch_window_start(at, duration)`
-  returns an `f64`: the epoch-aligned safe integer for positive windows and numeric `NaN` for zero, preserving
-  the archived arithmetic. Event batching calls it only for positive windows and retains exact key formatting.
+  returns an `f64`: the epoch-aligned safe integer for positive windows and numeric `NaN` for zero, by design. Event batching calls it only for positive windows and retains exact key formatting.
 - `dedupe_value(&trigger, &event)` traverses dotted payload object fields and array indexes/length, including
   the inherited Array prototype length, retaining JavaScript scalar number/boolean formatting. The pinned JSON formatter selects even shortest-decimal
   midpoints; `serde_json`'s `float_roundtrip` feature preserves the parsed numeric value.
 - `event_matches_trigger(&trigger, &event)` checks enabled state, source/type and strict scalar filters or
-  file source/path. `glob_matches(pattern, path)` directly implements the archived minimal glob, including
+  file source/path. `glob_matches(pattern, path)` implements a minimal glob, including
   `**/` slash consumption, UTF-16 `?` matching and JS dot line-terminator exclusions, without a regex crate.
 - Connector events (`events.rs`, ADR-0019): `normalize_connector_event(&manifest, &event, id, now)` checks a
   `ConnectorEvent` against the manifest (declared type, 64 KiB payload, dedupe value), sets the source to the
@@ -94,7 +93,7 @@ SC-01 scheduler groundwork uses a fake minute clock through a DST change; runtim
 Additional public domain APIs (S-015–S-025):
 
 - `acquire_leases(&table, &AcquireRequest)` returns `AcquireResult::Acquired { table, leases }` or
-  `Conflicts(Vec<LeaseConflict>)`. `LeaseTable` retains insertion order like the archived JavaScript Map;
+  `Conflicts(Vec<LeaseConflict>)`. `LeaseTable` keeps insertion order;
   replacement does not reorder entries. `heartbeat_leases`, `release_leases`, `expire_leases`,
   `describe_lease` and `lease_held_block` preserve the injected-clock, immutable lease rules.
 - `canonical_json(&Value)`, `sha256_hex(bytes)` and `hash_canonical(&Value)` provide exact stable JSON and
@@ -115,7 +114,7 @@ Additional public domain APIs (S-015–S-025):
 - `assemble_context(&ContextInputs, ContextBudgets, &dyn TokenEstimator)` returns a `ContextPacket` with
   bounded sections, stable prefix fingerprints, changing suffix and fixed/assembled token counts. The
   `APPROX_TOKEN_ESTIMATOR` counts UTF-16 units / 3 rounded up. Truncation preserves valid Unicode scalars
-  under D-37. As in the archive, total-budget shrinkage targets dialogue, memory and task sections only;
+  under D-37. Total-budget shrinkage targets dialogue, memory and task sections only;
   callers should not configure a total below their stable-section budgets.
 - `derive_status` (or `derive_status_with_title`) lists activities and derives the headline while retaining
   parked learning sessions. `normalize_provider_usage`, `sum_usage`, `filter_usage`, `check_task_budget`
@@ -134,11 +133,10 @@ All error-returning operations use native `Result<_, ErrorEnvelope>`. The core o
 Repository/engine/connector port traits and tool-surface APIs are also re-exported from `lib.rs`.
 
 Validation: `cargo test -p openchums-core --offline`, `cargo clippy -p openchums-core --all-targets --offline --
--D warnings`, and `cargo xtask deps`. The S-015–S-022/S-024/S-025 modules carry 195 tests preserving all 175
-expanded archived cases: 7 lease, 104 canonical/action (81 independently named state pairs), 9 policy (including
+-D warnings`, and `cargo xtask deps`. The S-015–S-022/S-024/S-025 modules carry 195 tests: 7 lease, 104 canonical/action (81 independently named state pairs), 9 policy (including
 2,400 combinations), 21 grant, 8 memory, 10 skill, 10 context, 8 status/budget, 12 routing and 6 cache-plan.
-The existing task integration suite carries 103 tests and cron/trigger carry 38. Node is used only to compute
-pinned reference values, never as repository tooling. The final workspace check is owned by integration.
+The existing task integration suite carries 103 tests and cron/trigger carry 38. Some test vectors were computed once with Node
+and are pinned in the tests; Node is not repository tooling.
 
 Subsystem ports (S-023): `ports.rs` exposes synchronous, object-safe repository traits and `Transactor` through
 `PortResult<T> = Result<T, ErrorEnvelope>`. A transactor callback joins an existing outer transaction. Engine,
@@ -152,4 +150,4 @@ Tool capabilities (S-050): `permitted_tools`, `pin_surface`, `visible_tools`, `d
 keep schemas sorted and additions pinned while applying revocations immediately. `listed_schema` matches
 the context fingerprint projection. `action_content_of` binds the configured account, declared destination
 arguments and full payload. Descriptor equality uses canonical JSON (including integral number spellings).
-Thirteen tool-surface tests include the nine archived cases plus destination and canonical-equality checks.
+Thirteen tool-surface tests cover listing, pinning and revocation plus destination and canonical-equality checks.

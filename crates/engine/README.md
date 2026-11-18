@@ -29,9 +29,8 @@ for its HTTP transport. The client uses the SDK's bearer `auth_header`, not a pr
 
 Validation: `cargo test -p openchums-engine --offline` (13 tests). Four independently defective adapters prove
 that E4 rejects malformed events, E3 catches self-approval, E6 catches effort substitution and E1 catches
-foreign tools. Tests retain every archived contract/fake-engine assertion and add buffered-answer, missing-end,
+foreign tools. Tests cover the contract and fake engine and add buffered-answer, missing-end,
 reported-counter, override and tool-argument regressions. End-to-end MCP tests live in testkit.
 
 Interrupted or closed fake sessions unblock an outstanding engine approval wait without running gated steps.
-This archived fake-engine hang was corrected separately after the behavior-preserving port; the regression
-first times out on the archived behavior and then verifies an interrupted turn end for both operations.
+A regression test verifies an interrupted turn end for both operations.

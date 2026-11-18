@@ -4,7 +4,7 @@
 
 Synchronous durable SQLite and file persistence. The daemon owns truth; this crate never invokes a model.
 SQLite uses the bundled `rusqlite` build, WAL, synchronous NORMAL, foreign keys and a 5000 ms busy timeout
-(ADR-0013). Migrations 0001–0007 preserve the archived SQL exactly.
+(ADR-0013). Migrations are numbered SQL files applied in order and never edited once released.
 
 ## Public API
 
@@ -28,8 +28,7 @@ store thread or `spawn_blocking`.
 
 `EncryptedFileSecretStore::open` uses AES-256-GCM and scrypt (N=32768, r=8, p=1) with a 16-byte random salt,
 12-byte fresh nonce per save and a passphrase of at least 12 UTF-16 code units. The version-1 JSON vault contains
-only version, base64 salt, nonce and authenticated ciphertext (the GCM tag is appended to ciphertext). Its
-format differs from the unused TypeScript vault, as authorized by the rewrite plan. Entire secret maps,
+only version, base64 salt, nonce and authenticated ciphertext (the GCM tag is appended to ciphertext). Entire secret maps,
 including names, are encrypted. `KeychainSecretStore` injects a `CommandRunner`; `system` selects the installed
 OS tool. Values are base64 encoded and supplied through stdin, never command arguments. Errors redact registered
 secrets; file errors contain no filenames or payloads.

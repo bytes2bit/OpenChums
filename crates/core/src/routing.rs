@@ -1,8 +1,12 @@
 //! Rules-based subscription model routing (§7.5, INV-15, INV-18).
 use openchums_protocol::*;
-pub const EFFORT_LADDER: &[&str] = &[
-    "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
-];
+/// Every effort the runtime requests (ADR-0037): routine work at `medium`, escalation at most `high`,
+/// for every model role. A catalog that advertises more does not widen this.
+pub const ROUTINE_EFFORT: &str = "medium";
+pub const EFFORT_CEILING: &str = "high";
+pub fn effort_within_policy(e: &Effort) -> bool {
+    [ROUTINE_EFFORT, EFFORT_CEILING].contains(&e.as_str())
+}
 #[derive(Clone, Debug)]
 pub struct RoleConfig {
     pub family: ModelFamily,
@@ -25,9 +29,14 @@ impl Default for RoutingConfig {
             raised_effort: Effort::new(raised).expect("effort"),
         };
         Self {
-            base: role(ModelFamily::Luna, "gpt-luna-6", "medium", "high"),
-            specialist_code: role(ModelFamily::Terra, "gpt-6.1-terra", "high", "xhigh"),
-            specialist_analysis: role(ModelFamily::Sol, "gpt-6.2-sol", "high", "xhigh"),
+            base: role(ModelFamily::Luna, "gpt-luna-6", ROUTINE_EFFORT, EFFORT_CEILING),
+            specialist_code: role(
+                ModelFamily::Terra,
+                "gpt-6.1-terra",
+                ROUTINE_EFFORT,
+                EFFORT_CEILING,
+            ),
+            specialist_analysis: role(ModelFamily::Sol, "gpt-6.2-sol", ROUTINE_EFFORT, EFFORT_CEILING),
         }
     }
 }
@@ -52,6 +61,11 @@ pub fn validate_routing_config(c: &RoutingConfig, models: &[AvailableModel]) -> 
     ] {
         let name = crate::enum_name(&r);
         let c = c.role(r);
+        if c.default_effort.as_str() != ROUTINE_EFFORT || !effort_within_policy(&c.raised_effort) {
+            p.push(format!(
+                "{name}: efforts must be \"{ROUTINE_EFFORT}\" by default and at most \"{EFFORT_CEILING}\" (ADR-0037)"
+            ));
+        }
         if is_astra(&c.model_id) {
             p.push(format!("{name}: Astra is excluded (INV-18)"));
             continue;
@@ -65,10 +79,12 @@ pub fn validate_routing_config(c: &RoutingConfig, models: &[AvailableModel]) -> 
                 crate::enum_name(&c.family)
             )),
             Some(m) => {
-                for e in [&c.default_effort, &c.raised_effort] {
-                    if !m.efforts.contains(e) {
-                        p.push(format!("{name}: {} does not support effort \"{e}\"", c.model_id));
-                    }
+                // An unsupported raised effort is not a problem: escalation then stays at the default.
+                if !m.efforts.contains(&c.default_effort) {
+                    p.push(format!(
+                        "{name}: {} does not support effort \"{}\"",
+                        c.model_id, c.default_effort
+                    ));
                 }
             }
         }
@@ -103,6 +119,9 @@ pub struct RouteRequest {
     pub previous_role: Option<ModelRole>,
     pub remaining: RouteRemaining,
     pub models: Vec<AvailableModel>,
+    /// An exact effort a skill, task or the user requires. It must be within policy and supported by
+    /// the chosen model, or the work blocks before inference (ADR-0037).
+    pub required_effort: Option<Effort>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct RouteChoice {
@@ -120,16 +139,10 @@ pub enum RouteDecision {
     Route(RouteChoice),
     Blocked(BlockedInfo),
 }
-fn supported_effort(models: &[AvailableModel], model_id: &str, wanted: &Effort) -> Option<Effort> {
-    let m = models.iter().find(|m| m.model_id.as_str() == model_id)?;
-    if m.efforts.contains(wanted) {
-        return Some(wanted.clone());
-    }
-    let rank = EFFORT_LADDER.iter().position(|s| *s == wanted.as_str())?;
-    EFFORT_LADDER[..rank]
+fn supports(models: &[AvailableModel], model_id: &str, effort: &Effort) -> bool {
+    models
         .iter()
-        .rev()
-        .find_map(|e| m.efforts.iter().find(|x| x.as_str() == *e).cloned())
+        .any(|m| m.model_id.as_str() == model_id && m.efforts.contains(effort))
 }
 pub fn choose_route(config: &RoutingConfig, req: &RouteRequest) -> RouteDecision {
     use ModelRole::*;
@@ -257,20 +270,46 @@ pub fn choose_route(config: &RoutingConfig, req: &RouteRequest) -> RouteDecision
             ),
         );
     }
-    let wanted = if raise {
-        &c.raised_effort
+    let unavailable = |message: String| blocked(BlockedReason::ModelUnavailable, message);
+    let effort = if let Some(required) = &req.required_effort {
+        if !effort_within_policy(required) {
+            return unavailable(format!(
+                "This work requires effort \"{required}\", outside the \"{ROUTINE_EFFORT}\" to \"{EFFORT_CEILING}\" policy."
+            ));
+        }
+        if !supports(&req.models, &c.model_id, required) {
+            return unavailable(format!(
+                "This work requires effort \"{required}\", which {} does not support for this account.",
+                c.model_id
+            ));
+        }
+        detail = format!("{detail}; effort \"{required}\" is required");
+        required.clone()
     } else {
-        &c.default_effort
+        let default = &c.default_effort;
+        let wanted = if raise { &c.raised_effort } else { default };
+        if !effort_within_policy(wanted) || default.as_str() != ROUTINE_EFFORT {
+            return unavailable(format!(
+                "The configured {} efforts are outside the \"{ROUTINE_EFFORT}\" to \"{EFFORT_CEILING}\" policy.",
+                crate::enum_name(&role)
+            ));
+        }
+        if supports(&req.models, &c.model_id, wanted) {
+            wanted.clone()
+        } else if raise && supports(&req.models, &c.model_id, default) {
+            // An automatic escalation stays on the chosen model at the routine effort.
+            detail = format!(
+                "{detail}; \"{wanted}\" unsupported on {}, using \"{default}\"",
+                c.model_id
+            );
+            default.clone()
+        } else {
+            return unavailable(format!(
+                "{} does not support the \"{default}\" effort routine work requires.",
+                c.model_id
+            ));
+        }
     };
-    let Some(effort) = supported_effort(&req.models, &c.model_id, wanted) else {
-        return blocked(
-            BlockedReason::ModelUnavailable,
-            format!("{} supports no effort at or below \"{wanted}\".", c.model_id),
-        );
-    };
-    if effort != *wanted {
-        detail = format!("{detail}; \"{wanted}\" unsupported, using \"{effort}\"");
-    }
     RouteDecision::Route(RouteChoice {
         role,
         family: c.family,

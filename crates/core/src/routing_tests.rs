@@ -19,6 +19,7 @@ fn req() -> RouteRequest {
         previous_role: None,
         remaining: RouteRemaining::default(),
         models: models(),
+        required_effort: None,
     }
 }
 fn route(r: &RouteRequest) -> RouteChoice {
@@ -144,7 +145,8 @@ fn unsupported_effort_steps_down_and_records_reason() {
     r.need = TaskNeed::HardCode;
     r.validation_failures = 2;
     let c = route(&r);
-    assert_eq!((c.role, c.effort.as_str()), (ModelRole::SpecialistCode, "xhigh"));
+    // The fixture advertises xhigh; the ceiling is high (ADR-0037).
+    assert_eq!((c.role, c.effort.as_str()), (ModelRole::SpecialistCode, "high"));
     r = req();
     r.validation_failures = 1;
     r.models[0].efforts = decode(json!(["low", "medium"]));
@@ -216,7 +218,7 @@ fn explicit_user_request_and_unknown_effort() {
     let c = route(&r);
     assert_eq!(
         (c.role, c.reason, c.effort.as_str()),
-        (ModelRole::SpecialistCode, RouteReason::UserRequest, "xhigh")
+        (ModelRole::SpecialistCode, RouteReason::UserRequest, "high")
     );
     let mut c = RoutingConfig::default();
     c.base.default_effort = Effort::new("future_effort").unwrap();
@@ -224,4 +226,83 @@ fn explicit_user_request_and_unknown_effort() {
     assert!(
         matches!(choose_route(&c,&r),RouteDecision::Blocked(b)if b.reason==BlockedReason::ModelUnavailable)
     );
+}
+#[test]
+fn sc_31_effort_policy_is_medium_by_default_and_high_at_most_whatever_the_catalog_offers() {
+    let mut r = req();
+    for m in &mut r.models {
+        m.efforts = decode(json!(["low", "medium", "high", "xhigh", "max", "ultra"]));
+    }
+    for (need, failures) in [
+        (TaskNeed::Routine, 0),
+        (TaskNeed::HardCode, 0),
+        (TaskNeed::HardAnalysis, 0),
+    ] {
+        r.need = need;
+        r.validation_failures = failures;
+        assert_eq!(route(&r).effort.as_str(), "medium", "{need:?}");
+    }
+    r.need = TaskNeed::Routine;
+    r.validation_failures = 1;
+    assert_eq!(
+        (route(&r).role, route(&r).effort.as_str()),
+        (ModelRole::Base, "high")
+    );
+    for failures in 2..6 {
+        r.need = TaskNeed::HardAnalysis;
+        r.validation_failures = failures;
+        assert_eq!(route(&r).effort.as_str(), "high");
+    }
+    // A specialist chosen for its capability keeps the routine effort until more is warranted.
+    r = req();
+    r.need = TaskNeed::HardCode;
+    assert_eq!(
+        (route(&r).role, route(&r).effort.as_str()),
+        (ModelRole::SpecialistCode, "medium")
+    );
+}
+#[test]
+fn sc_31_a_required_exact_effort_runs_exactly_or_blocks_before_inference() {
+    let blocked = |r: &RouteRequest| match choose_route(&RoutingConfig::default(), r) {
+        RouteDecision::Blocked(b) => {
+            assert_eq!(b.reason, BlockedReason::ModelUnavailable);
+            b.message.to_string()
+        }
+        RouteDecision::Route(c) => panic!("routed to {c:?}"),
+    };
+    let mut r = req();
+    r.need = TaskNeed::HardCode;
+    r.required_effort = Some(Effort::new("high").unwrap());
+    assert_eq!(route(&r).effort.as_str(), "high");
+    r.required_effort = Some(Effort::new("xhigh").unwrap());
+    assert!(blocked(&r).contains("outside"), "advertised but outside policy");
+    r.required_effort = Some(Effort::new("high").unwrap());
+    r.models[1].efforts = decode(json!(["medium"]));
+    assert!(blocked(&r).contains("does not support"));
+    // Routine work requires medium.
+    let mut r = req();
+    r.models[0].efforts = decode(json!(["low", "high"]));
+    assert!(blocked(&r).contains("medium"));
+    // An automatic escalation without high stays at medium on the same model and says why.
+    let mut r = req();
+    r.need = TaskNeed::HardAnalysis;
+    r.validation_failures = 3;
+    r.models[2].efforts = decode(json!(["medium"]));
+    let c = route(&r);
+    assert_eq!((c.family, c.effort.as_str()), (ModelFamily::Sol, "medium"));
+    assert!(c.detail.contains("\"high\" unsupported"), "{}", c.detail);
+}
+#[test]
+fn configured_efforts_outside_policy_are_reported_and_never_requested() {
+    let mut c = RoutingConfig::default();
+    c.specialist_code.raised_effort = Effort::new("xhigh").unwrap();
+    assert!(
+        validate_routing_config(&c, &models())
+            .iter()
+            .any(|p| p.contains("ADR-0037"))
+    );
+    let mut r = req();
+    r.need = TaskNeed::HardCode;
+    r.validation_failures = 2;
+    assert!(matches!(choose_route(&c, &r), RouteDecision::Blocked(_)));
 }

@@ -20,6 +20,9 @@ jobs:
       - run: cargo fetch --locked
         env:
           CARGO_NET_OFFLINE: "false"
+      - run: cargo fetch --locked --manifest-path harness/Cargo.toml
+        env:
+          CARGO_NET_OFFLINE: "false"
       - run: cargo xtask check
       - name: Commit messages cite a step ID
         run: |

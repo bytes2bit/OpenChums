@@ -75,7 +75,7 @@ Extend this table in the same commit that introduces a path.
 | `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | present | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
 | `connectors/files` (`openchums-connector-files`, bin of the same name) | present | builtin Files connector: a standalone standard MCP server crate (`rmcp`) with its package manifest in `package/` |
 | `connectors/<name>` | planned (M7) | further builtin connectors, each a standalone standard MCP server crate |
-| `harness/` | planned (S-081) | separate Cargo workspace: reduced Codex Rust fork + OpenChums headless bridge crate |
+| `harness/`, `harness/codex-api` | present (S-081b) | separate checked Cargo workspace and lockfile, upstream licence/notices and first reduced transport module (quota parsing); headless bridge pending |
 
 ### Why this layout
 
@@ -120,7 +120,7 @@ Extend this table in the same commit that introduces a path.
 8. Every OpenChums crate starts with `#![forbid(unsafe_code)]`.
 9. Repository tooling (`xtask`) may depend on `openchums-protocol` to generate schema documentation, but
    never on core, subsystem or daemon crates.
-10. Harness (from S-081): the bridge crate may depend on retained harness crates and `openchums-protocol`; no
+10. Harness (from S-081b, audited by `xtask/src/harness.rs`): the bridge crate may depend on retained harness crates and `openchums-protocol`; no
    retained crate may depend on an excluded upstream surface (CLI/TUI, GUI, App Server implementation). The root
    workspace never depends on harness crates; it reaches the bridge over IPC only.
 
@@ -133,13 +133,14 @@ installed on this machine). The repository has no Node or pnpm.
 
 | Command | Status | Does |
 | --- | --- | --- |
-| `cargo xtask check` | present | The gate for every commit: `deps` → `gen --check` → `fmt --check` → `clippy --workspace --all-targets -D warnings` → `test --workspace`. Offline once dependencies are fetched. |
+| `cargo xtask check` | present | The gate for every commit: `deps` → `gen --check` → `fmt --check` → `clippy --workspace --all-targets -D warnings` → build → `test --workspace`. Formatting, lint, build and tests run in both workspaces. Offline once dependencies are fetched. |
 | `cargo xtask source-spike <upstream-checkout>` | present | Reproduce the pinned S-080 source and dependency audit offline. |
 | `cargo xtask deps` | present | Enforces the dependency rules above (crate graph via `cargo metadata` + `core` source scan); its own tests show illegal dependencies fail. |
 | `cargo xtask gen [--root <directory>]` | present | Regenerates `docs/generated/` (entities, Client API and `engine-bridge.schema.json`) from `openchums-protocol`. Commit the output. |
 | `cargo xtask gen --check` | present | Fails if generated files are stale (part of `check`). |
 | `cargo xtask check-commits [<range>]` | present | Validates commit messages (PLAN §1.3) over a git range (default: all of `HEAD`). |
 | `git config core.hooksPath .githooks` | present | Enables the local `commit-msg` hook (already set in this clone). |
+| `cargo test --locked --manifest-path harness/Cargo.toml` | present | Independent harness tests. |
 | `cargo fmt` | present | Applies formatting (`rustfmt.toml`). |
 | `cargo test -p <crate>` | present | One crate's tests. |
 | `cargo run -p openchums-cli -- [--home DIR] <command>` | present | The `openchums` CLI (`help` lists commands): `init` pairs it locally, `start` runs the runtime in the foreground, the rest call the Client API. |

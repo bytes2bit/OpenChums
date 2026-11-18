@@ -22,7 +22,9 @@ pub fn check_packages(packages: &[Package]) -> Vec<String> {
         for dep in &package.dependencies {
             let name = dep.name.as_str();
             let workspace = name.starts_with("openchums-") || packages.iter().any(|p| p.name == name);
-            let allowed = if name == "openchums-testkit" {
+            let allowed = if name.starts_with("codex-") || name == "openchums-bridge" {
+                false
+            } else if name == "openchums-testkit" {
                 dep.dev
                     && !["openchums-protocol", "openchums-core", "openchums-util"]
                         .contains(&package.name.as_str())
@@ -206,7 +208,14 @@ pub fn check_workspace(root: &std::path::Path) -> Result<(), String> {
                 .iter()
                 .map(|dep| {
                     Ok(Dependency {
-                        name: dep["name"].as_str().ok_or("missing dependency name")?.into(),
+                        name: {
+                            if dep["path"].as_str().is_some_and(|path| {
+                                std::path::Path::new(path).starts_with(root.join("harness"))
+                            }) {
+                                return Err("root workspace depends on the harness workspace".to_string());
+                            }
+                            dep["name"].as_str().ok_or("missing dependency name")?.into()
+                        },
                         dev: dep["kind"].as_str() == Some("dev"),
                     })
                 })
@@ -229,6 +238,7 @@ pub fn check_workspace(root: &std::path::Path) -> Result<(), String> {
             scan_core(&directory.join("src"), &mut errors)?;
         }
     }
+    crate::harness::audit(root)?;
     errors.extend(check_packages(&packages));
     if errors.is_empty() {
         Ok(())

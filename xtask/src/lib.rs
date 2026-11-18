@@ -4,5 +4,6 @@ pub mod deps;
 
 pub mod commits;
 
+pub mod harness;
 pub mod schema_docs;
 pub mod source_spike;

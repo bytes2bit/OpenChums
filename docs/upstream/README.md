@@ -25,3 +25,15 @@ The request type serializes a prompt cache key. That establishes a wire field on
 Exclude `codex-cli/`, `sdk/`, `codex-rs/{cli,tui,exec,app-server,app-server-client,app-server-daemon,app-server-transport,app-server-test-client}` and GUI assets. The upstream App Server protocol and its noop macros are type dependencies of the original graph. The reduced extraction uses the shared OpenChums IPC types and drops the upstream thread-management surfaces that reference those types. The exec-server subsystem is distinct from the CLI and its exclusion requires replacing remote execution with the local worker launcher. Exclude telemetry, voice, images, cloud tasks, alternate providers, multi-agent orchestration, product plugins and coding-specific prompts. Each retained dependency must be reachable from an included capability.
 
 Keep the root `LICENSE` (Apache-2.0) and `NOTICE` (OpenAI copyright and Ratatui MIT attribution) with the import. Preserve file-level notices and identify modified files. The optional upstream bundled bwrap sources under `codex-rs/vendor/bubblewrap` carry their own `LICENSE` and `COPYING` (GNU Library GPL v2 text). Choosing a system bwrap avoids vendoring that tree. Crate dependency licences remain their own. Physical import, patch inventory and independent build are S-081.
+
+## Import and update record
+
+Imported source keeps its original Apache licence and notice under `harness/`. Local edits are attributed in the affected modules. The root Rust toolchain pin applies in the nested workspace. Each workspace resolves its own locked graph. Only the following code from the pin has been imported so far.
+
+| Local file | Upstream source at the pin | Local changes |
+| --- | --- | --- |
+| `harness/LICENSE`, `harness/NOTICE` | Root files, blob IDs in the evidence ledger | Byte-for-byte copies. |
+| `harness/codex-api/src/rate_limits.rs` | `codex-rs/codex-api/src/rate_limits.rs`, blob `4fcfc4ccd68aac340be71be3639e804e476d2ed1` | Keep subscription windows, named limit families, credits, header parsing and stream events. Omit promotional UI, unused errors and product-specific classifications. Keep all five upstream tests and their assertions. |
+| `harness/codex-api/src/quota.rs` | `codex-rs/protocol/src/protocol.rs`, blob `7083f212856a52be9fbc536ab79372483f890623` | Extract the quota snapshot, window and credits fields. Keep the provider's plan name as optional text. Remove upstream TypeScript/schema export derives. |
+
+For an update, check out the old and proposed commits separately. Compare each listed source path, its tests, local patch and licence files. Recompute the graph and source anchors, review product and platform dependencies, then update the pin and blob IDs in the same change as the reviewed sources. Resolve the harness lockfile subject to the seven-day rule. Run the source audit on the new checkout, the independent harness tests, and the full offline gate before accepting it.

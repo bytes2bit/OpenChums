@@ -27,13 +27,30 @@ fn run() -> Result<(), String> {
     }
     xtask::deps::check_workspace(root)?;
     xtask::schema_docs::generate(root, true)?;
+    for directory in [root.to_owned(), root.join("harness")] {
+        check_rust(&directory)?;
+    }
+    Ok(())
+}
+
+fn check_rust(directory: &std::path::Path) -> Result<(), String> {
     for args in [
         vec!["fmt", "--all", "--check"],
-        vec!["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
-        vec!["test", "--workspace"],
+        vec![
+            "clippy",
+            "--locked",
+            "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ],
+        vec!["build", "--locked", "--workspace"],
+        vec!["test", "--locked", "--workspace"],
     ] {
-        eprintln!("+ cargo {}", args.join(" "));
+        eprintln!("+ {}: cargo {}", directory.display(), args.join(" "));
         let status = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .current_dir(directory)
             .args(&args)
             .env("CARGO_NET_OFFLINE", "true")
             .status()

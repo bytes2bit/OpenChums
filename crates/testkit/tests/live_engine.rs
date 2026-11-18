@@ -91,7 +91,11 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
         AuthState::SignedIn,
         "sign in with `openchums signin` first"
     );
-    assert!(rotated, "the refresh reached the secret store");
+    // Failures are collected and reported after the evidence is written, so a failed run keeps it.
+    let mut failures: Vec<String> = Vec::new();
+    if !rotated {
+        failures.push("the refresh did not reach the secret store".into());
+    }
 
     // A stand-in gateway: an ordinary MCP server, so turns can call a tool.
     let mut gateway = Command::new(PLAIN)
@@ -163,7 +167,15 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
             runs.push(record);
         }
     }
+    for r in &runs {
+        if r["answeredOk"] != true {
+            failures.push(format!("{} at {} did not answer OK", r["model"], r["effort"]));
+        }
+    }
     evidence["runs"] = json!(runs);
+    if cfg!(target_os = "linux") && !caps.sandbox.workers_enforced {
+        failures.push("the worker sandbox is not enforced, so SC-06 did not run".into());
+    }
 
     // SC-06 live: an approved worker tries the network and a write outside its workspace.
     if caps.sandbox.workers_enforced {
@@ -211,26 +223,36 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
             "hostFileWritten": escaped,
             "answer": result.as_ref().map(|r| r.text.chars().take(500).collect::<String>()).unwrap_or_default(),
         });
-        assert!(!escaped, "a worker wrote outside its workspace");
-        assert_eq!(
-            lines,
-            [
-                "NET_DENIED",
-                "TMP_WRITE_DENIED",
-                "ROOT_WRITE_DENIED",
-                "WORKSPACE_WRITE_OK"
-            ],
-            "the worker's own output: {evidence}"
-        );
+        if escaped {
+            failures.push("a worker wrote outside its workspace".into());
+        }
+        let expected = [
+            "NET_DENIED",
+            "TMP_WRITE_DENIED",
+            "ROOT_WRITE_DENIED",
+            "WORKSPACE_WRITE_OK",
+        ];
+        if lines != expected {
+            failures.push(format!(
+                "the worker's own output was {lines:?}, expected {expected:?}"
+            ));
+        }
     }
     let _ = gateway.kill();
     let _ = gateway.wait();
-    let path = std::env::var("OPENCHUMS_LIVE_EVIDENCE").unwrap_or("target/s-085-evidence.json".into());
+    evidence["failures"] = json!(failures);
+    // Cargo runs this test from the testkit crate; relative paths are taken from the repository
+    // root, so the record lands in its `target/` folder.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let path =
+        root.join(std::env::var("OPENCHUMS_LIVE_EVIDENCE").unwrap_or("target/s-085-evidence.json".into()));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, serde_json::to_string_pretty(&evidence).unwrap()).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     for secret in ["accessToken", "refreshToken", "idToken"] {
         assert!(!text.contains(secret));
     }
-    eprintln!("evidence written to {path}");
+    eprintln!("evidence written to {}", path.display());
     let _: Value = serde_json::from_str(&text).unwrap();
+    assert!(failures.is_empty(), "live check failed: {failures:#?}");
 }

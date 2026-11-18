@@ -105,6 +105,54 @@ pub enum TurnVerdict {
     Block(BlockedInfo),
     /// The turn was interrupted: put the task back to `ready`.
     Requeue,
+    /// The task has actions waiting for the user's approval: it waits in `waiting_approval` (§6.1, §10.4).
+    AwaitApproval,
+}
+
+/// The verdict for a turn, given whether the task still has actions waiting for approval. A turn that ended
+/// (or was interrupted) while an approval is pending leaves the task waiting for it, never `succeeded`.
+pub fn task_turn_verdict(task: &Task, result: &crate::TurnResult, awaiting_approval: bool) -> TurnVerdict {
+    if task.state == TaskState::Running
+        && awaiting_approval
+        && matches!(result.status, TurnStatus::Completed | TurnStatus::Interrupted)
+    {
+        return TurnVerdict::AwaitApproval;
+    }
+    turn_verdict(task, result)
+}
+
+/// The most decided actions a resumed task is told about.
+pub const MAX_DECIDED_ACTIONS_IN_PROMPT: usize = 20;
+
+/// What became of a task's actions that are no longer waiting for the user, newest first, at most
+/// [`MAX_DECIDED_ACTIONS_IN_PROMPT`]; `None` when there are none.
+pub fn decided_actions_note(actions: &[Action]) -> Option<String> {
+    let mut decided: Vec<&Action> = actions
+        .iter()
+        .filter(|a| !matches!(a.state, ActionState::Proposed | ActionState::AwaitingApproval))
+        .collect();
+    if decided.is_empty() {
+        return None;
+    }
+    decided.sort_by(|a, b| (b.updated_at, b.id.as_str()).cmp(&(a.updated_at, a.id.as_str())));
+    decided.truncate(MAX_DECIDED_ACTIONS_IN_PROMPT);
+    let lines: Vec<String> = decided
+        .iter()
+        .map(|a| {
+            format!(
+                "- {} {}{}: {}{}",
+                a.id,
+                a.tool,
+                a.destination
+                    .as_ref()
+                    .map(|d| format!(" \u{2192} {d}"))
+                    .unwrap_or_default(),
+                crate::enum_name(&a.state),
+                a.outcome.as_ref().map(|o| format!(" ({o})")).unwrap_or_default()
+            )
+        })
+        .collect();
+    Some(format!("What became of your actions:\n{}", lines.join("\n")))
 }
 
 /// The runtime's reading of an engine's failure report; `None` for a plain engine error.
@@ -173,6 +221,7 @@ pub fn apply_verdict(task: &Task, verdict: &TurnVerdict, at: EpochMs) -> Result<
         TurnVerdict::Fail(_) => (TaskState::Failed, None),
         TurnVerdict::Block(b) => (TaskState::Blocked, Some(b.clone())),
         TurnVerdict::Requeue => (TaskState::Ready, None),
+        TurnVerdict::AwaitApproval => (TaskState::WaitingApproval, None),
     };
     let mut next = transition_task(task, to, TransitionOptions { at, blocked })?.task;
     match verdict {

@@ -88,6 +88,7 @@ impl Rig {
             sessions: self.sc.repos.sessions.clone(),
             leases: self.sc.repos.leases.clone(),
             usage: self.sc.repos.usage.clone(),
+            actions: self.sc.repos.actions.clone(),
             messages: self.sc.repos.messages.clone(),
             ids: self.sc.ids.clone(),
             manager: with_engine.then_some(manager),
@@ -611,5 +612,78 @@ async fn a_task_waiting_for_input_continues_with_the_users_answer() {
         ["Which sheet should I use?", "Matched with the second sheet."]
     );
     assert_eq!(r.sc.repos.sessions.list_by_task(&t.id).unwrap().len(), 1);
+    c.stop();
+}
+
+/// A turn that leaves an action waiting for approval leaves its task waiting for it (§6.1, §10.4); the
+/// resumed turn is told what became of the action.
+#[tokio::test]
+async fn a_task_with_an_action_awaiting_approval_waits_and_resumes_with_the_decision() {
+    let r = Rig::new();
+    let t = r.task("Send the report", json!({}));
+    let actions = r.sc.repos.actions.clone();
+    let clock = r.sc.clock.clone();
+    let turns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let n = turns.clone();
+    let id = t.id.clone();
+    r.behave(move |ctx| {
+        if n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            // What the gateway records for an `ask` action.
+            let a: Action = serde_json::from_value(json!({"id": "act_000100", "chumId": "chum_000001",
+                "taskId": id, "sessionId": ctx.spec.session_id, "tool": "files.create",
+                "effectClass": "external.reversible", "destination": "/home/u/report.xlsx",
+                "payloadHash": "b".repeat(64), "idempotencyKey": "openchums-act_000100",
+                "state": "awaiting_approval", "tainted": false, "createdAt": clock.now(),
+                "updatedAt": clock.now()}))
+            .unwrap();
+            actions.insert(&a).unwrap();
+            vec![FakeStep::Say("I asked to save the report.".into())]
+        } else {
+            vec![FakeStep::Say("Saved.".into())]
+        }
+    });
+    assert_eq!(r.chum.id.as_str(), "chum_000001");
+    let c = r.coordinator(limits(4, 4), true);
+    c.start().unwrap();
+    r.until("the task to wait for approval", || {
+        r.get(&t).state == TaskState::WaitingApproval
+    })
+    .await;
+    assert!(r.get(&t).outcome.is_none(), "it did not succeed");
+    assert!(r.get(&t).owner_session_id.is_some());
+
+    // The user approves and the action runs (as the Client API does through the pipeline).
+    let a =
+        r.sc.repos
+            .actions
+            .get(&ActionId::new("act_000100").unwrap())
+            .unwrap()
+            .unwrap();
+    let mut done = a.clone();
+    done.state = ActionState::Succeeded;
+    done.outcome = Some(Text::new("created report.xlsx").unwrap());
+    r.sc.repos.actions.update(&done, a.state).unwrap();
+    let next = transition_task(
+        &r.get(&t),
+        TaskState::Running,
+        TransitionOptions {
+            at: r.sc.clock.now(),
+            blocked: None,
+        },
+    )
+    .unwrap()
+    .task;
+    r.sc.repos.tasks.update(&next).unwrap();
+    c.tick().unwrap();
+    r.until("the task to finish", || r.get(&t).state == TaskState::Succeeded)
+        .await;
+    let resumed = r.engine.calls().last().unwrap().text.clone();
+    assert!(resumed.starts_with(TASK_CONTINUE_PROMPT), "{resumed}");
+    assert!(
+        resumed.contains(
+            "act_000100 files.create \u{2192} /home/u/report.xlsx: succeeded (created report.xlsx)"
+        ),
+        "{resumed}"
+    );
     c.stop();
 }

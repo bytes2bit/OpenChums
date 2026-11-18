@@ -47,28 +47,6 @@ pub struct WorkDeps {
     pub action_control: Arc<dyn ActionControl>,
 }
 
-pub const ALL_TASK_STATES: [TaskState; 9] = [
-    TaskState::Queued,
-    TaskState::Ready,
-    TaskState::Running,
-    TaskState::WaitingInput,
-    TaskState::WaitingApproval,
-    TaskState::Blocked,
-    TaskState::Succeeded,
-    TaskState::Failed,
-    TaskState::Cancelled,
-];
-pub const ALL_ACTION_STATES: [ActionState; 9] = [
-    ActionState::Proposed,
-    ActionState::AwaitingApproval,
-    ActionState::Approved,
-    ActionState::Executing,
-    ActionState::Succeeded,
-    ActionState::Failed,
-    ActionState::InDoubt,
-    ActionState::Denied,
-    ActionState::Expired,
-];
 const MAX_USAGE_RECORDS: usize = 500;
 const MAX_RECENT_TASKS: usize = 20;
 

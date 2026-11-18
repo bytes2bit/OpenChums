@@ -389,13 +389,18 @@ pub fn pending_user_messages(messages: &[Message]) -> Vec<Message> {
     sorted[start..].iter().map(|m| (*m).clone()).collect()
 }
 
-/// The prompt that continues a task with the user's answer to its question (§6.1 `waiting_input`).
-pub fn answered_task_prompt(pending: &[Message]) -> String {
-    let answer: Vec<String> = pending.iter().map(message_text).collect();
-    format!(
-        "{TASK_CONTINUE_PROMPT}\n\nThe user answered your question:\n{}",
-        answer.join("\n")
-    )
+/// The prompt that continues a task: the user's answers to its question (§6.1 `waiting_input`) and what
+/// became of its actions (§10.6), after the continue prompt.
+pub fn task_resume_prompt(pending: &[Message], actions: &[Action]) -> String {
+    let mut prompt = TASK_CONTINUE_PROMPT.to_owned();
+    if !pending.is_empty() {
+        let answer: Vec<String> = pending.iter().map(message_text).collect();
+        prompt += &format!("\n\nThe user answered your question:\n{}", answer.join("\n"));
+    }
+    if let Some(note) = crate::decided_actions_note(actions) {
+        prompt += &format!("\n\n{note}");
+    }
+    prompt
 }
 
 /// Cut text to what a stored message holds (32,000 UTF-16 code units).

@@ -155,3 +155,16 @@ pub fn mark_in_doubt(action: &Action, at: EpochMs) -> Action {
 #[cfg(test)]
 #[path = "action_tests.rs"]
 mod tests;
+
+/// Every action state, for listings that want them all.
+pub const ALL_ACTION_STATES: [ActionState; 9] = [
+    ActionState::Proposed,
+    ActionState::AwaitingApproval,
+    ActionState::Approved,
+    ActionState::Executing,
+    ActionState::Succeeded,
+    ActionState::Failed,
+    ActionState::InDoubt,
+    ActionState::Denied,
+    ActionState::Expired,
+];

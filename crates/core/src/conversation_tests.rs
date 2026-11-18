@@ -26,7 +26,7 @@ fn pending_user_messages_are_those_after_the_last_reply() {
 
 #[test]
 fn the_answer_prompt_carries_every_pending_message() {
-    let p = answered_task_prompt(&[msg(1, "user", "the second"), msg(2, "user", "and hurry")]);
+    let p = task_resume_prompt(&[msg(1, "user", "the second"), msg(2, "user", "and hurry")], &[]);
     assert!(p.starts_with(TASK_CONTINUE_PROMPT));
     assert!(p.ends_with("the second\nand hurry"));
 }

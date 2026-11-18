@@ -47,6 +47,9 @@ pub struct CoordinatorDeps {
     pub sessions: Arc<dyn SessionRepository>,
     pub leases: Arc<dyn LeaseRepository>,
     pub usage: Arc<dyn UsageRepository>,
+    /// Actions a task proposed: pending approvals hold it in `waiting_approval`, decided ones are reported
+    /// to it when it resumes (§10.6).
+    pub actions: Arc<dyn ActionRepository>,
     /// The user's answers to a task's question arrive as messages in its session (§6.1 `waiting_input`).
     pub messages: Arc<dyn MessageRepository>,
     pub ids: Arc<dyn IdGen>,
@@ -455,10 +458,8 @@ impl Coordinator {
         } else {
             vec![]
         };
-        let prompt = if !pending.is_empty() {
-            answered_task_prompt(&pending)
-        } else if resumed {
-            TASK_CONTINUE_PROMPT.to_owned()
+        let prompt = if resumed {
+            task_resume_prompt(&pending, &self.task_actions(&task)?)
         } else {
             TASK_START_PROMPT.to_owned()
         };
@@ -473,7 +474,11 @@ impl Coordinator {
                 .tasks
                 .get(id)?
                 .ok_or_else(|| internal("A running task disappeared."))?;
-            let verdict = turn_verdict(&current, &turn.result);
+            let awaiting = self
+                .task_actions(&current)?
+                .iter()
+                .any(|a| matches!(a.state, ActionState::Proposed | ActionState::AwaitingApproval));
+            let verdict = task_turn_verdict(&current, &turn.result, awaiting);
             let next = match apply_verdict(&current, &verdict, now)? {
                 Some(next) => next,
                 None if current.leases.is_empty() => current,
@@ -503,6 +508,16 @@ impl Coordinator {
             state: finished.state,
         });
         Ok(())
+    }
+
+    fn task_actions(&self, task: &Task) -> PortResult<Vec<Action>> {
+        Ok(self
+            .d
+            .actions
+            .list_by_state(&ALL_ACTION_STATES, Some(&task.chum_id))?
+            .into_iter()
+            .filter(|a| a.task_id == task.id)
+            .collect())
     }
 
     /// Store the session's reply as a Chum message, or a marker when the turn said nothing.

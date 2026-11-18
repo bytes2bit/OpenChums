@@ -442,6 +442,7 @@ impl Daemon {
             sessions: repos.sessions.clone(),
             leases: repos.leases.clone(),
             usage: repos.usage.clone(),
+            actions: repos.actions.clone(),
             messages: repos.messages.clone(),
             ids: ids.clone(),
             manager: sessions.clone(),

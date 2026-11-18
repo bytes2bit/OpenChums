@@ -143,3 +143,55 @@ fn a_turn_outcome_maps_to_the_task_state() {
     );
     assert_eq!(apply_verdict(&asked, &TurnVerdict::Keep, at(9)).unwrap(), None);
 }
+
+#[test]
+fn a_pending_approval_holds_the_task_instead_of_finishing_it() {
+    let running = task("running", json!({}));
+    let done = result(TurnStatus::Completed, "Asked to send it.", None);
+    assert_eq!(
+        task_turn_verdict(&running, &done, true),
+        TurnVerdict::AwaitApproval
+    );
+    assert!(matches!(
+        task_turn_verdict(&running, &done, false),
+        TurnVerdict::Succeed(_)
+    ));
+    assert_eq!(
+        task_turn_verdict(&running, &result(TurnStatus::Interrupted, "", None), true),
+        TurnVerdict::AwaitApproval
+    );
+    let waiting = apply_verdict(&running, &TurnVerdict::AwaitApproval, at(5))
+        .unwrap()
+        .unwrap();
+    assert_eq!(waiting.state, TaskState::WaitingApproval);
+    assert!(waiting.outcome.is_none());
+    // A task the session already moved keeps its state.
+    assert_eq!(
+        task_turn_verdict(&task("waiting_input", json!({})), &done, true),
+        TurnVerdict::Keep
+    );
+}
+
+#[test]
+fn decided_actions_are_reported_newest_first_and_bounded() {
+    let mut a = crate::domain_test_helpers::action();
+    assert_eq!(decided_actions_note(std::slice::from_ref(&a)), None);
+    a.state = ActionState::Denied;
+    a.outcome = Some(Text::new("denied by the user").unwrap());
+    let note = decided_actions_note(std::slice::from_ref(&a)).unwrap();
+    assert_eq!(
+        note,
+        "What became of your actions:\n- act_000001 mail.send \u{2192} boss@example.test: denied (denied by the user)"
+    );
+    let many: Vec<Action> = (0..30)
+        .map(|i| {
+            let mut x = a.clone();
+            x.id = ActionId::new(format!("act_{i:06}")).unwrap();
+            x.updated_at = at(i);
+            x
+        })
+        .collect();
+    let note = decided_actions_note(&many).unwrap();
+    assert_eq!(note.lines().count(), 1 + MAX_DECIDED_ACTIONS_IN_PROMPT);
+    assert!(note.lines().nth(1).unwrap().contains("act_000029"));
+}

@@ -8,6 +8,19 @@ use openchums_protocol::{BlockedInfo, EpochMs, ErrorCode, ErrorEnvelope, Session
 /// States that cannot transition or acquire an owner.
 pub const TERMINAL_TASK_STATES: &[TaskState] = &[Succeeded, Failed, Cancelled];
 
+/// Every task state, for listings that want them all.
+pub const ALL_TASK_STATES: [TaskState; 9] = [
+    TaskState::Queued,
+    TaskState::Ready,
+    TaskState::Running,
+    TaskState::WaitingInput,
+    TaskState::WaitingApproval,
+    TaskState::Blocked,
+    TaskState::Succeeded,
+    TaskState::Failed,
+    TaskState::Cancelled,
+];
+
 /// All nine states and their allowed successors, in archived order.
 pub const TASK_TRANSITIONS: &[(TaskState, &[TaskState])] = &[
     (Queued, &[Ready, Cancelled]),

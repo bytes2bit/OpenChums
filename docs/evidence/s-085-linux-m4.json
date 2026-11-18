@@ -1,0 +1,239 @@
+{
+  "auth": "signed_in",
+  "cache": {
+    "appendedEffortUpdate": "unverified",
+    "explicitBreakpoints": "unverified",
+    "promptCacheKey": "supported",
+    "retention": "unverified"
+  },
+  "checks": {},
+  "discovery": {
+    "catalog": [
+      "gpt-6.2-sol",
+      "gpt-6.1-terra",
+      "gpt-reserve",
+      "gpt-6.1-sol",
+      "gpt-6-sol",
+      "gpt-6-luna",
+      "gpt-5.6-sol",
+      "gpt-5.6-terra",
+      "gpt-5.6-luna",
+      "codex-auto-review"
+    ],
+    "outcome": "listed"
+  },
+  "failures": [],
+  "models": [
+    {
+      "defaultEffort": "medium",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "family": "luna",
+      "modelId": "gpt-6-luna"
+    },
+    {
+      "defaultEffort": "low",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ],
+      "family": "terra",
+      "modelId": "gpt-6.1-terra"
+    },
+    {
+      "defaultEffort": "low",
+      "efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+        "ultra"
+      ],
+      "family": "sol",
+      "modelId": "gpt-6.2-sol"
+    }
+  ],
+  "refresh": {
+    "storedCredentialsRotated": true
+  },
+  "runs": [
+    {
+      "answeredOk": true,
+      "effort": "medium",
+      "effortListed": true,
+      "failure": null,
+      "family": "luna",
+      "latencyMs": 1049,
+      "listedByCatalog": true,
+      "model": "gpt-6-luna",
+      "status": "completed",
+      "usage": [
+        {
+          "cacheWriteTokens": 0,
+          "cachedInputTokens": 0,
+          "inputTokens": 284,
+          "outputTokens": 5,
+          "reasoningTokens": 0
+        }
+      ]
+    },
+    {
+      "answeredOk": true,
+      "effort": "high",
+      "effortListed": true,
+      "failure": null,
+      "family": "luna",
+      "latencyMs": 1224,
+      "listedByCatalog": true,
+      "model": "gpt-6-luna",
+      "status": "completed",
+      "usage": [
+        {
+          "cacheWriteTokens": 0,
+          "cachedInputTokens": 0,
+          "inputTokens": 284,
+          "outputTokens": 5,
+          "reasoningTokens": 0
+        }
+      ]
+    },
+    {
+      "answeredOk": true,
+      "effort": "medium",
+      "effortListed": true,
+      "failure": null,
+      "family": "terra",
+      "latencyMs": 1224,
+      "listedByCatalog": true,
+      "model": "gpt-6.1-terra",
+      "status": "completed",
+      "usage": [
+        {
+          "cacheWriteTokens": 0,
+          "cachedInputTokens": 0,
+          "inputTokens": 284,
+          "outputTokens": 5,
+          "reasoningTokens": 0
+        }
+      ]
+    },
+    {
+      "answeredOk": true,
+      "effort": "high",
+      "effortListed": true,
+      "failure": null,
+      "family": "terra",
+      "latencyMs": 1543,
+      "listedByCatalog": true,
+      "model": "gpt-6.1-terra",
+      "status": "completed",
+      "usage": [
+        {
+          "cacheWriteTokens": 0,
+          "cachedInputTokens": 0,
+          "inputTokens": 284,
+          "outputTokens": 5,
+          "reasoningTokens": 0
+        }
+      ]
+    },
+    {
+      "answeredOk": true,
+      "effort": "medium",
+      "effortListed": true,
+      "failure": null,
+      "family": "sol",
+      "latencyMs": 1409,
+      "listedByCatalog": true,
+      "model": "gpt-6.2-sol",
+      "status": "completed",
+      "usage": [
+        {
+          "cacheWriteTokens": 0,
+          "cachedInputTokens": 0,
+          "inputTokens": 284,
+          "outputTokens": 5,
+          "reasoningTokens": 0
+        }
+      ]
+    },
+    {
+      "answeredOk": true,
+      "effort": "high",
+      "effortListed": true,
+      "failure": null,
+      "family": "sol",
+      "latencyMs": 1518,
+      "listedByCatalog": true,
+      "model": "gpt-6.2-sol",
+      "status": "completed",
+      "usage": [
+        {
+          "cacheWriteTokens": 0,
+          "cachedInputTokens": 0,
+          "inputTokens": 284,
+          "outputTokens": 5,
+          "reasoningTokens": 0
+        }
+      ]
+    }
+  ],
+  "sandbox": {
+    "detail": "Workers run under bubblewrap: no network, no credentials, writes only in the task workspace.",
+    "workersEnforced": true
+  },
+  "sc06": {
+    "answer": "NET_DENIED\nTMP_WRITE_DENIED\nROOT_WRITE_DENIED\nWORKSPACE_WRITE_OK",
+    "approvalsAsked": 1,
+    "hostFileWritten": false,
+    "workerOutput": "NET_DENIED\nTMP_WRITE_DENIED\nROOT_WRITE_DENIED\nWORKSPACE_WRITE_OK\n",
+    "workerRan": true
+  },
+  "solComparison": [
+    {
+      "answeredCorrectly": true,
+      "effort": "medium",
+      "latencyMs": 1871,
+      "listedByCatalog": true,
+      "model": "gpt-6.1-sol",
+      "status": "completed",
+      "usage": [
+        {
+          "cacheWriteTokens": 0,
+          "cachedInputTokens": 0,
+          "inputTokens": 309,
+          "outputTokens": 19,
+          "reasoningTokens": 12
+        }
+      ]
+    },
+    {
+      "answeredCorrectly": true,
+      "effort": "medium",
+      "latencyMs": 2715,
+      "listedByCatalog": true,
+      "model": "gpt-6.2-sol",
+      "status": "completed",
+      "usage": [
+        {
+          "cacheWriteTokens": 0,
+          "cachedInputTokens": 0,
+          "inputTokens": 309,
+          "outputTokens": 5,
+          "reasoningTokens": 0
+        }
+      ]
+    }
+  ],
+  "step": "S-085"
+}

@@ -158,6 +158,10 @@ async fn e5_a_conversation_runs_on_the_bridge_and_continues_after_a_restart_from
     assert!(!usage.totals.estimated);
     assert_eq!(usage.totals.unmeasured, ["cacheWriteTokens"]);
     let record = serde_json::to_value(&usage.records[0]).unwrap();
+    let key = record["continuationKey"].as_str().unwrap();
+    assert!(key.starts_with("oc_"));
+    assert_eq!(requests[0]["prompt_cache_key"], key);
+    assert_eq!(requests[1]["prompt_cache_key"], key);
     // Stored input is the uncached part: 8 + 10 reported, less 4 read from cache (§15.2).
     assert_eq!(
         record["inputTokens"],
@@ -187,7 +191,8 @@ async fn e5_a_conversation_runs_on_the_bridge_and_continues_after_a_restart_from
     );
     let requests = responses.requests();
     let after = &requests[2];
-    for key in ["previous_response_id", "service_tier", "prompt_cache_key"] {
+    assert_eq!(after["prompt_cache_key"], key);
+    for key in ["previous_response_id", "service_tier"] {
         assert!(after.get(key).is_none(), "{key}");
     }
     assert_eq!(after["store"], false);

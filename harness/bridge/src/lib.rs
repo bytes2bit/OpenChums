@@ -430,6 +430,8 @@ fn capabilities(
     models: Vec<AvailableModel>,
     discovery: Option<ModelDiscovery>,
 ) -> EngineCapabilities {
+    // S-097 verified the key and these optional counters on the authenticated subscription transport.
+    let signed_in = state == AuthState::SignedIn;
     EngineCapabilities {
         engine: NonEmpty::new("codex").expect("static engine name"),
         protocol_version: PositiveInt::new(ENGINE_PROTOCOL_VERSION).expect("static protocol version"),
@@ -439,20 +441,18 @@ fn capabilities(
         },
         models,
         cache: EngineCacheCapabilities {
-            prompt_cache_key: Support::Unverified,
+            prompt_cache_key: if signed_in { Support::Supported } else { Support::Unverified },
             explicit_breakpoints: Support::Unverified,
             retention: Support::Unverified,
             appended_effort_update: Support::Unverified,
         },
-        // The decoder keeps each counter the provider reports; which ones the subscription path
-        // reports is unverified until S-085.
         usage_metrics: UsageMetrics {
-            input_tokens: false,
-            cached_input_tokens: false,
-            cache_write_tokens: false,
-            output_tokens: false,
-            reasoning_tokens: false,
-            quota: false,
+            input_tokens: signed_in,
+            cached_input_tokens: signed_in,
+            cache_write_tokens: signed_in,
+            output_tokens: signed_in,
+            reasoning_tokens: signed_in,
+            quota: signed_in,
         },
         sandbox: SandboxCapabilities {
             workers_enforced: harness.worker().is_some(),

@@ -352,6 +352,18 @@ async fn inv_05_stored_credentials_sign_in_each_new_bridge_and_refreshed_ones_ar
     });
     let caps = engine.capabilities().await.unwrap();
     assert_eq!(caps.auth.state, AuthState::SignedIn);
+    assert_eq!(caps.cache.prompt_cache_key, Support::Supported);
+    assert_eq!(
+        caps.usage_metrics,
+        UsageMetrics {
+            input_tokens: true,
+            cached_input_tokens: true,
+            cache_write_tokens: true,
+            output_tokens: true,
+            reasoning_tokens: true,
+            quota: true,
+        }
+    );
     let ids: Vec<&str> = caps.models.iter().map(|m| m.model_id.as_str()).collect();
     assert_eq!(
         ids,

@@ -3,8 +3,10 @@
 //! Runs only with `OPENCHUMS_LIVE_ENGINE=1`. It uses the real bridge (`OPENCHUMS_LIVE_BRIDGE`, a
 //! release build) and the ChatGPT credentials the owner stored with `openchums signin` in a home
 //! that uses the file secret store (`OPENCHUMS_LIVE_HOME`, `OPENCHUMS_SECRETS_PASSPHRASE`). The
-//! runtime on that home must be stopped. Inputs are synthetic. The evidence record is written to
-//! `OPENCHUMS_LIVE_EVIDENCE` (default `target/s-085-evidence.json`) and holds no credential.
+//! runtime on that home must be stopped. The bridge refreshes the stored credentials once before
+//! first use (`--refresh-first`), so the home keeps the rotated ones. Inputs are synthetic. The
+//! evidence record is written to `OPENCHUMS_LIVE_EVIDENCE` (default `target/s-085-evidence.json`)
+//! and holds no credential.
 use openchums_core::*;
 use openchums_engine::*;
 use openchums_protocol::*;
@@ -51,9 +53,17 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
             std::env::var("OPENCHUMS_LIVE_ANALYSIS").unwrap_or("gpt-6.2-sol".into()),
         ),
     ];
+    let stored = || {
+        secrets
+            .get(CHATGPT_CREDENTIALS_KEY)
+            .expect("the secret store reads")
+    };
+    let before = stored().expect("sign in with `openchums signin` first");
     let engine = BridgeEngine::new(BridgeConfig {
         program: env("OPENCHUMS_LIVE_BRIDGE").into(),
-        extra_args: Vec::new(),
+        // Proves refresh on the real account: the first use refreshes, and the rotated
+        // credentials must reach the secret store and serve every turn below.
+        extra_args: vec!["--refresh-first".into()],
         state_dir: home.join("engine/harness"),
         models: roles
             .iter()
@@ -62,7 +72,7 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
                 model_id: NonEmpty::new(id.clone()).unwrap(),
             })
             .collect(),
-        secrets: Some(secrets),
+        secrets: Some(secrets.clone()),
     });
     let mut evidence = json!({"step": "S-085", "checks": {}});
     let caps = engine.capabilities().await.expect("capabilities");
@@ -73,11 +83,15 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
     // How the catalog read ended and the IDs it listed (ADR-0044), so an empty model list can be
     // told apart from a failed read.
     evidence["discovery"] = serde_json::to_value(&caps.discovery).unwrap();
+    // Only whether the stored credentials changed is recorded, never their content.
+    let rotated = stored().is_some_and(|after| after != before);
+    evidence["refresh"] = json!({"storedCredentialsRotated": rotated});
     assert_eq!(
         caps.auth.state,
         AuthState::SignedIn,
         "sign in with `openchums signin` first"
     );
+    assert!(rotated, "the refresh reached the secret store");
 
     // A stand-in gateway: an ordinary MCP server, so turns can call a tool.
     let mut gateway = Command::new(PLAIN)

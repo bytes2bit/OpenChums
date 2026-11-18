@@ -120,5 +120,29 @@ fn inv_18_a_default_build_refuses_the_synthetic_transport() {
         .output()
         .unwrap();
     assert!(!output.status.success());
-    assert_eq!(String::from_utf8_lossy(&output.stderr), "Expected --stdio.\n");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "Expected --stdio, optionally followed by --refresh-first.\n"
+    );
+}
+
+#[test]
+fn the_release_bridge_takes_refresh_first_only_after_stdio() {
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_openchums-bridge"))
+            .args(args)
+            .env_clear()
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    // Closed input at a frame boundary is a clean exit.
+    assert!(run(&["--stdio", "--refresh-first"]).status.success());
+    for args in [
+        &["--refresh-first"][..],
+        &["--refresh-first", "--stdio"],
+        &["--stdio", "--refresh-first", "--refresh-first"],
+    ] {
+        assert!(!run(args).status.success(), "{args:?}");
+    }
 }

@@ -70,6 +70,12 @@ impl Harness {
         }
     }
 
+    /// Refresh the credentials once before their first use, whatever their expiry.
+    pub fn refresh_first(self) -> Self {
+        self.auth.refresh_first();
+        self
+    }
+
     /// Never offer the built-in worker, whatever the host supports.
     pub fn without_workers(mut self) -> Self {
         self.workers = Workers::Disabled;

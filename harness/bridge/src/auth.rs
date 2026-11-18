@@ -48,6 +48,9 @@ pub(crate) struct Auth {
     refreshing: tokio::sync::Mutex<()>,
     /// The issuer refused the refresh token: signed out until the user signs in again.
     expired: std::sync::atomic::AtomicBool,
+    /// Refresh the credentials once before their first use, whatever their expiry
+    /// (`--refresh-first`, used by the live check to prove refresh on a real account).
+    refresh_first: std::sync::atomic::AtomicBool,
 }
 
 pub(crate) fn credentials(t: &Tokens) -> Option<EngineCredentials> {
@@ -82,7 +85,13 @@ impl Auth {
             models: Mutex::new(Vec::new()),
             refreshing: tokio::sync::Mutex::new(()),
             expired: std::sync::atomic::AtomicBool::new(false),
+            refresh_first: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    pub fn refresh_first(&self) {
+        self.refresh_first
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     fn signed_out_state(&self) -> AuthState {
@@ -166,7 +175,12 @@ impl Auth {
     /// Tokens valid for a while longer, refreshed first if they are about to expire.
     async fn fresh(&self, replies: &Replies<'_>) -> Option<Tokens> {
         let t = self.current()?;
-        if login::expires_at(&t.access_token).is_some_and(|exp| exp <= now_seconds() + REFRESH_MARGIN_SECONDS)
+        let first = self
+            .refresh_first
+            .swap(false, std::sync::atomic::Ordering::SeqCst);
+        if first
+            || login::expires_at(&t.access_token)
+                .is_some_and(|exp| exp <= now_seconds() + REFRESH_MARGIN_SECONDS)
         {
             self.refresh(replies, &t).await.ok()?;
             return self.current();
@@ -625,6 +639,49 @@ mod tests {
             ["synthetic-refresh-1", "synthetic-refresh-2"],
             "each refresh spends the newest token"
         );
+    }
+
+    #[tokio::test]
+    async fn refresh_first_refreshes_long_lived_credentials_once_before_first_use() {
+        let (addr, seen) = server(Script::from([
+            (
+                "/oauth/token",
+                vec![(
+                    "200 OK",
+                    json!({"access_token": access(3600), "refresh_token": "synthetic-refresh-2"}).to_string(),
+                )],
+            ),
+            ("/models", vec![("200 OK", catalog()), ("200 OK", catalog())]),
+        ]))
+        .await;
+        let (daemon_in, bridge_in) = tokio::io::duplex(1 << 16);
+        let (bridge_out, daemon_out) = tokio::io::duplex(1 << 16);
+        tokio::spawn(serve(
+            bridge_in,
+            bridge_out,
+            Harness::loopback(addr, false).without_workers().refresh_first(),
+        ));
+        let mut d = Daemon(daemon_in, daemon_out);
+        d.send(
+            1,
+            json!({"op":"authenticate","credentials":credentials(&access(3600), "acct-1")}),
+        )
+        .await;
+        assert!(matches!(d.next().await.body, BridgeReply::Ack {}));
+        // An hour from expiry, outside the margin: only `--refresh-first` makes this refresh.
+        let (refreshed, caps) = d.capabilities(2).await;
+        let rotated: Vec<&str> = refreshed.iter().map(|c| c.refresh_token.expose()).collect();
+        assert_eq!(rotated, ["synthetic-refresh-2"]);
+        assert_eq!(caps.auth.state, AuthState::SignedIn);
+        let (refreshed, _) = d.capabilities(3).await;
+        assert!(refreshed.is_empty(), "only once");
+        let refreshes = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(p, _)| p == "/oauth/token")
+            .count();
+        assert_eq!(refreshes, 1);
     }
 
     #[tokio::test]

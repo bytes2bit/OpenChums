@@ -15,3 +15,7 @@ Sign-in is the pinned device-code flow: the user opens the verification URL in a
 ## Consequences
 
 The daemon stores credentials it receives and authenticates each new bridge process from its secret store. Which accounts have device sign-in enabled, and whether the issuer accepts this client's refresh and revoke requests, is verified live at S-085.
+
+## Revision (S-085e, 2026-11-18)
+
+A fresh sign-in is valid for days, so a live run would not otherwise refresh. The bridge accepts `--stdio --refresh-first`, which refreshes the runtime's credentials once before their first use, whatever their expiry. The rotated credentials reach the runtime as `credentials_refreshed` and the secret store as usual. It costs one refresh and grants nothing. The runtime does not pass it; the live check does.

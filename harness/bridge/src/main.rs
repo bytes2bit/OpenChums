@@ -6,6 +6,10 @@ fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let harness = match args.as_slice() {
         [stdio] if stdio == "--stdio" => openchums_bridge::Harness::signed_out(),
+        // Refresh the runtime's credentials once before first use (the live check, S-085).
+        [stdio, refresh] if stdio == "--stdio" && refresh == "--refresh-first" => {
+            openchums_bridge::Harness::signed_out().refresh_first()
+        }
         #[cfg(feature = "synthetic")]
         [stdio, flag, addr]
             if stdio == "--stdio" && (flag == "--synthetic-responses" || flag == "--synthetic-account") =>
@@ -19,7 +23,7 @@ fn main() -> ExitCode {
             }
         }
         _ => {
-            eprintln!("Expected --stdio.");
+            eprintln!("Expected --stdio, optionally followed by --refresh-first.");
             return ExitCode::FAILURE;
         }
     };

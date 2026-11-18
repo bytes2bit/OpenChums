@@ -739,3 +739,274 @@ fn inv_04_no_runtime_tool_touches_grants_or_policy() {
         );
     }
 }
+
+fn put_skill(l: &Local, chum: &str, name: &str, version: u64) -> SkillVersion {
+    let files = std::collections::BTreeMap::from([(
+        "SKILL.md".to_owned(),
+        b"---\nname: totals\ndescription: Add up the totals\n---\nAdd column C.\n".to_vec(),
+    )]);
+    let meta: SkillMeta = serde_json::from_value(json!({"description": "Add up the totals", "inputs": [],
+        "outputs": [], "checks": [{"name": "sum", "description": "The sum matches"}], "neededTools": [],
+        "statusHistory": [], "provenance": []}))
+    .unwrap();
+    let hash = openchums_store::skill_content_hash(&meta, &files).unwrap();
+    let skill: SkillVersion =
+        serde_json::from_value(json!({"chumId": chum, "name": name, "version": version,
+        "contentHash": hash, "status": "provisional", "meta": meta, "createdAt": l.clock.now()}))
+        .unwrap();
+    l.daemon.repos.skills.put(&skill, &files).unwrap();
+    skill
+}
+
+#[tokio::test]
+async fn skill_and_memory_methods_match_their_schemas() {
+    let l = local_daemon(|o| o.engine = Some(engine())).await;
+    let d = &l.daemon;
+    let mut c = l.client().await;
+    let chum = c
+        .call(
+            "chum.create",
+            json!({"name": "Ledger", "timezone": "Europe/Paris", "locale": "fr-FR"}),
+        )
+        .await;
+    let chum_id = chum["id"].as_str().unwrap().to_owned();
+
+    // skill.*
+    put_skill(&l, &chum_id, "totals", 1);
+    let list = c.call("skill.list", json!({"chumId": chum_id})).await;
+    assert_eq!(list["skills"][0]["status"], "provisional");
+    let r = json!({"chumId": chum_id, "name": "totals", "version": 1});
+    let detail = c.call("skill.inspect", r.clone()).await;
+    assert!(detail["instructions"].as_str().unwrap().contains("Add column C."));
+    assert_eq!(detail["readiness"]["ready"], false);
+    let missing = detail["readiness"]["missing"].to_string();
+    assert!(missing.contains("3 fixture cases"), "{missing}");
+    // The user's confirmation alone does not verify it: the readiness gate still holds (D-14).
+    let refused = c.fail("skill.confirm", r.clone()).await;
+    assert_eq!(refused["data"]["code"], "failed_precondition");
+    assert!(refused["data"]["message"].as_str().unwrap().contains("not ready"));
+    let retired = c.call("skill.retire", r.clone()).await;
+    assert_eq!(retired["status"], "retired");
+    assert_eq!(
+        c.call("skill.list", json!({"chumId": chum_id, "name": "totals"}))
+            .await["skills"][0]["status"],
+        "retired"
+    );
+    let gone = c
+        .fail(
+            "skill.inspect",
+            json!({"chumId": chum_id, "name": "totals", "version": 9}),
+        )
+        .await;
+    assert_eq!(gone["data"]["code"], "not_found");
+
+    // memory.*
+    let id = ChumId::new(&chum_id).unwrap();
+    let record: MemoryRecord = serde_json::from_value(json!({"id": "mem_000001", "chumId": chum_id,
+        "kind": "preference", "subjectKey": "report.format", "statement": "The report is a PDF",
+        "epistemic": "inferred", "provenance": [{"kind": "session", "ref": "ses_000001"}],
+        "scope": "chum", "createdAt": l.clock.now()}))
+    .unwrap();
+    d.repos
+        .memories
+        .apply(&MemoryWrite::Insert {
+            record,
+            supersedes: None,
+        })
+        .unwrap();
+    let found = c
+        .call("memory.search", json!({"chumId": chum_id, "query": "report"}))
+        .await;
+    assert_eq!(found["memories"][0]["id"], "mem_000001");
+    let corrected = c
+        .call(
+            "memory.correct",
+            json!({"memoryId": "mem_000001", "statement": "The report is an Excel workbook"}),
+        )
+        .await;
+    // The correction is the user's statement, with their message as provenance (INV-11).
+    assert_eq!(corrected["epistemic"], "user_stated");
+    assert_eq!(corrected["subjectKey"], "report.format");
+    assert_eq!(corrected["provenance"][0]["kind"], "message");
+    let note = d
+        .repos
+        .messages
+        .list_by_chum(&id, None, None)
+        .unwrap()
+        .into_iter()
+        .find(|m| m.id.as_str() == corrected["provenance"][0]["ref"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(note.role, MessageRole::User);
+    assert!(message_text(&note).contains("The report is an Excel workbook"));
+    let old = d
+        .repos
+        .memories
+        .get(&MemoryId::new("mem_000001").unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(old.superseded_by.as_ref().unwrap().as_str(), corrected["id"]);
+    let found = c
+        .call(
+            "memory.search",
+            json!({"chumId": chum_id, "query": "report", "limit": 5}),
+        )
+        .await;
+    assert_eq!(found["memories"].as_array().unwrap().len(), 1);
+    assert_eq!(found["memories"][0]["id"], corrected["id"]);
+    let stale = c
+        .fail(
+            "memory.correct",
+            json!({"memoryId": "mem_000001", "statement": "Again"}),
+        )
+        .await;
+    assert_eq!(stale["data"]["code"], "failed_precondition");
+    let deleted = c
+        .call("memory.delete", json!({"memoryId": corrected["id"]}))
+        .await;
+    assert_eq!(deleted["ok"], true);
+    let found = c
+        .call("memory.search", json!({"chumId": chum_id, "query": "report"}))
+        .await;
+    assert!(found["memories"].as_array().unwrap().is_empty());
+    let audit = d.repos.audit.list(None).unwrap();
+    for verb in ["skill.retire", "memory.correct", "memory.delete"] {
+        let e = audit.iter().find(|a| a.what.as_str() == verb).unwrap();
+        assert_eq!(e.actor.kind, AuditActorKind::Client, "{verb}");
+    }
+    l.stop().await;
+}
+
+/// A connector package whose server exits at once, so starting it fails and leaves it `degraded`.
+fn package(root: &std::path::Path, id: &str, version: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = root.join(format!("{id}-{version}"));
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    let manifest = json!({"manifestVersion": 1, "id": id, "name": "Notes", "publisher": "Tests",
+        "version": version, "runtime": ">=0.1.0, <0.2.0", "roles": ["capability"],
+        "launch": {"transport": "stdio", "command": "./bin/server"},
+        "tools": [{"name": "write", "effect": "external.reversible", "destinationParams": ["path"]}],
+        "config": [{"key": "token", "label": "Token", "type": "secret", "required": true}]});
+    std::fs::write(dir.join("connector.json"), manifest.to_string()).unwrap();
+    std::fs::write(dir.join("bin/server"), "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(dir.join("bin/server"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    dir.display().to_string()
+}
+
+#[tokio::test]
+async fn connector_methods_match_their_schemas_and_keep_the_users_decisions() {
+    let l = local_daemon(|_| {}).await;
+    let d = &l.daemon;
+    let mut c = l.client().await;
+    let src = l.temp.path().join("packages");
+    // A client cannot claim builtin trust: the schema has no such value.
+    let builtin = c
+        .raw(
+            "connector.install",
+            json!({"source": package(&src, "notes", "0.1.0"), "trust": "builtin"}),
+        )
+        .await;
+    assert_eq!(builtin["error"]["code"], -32602);
+
+    let installed = c
+        .call(
+            "connector.install",
+            json!({"source": package(&src, "notes", "0.1.0"), "trust": "pinned"}),
+        )
+        .await;
+    assert_eq!(installed["state"], "validated");
+    assert_eq!(installed["trustTier"], "pinned");
+    let id = installed["id"].clone();
+    let configured = c
+        .call(
+            "connector.configure",
+            json!({"connectorId": id, "values": {"token": "notes-secret-value-91"}}),
+        )
+        .await;
+    assert_eq!(configured["state"], "configured");
+    assert!(!configured.to_string().contains("notes-secret-value-91"));
+    // Enabling starts the connection; this server exits, so the connector is degraded and retrying.
+    let enabled = c.call("connector.enable", json!({"connectorId": id})).await;
+    assert_eq!(enabled["state"], "degraded");
+    let list = c.call("connector.list", json!({})).await;
+    let view = &list["connectors"][0];
+    assert_eq!(view["connected"], false);
+    assert!(view["lastError"].is_string());
+    assert!(!list.to_string().contains("notes-secret-value-91"));
+    let classified = c
+        .call(
+            "connector.classify",
+            json!({"connectorId": id, "tool": "notes.archive", "effect": "read"}),
+        )
+        .await;
+    assert_eq!(classified["toolEffects"]["notes.archive"], "read");
+
+    // Updating a running connector needs the user's decision for exactly the new package.
+    let next = package(&src, "notes", "0.1.1");
+    let undecided = c
+        .fail("connector.update", json!({"connectorId": id, "source": next}))
+        .await;
+    assert_eq!(undecided["data"]["code"], "failed_precondition");
+    let hash = undecided["data"]["details"]["packageHash"].clone();
+    assert!(hash.is_string());
+    let wrong = c
+        .fail(
+            "connector.update",
+            json!({"connectorId": id, "source": next, "packageHash": "e".repeat(64)}),
+        )
+        .await;
+    assert_eq!(wrong["data"]["code"], "failed_precondition");
+    let updated = c
+        .call(
+            "connector.update",
+            json!({"connectorId": id, "source": next, "packageHash": hash}),
+        )
+        .await;
+    assert_eq!(updated["version"], "0.1.1");
+
+    // An untrusted connector runs only with the user's explicit allowance.
+    let other = c
+        .call(
+            "connector.install",
+            json!({"source": package(&src, "jots", "0.1.0"), "trust": "untrusted"}),
+        )
+        .await;
+    let oid = other["id"].clone();
+    c.call(
+        "connector.configure",
+        json!({"connectorId": oid, "values": {"token": "jots-secret-value-77"}}),
+    )
+    .await;
+    let refused = c.fail("connector.enable", json!({"connectorId": oid})).await;
+    assert_eq!(refused["data"]["code"], "failed_precondition");
+    let allowed = c
+        .call(
+            "connector.enable",
+            json!({"connectorId": oid, "allowUntrusted": true}),
+        )
+        .await;
+    assert_ne!(allowed["state"], "configured");
+
+    let disabled = c.call("connector.disable", json!({"connectorId": id})).await;
+    assert_eq!(disabled["state"], "disabled");
+    let removed = c.call("connector.remove", json!({"connectorId": id})).await;
+    assert_eq!(removed["state"], "removed");
+    let audit = d.repos.audit.list(None).unwrap();
+    let enable = audit
+        .iter()
+        .find(|a| {
+            a.what.as_str() == "connector.enable"
+                && a.refs.get("allowUntrusted").map(|v| v.as_str()) == Some("true")
+        })
+        .unwrap();
+    assert_eq!(enable.actor.kind, AuditActorKind::Client);
+    for verb in [
+        "connector.install",
+        "connector.configure",
+        "connector.update",
+        "connector.remove",
+    ] {
+        let e = audit.iter().find(|a| a.what.as_str() == verb).unwrap();
+        assert_eq!(e.actor.kind, AuditActorKind::Client, "{verb}");
+    }
+    l.stop().await;
+}

@@ -631,7 +631,7 @@ JSON-RPC 2.0 over WebSocket. Loopback by default; a local (Unix-domain) socket i
 | `grant.*` | List, create, revoke |
 | `skill.*` | List, inspect, confirm verification, retire |
 | `memory.*` | Search, correct, delete |
-| `connector.*` | Install, configure, enable, disable, remove |
+| `connector.*` | List, install, configure, enable, disable, remove, update, classify tools (ADR-0030) |
 | `client.*` | Pair, list and revoke clients (ADR-0027) |
 | `events.*` | Subscribe to a Chum's event stream from a sequence number (ADR-0027) |
 
@@ -851,6 +851,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — skills, memory and connectors in the Client API (2026-11-18, S-074)
+
+ADR-0030 decides: `skill.confirm` verifies only through the whole readiness gate; a memory correction is stored as the user's message and labelled `user_stated`; clients install connectors as `pinned` or `untrusted` only, from a package directory on the runtime's machine, and `connector.*` gains list, update and classify.
 
 ### v0.6 clarification — approvals, grants and alerts (2026-11-18, S-073)
 

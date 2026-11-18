@@ -482,6 +482,121 @@ record!(AlertListParams, AlertListParamsWire, |_:&AlertListParams| Ok(()), {
 record!(AlertList, AlertListWire, |_:&AlertList| Ok(()), { alerts:Vec<Alert> });
 record!(AlertRef, AlertRefWire, |_:&AlertRef| Ok(()), { alert_id:AlertId });
 
+// ---- skill.*, memory.*, connector.* (S-074) ----
+record!(SkillListParams, SkillListParamsWire, |_:&SkillListParams| Ok(()), {
+    chum_id:ChumId,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="SkillName")]
+    name:Option<SkillName>,
+});
+record!(SkillList, SkillListWire, |_:&SkillList| Ok(()), { skills:Vec<SkillVersion> });
+record!(SkillRef, SkillRefWire, |_:&SkillRef| Ok(()), {
+    chum_id:ChumId,
+    name:SkillName,
+    version:SkillVersionNumber,
+});
+record!(SkillReadiness, SkillReadinessWire, |_:&SkillReadiness| Ok(()), {
+    /// Whether the version passes the readiness gate once the user confirms it (§9.2, D-14).
+    ready:bool,
+    /// What is still missing, in plain language.
+    missing:Vec<String>,
+});
+record!(SkillDetail, SkillDetailWire, |_:&SkillDetail| Ok(()), {
+    skill:SkillVersion,
+    /// The version's `SKILL.md`.
+    instructions:Text<0,64000>,
+    readiness:SkillReadiness,
+});
+record!(MemorySearchParams, MemorySearchParamsWire, |_:&MemorySearchParams| Ok(()), {
+    chum_id:ChumId,
+    query:Text<1,500>,
+    /// At most this many records (default 20, at most 100).
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="PositiveInt")]
+    limit:Option<PositiveInt>,
+});
+record!(MemoryList, MemoryListWire, |_:&MemoryList| Ok(()), { memories:Vec<MemoryRecord> });
+record!(MemoryCorrectParams, MemoryCorrectParamsWire, |_:&MemoryCorrectParams| Ok(()), {
+    memory_id:MemoryId,
+    /// What is true instead, in the user's words.
+    statement:Text<1,1000>,
+});
+record!(MemoryRef, MemoryRefWire, |_:&MemoryRef| Ok(()), { memory_id:MemoryId });
+/// The trust a client may give a connector it installs (§11.5): never `builtin`, which only the runtime's
+/// shipped packages have.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientTrust {
+    Pinned,
+    Untrusted,
+}
+impl From<ClientTrust> for TrustTier {
+    fn from(t: ClientTrust) -> Self {
+        match t {
+            ClientTrust::Pinned => TrustTier::Pinned,
+            ClientTrust::Untrusted => TrustTier::Untrusted,
+        }
+    }
+}
+record!(ConnectorView, ConnectorViewWire, |_:&ConnectorView| Ok(()), {
+    install:ConnectorInstall,
+    /// Whether the runtime holds a live connection now.
+    connected:bool,
+    /// The tools the connection offers, by runtime name.
+    tools:Vec<ToolName>,
+    /// Why the last start or call failed, redacted.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="Text<0,2000>")]
+    last_error:Option<Text<0,2000>>,
+});
+record!(ConnectorList, ConnectorListWire, |_:&ConnectorList| Ok(()), { connectors:Vec<ConnectorView> });
+record!(ConnectorInstallParams, ConnectorInstallParamsWire, |_:&ConnectorInstallParams| Ok(()), {
+    /// A connector package directory on the runtime's machine.
+    source:Text<1,4096>,
+    trust:ClientTrust,
+});
+record!(ConnectorRef, ConnectorRefWire, |_:&ConnectorRef| Ok(()), { connector_id:ConnectorInstallId });
+record!(ConnectorConfigureParams, ConnectorConfigureParamsWire, |_:&ConnectorConfigureParams| Ok(()), {
+    connector_id:ConnectorInstallId,
+    /// Values by configuration key; secret values go to the secret store and are never returned.
+    values:JsonObject,
+    /// The tools to enable; absent keeps the current set.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="Vec<ToolName>")]
+    enabled_tools:Option<Vec<ToolName>>,
+});
+record!(ConnectorEnableParams, ConnectorEnableParamsWire, |_:&ConnectorEnableParams| Ok(()), {
+    connector_id:ConnectorInstallId,
+    /// The user's explicit decision to run an `untrusted` connector.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="bool")]
+    allow_untrusted:Option<bool>,
+});
+record!(ConnectorUpdateParams, ConnectorUpdateParamsWire, |_:&ConnectorUpdateParams| Ok(()), {
+    connector_id:ConnectorInstallId,
+    /// The new package directory on the runtime's machine.
+    source:Text<1,4096>,
+    /// The user's decision for exactly this package, needed to update a running connector; a refusal's
+    /// details carry the hash and the changes to decide on.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="Sha256")]
+    package_hash:Option<Sha256>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="JsonObject")]
+    values:Option<JsonObject>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="Vec<ToolName>")]
+    enabled_tools:Option<Vec<ToolName>>,
+});
+record!(ConnectorClassifyParams, ConnectorClassifyParamsWire, |_:&ConnectorClassifyParams| Ok(()), {
+    connector_id:ConnectorInstallId,
+    tool:ToolName,
+    /// The effect class for a tool its manifest does not declare; absent clears it (`external.irreversible`).
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="EffectClass")]
+    effect:Option<EffectClass>,
+});
+
 /// One Client API method: its name, parameters and result, declared once for server and clients.
 pub trait ClientMethod {
     const NAME: &'static str;
@@ -586,6 +701,36 @@ client_methods! {
     AlertAck = "alert.ack" (AlertRef) -> Alert;
     /// Resolve an alert; an approval request is resolved by approving or denying its action.
     AlertDismiss = "alert.dismiss" (AlertRef) -> Alert;
+    /// A Chum's skill versions, optionally of one skill.
+    SkillListMethod = "skill.list" (SkillListParams) -> SkillList;
+    /// One skill version with its instructions and what its readiness gate still misses.
+    SkillInspect = "skill.inspect" (SkillRef) -> SkillDetail;
+    /// The user's confirmation: the version becomes `verified` if it passes the readiness gate.
+    SkillConfirm = "skill.confirm" (SkillRef) -> SkillVersion;
+    /// Retire a skill version; running tasks keep their pinned version.
+    SkillRetire = "skill.retire" (SkillRef) -> SkillVersion;
+    /// Search a Chum's active memories.
+    MemorySearch = "memory.search" (MemorySearchParams) -> MemoryList;
+    /// Correct a memory: the user's statement supersedes it, labelled as the user's.
+    MemoryCorrect = "memory.correct" (MemoryCorrectParams) -> MemoryRecord;
+    /// Delete a memory now.
+    MemoryDelete = "memory.delete" (MemoryRef) -> Done;
+    /// Installed connectors with their connection state and tools.
+    ConnectorListMethod = "connector.list" (NoParams) -> ConnectorList;
+    /// Install a connector package as `pinned` or `untrusted`.
+    ConnectorInstallMethod = "connector.install" (ConnectorInstallParams) -> ConnectorInstall;
+    /// Configure a connector: values (secrets to the secret store) and enabled tools.
+    ConnectorConfigure = "connector.configure" (ConnectorConfigureParams) -> ConnectorInstall;
+    /// Enable a connector and start its connection; an untrusted one needs `allowUntrusted`.
+    ConnectorEnable = "connector.enable" (ConnectorEnableParams) -> ConnectorInstall;
+    /// Stop a connector's connection and disable it.
+    ConnectorDisable = "connector.disable" (ConnectorRef) -> ConnectorInstall;
+    /// Remove a connector; its grants are revoked.
+    ConnectorRemove = "connector.remove" (ConnectorRef) -> ConnectorInstall;
+    /// Update a connector to a new package; a running one needs the user's decision for its hash.
+    ConnectorUpdate = "connector.update" (ConnectorUpdateParams) -> ConnectorInstall;
+    /// Set or clear the effect class of a tool the connector's manifest does not declare.
+    ConnectorClassify = "connector.classify" (ConnectorClassifyParams) -> ConnectorInstall;
 }
 
 fn schema_json(schema: schemars::schema::RootSchema) -> serde_json::Value {

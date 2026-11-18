@@ -21,6 +21,7 @@ pub struct ConversationDeps {
     pub tasks: Arc<dyn TaskRepository>,
     pub sessions: Arc<dyn SessionRepository>,
     pub messages: Arc<dyn MessageRepository>,
+    pub memories: Arc<dyn MemoryRepository>,
     pub usage: Arc<dyn UsageRepository>,
     pub audit: Arc<dyn AuditLog>,
     /// None when no engine is configured: messages are stored and wait with `model_unavailable`.
@@ -531,6 +532,93 @@ impl Conversations {
             parked_session_id: None,
             blocked: self.d.manager.is_none().then(no_engine_block),
         })
+    }
+
+    /// The user's correction of a memory (§8, INV-11): stored as their message in the conversation, then
+    /// written as a `user_stated` record with that message as provenance, superseding the old one. The
+    /// session reads the message with the user's next one; no turn runs for it.
+    pub fn correct_memory(&self, client: &ClientId, p: &MemoryCorrectParams) -> PortResult<MemoryRecord> {
+        let mut out = None;
+        self.d.tx.transaction(&mut || {
+            let old = self.d.memories.get(&p.memory_id)?.ok_or_else(|| {
+                err(
+                    ErrorCode::NotFound,
+                    format!("Memory {} does not exist.", p.memory_id),
+                )
+            })?;
+            if old.superseded_by.is_some() {
+                return Err(err(
+                    ErrorCode::FailedPrecondition,
+                    format!(
+                        "Memory {} was already replaced; correct the current one.",
+                        p.memory_id
+                    ),
+                ));
+            }
+            let chum = self.chum(&old.chum_id)?;
+            let s = self.foreground_or_conversation(&chum.id)?;
+            let note = format!(
+                "Correction to what you remember about {}: {}",
+                old.subject_key, p.statement
+            );
+            let message = self.append(&chum.id, &s.id, MessageRole::User, &note, Some(client))?;
+            let proposal = MemoryProposal {
+                kind: old.kind,
+                subject_key: old.subject_key.clone(),
+                statement: p.statement.clone(),
+                epistemic: EpistemicLabel::UserStated,
+                provenance: vec![ProvenanceRef {
+                    kind: ProvenanceKind::Message,
+                    r#ref: Text::new(message.id.as_str()).expect("message ids fit"),
+                }],
+                scope: old.scope.clone(),
+            };
+            let source = ProposalSource {
+                tainted: false,
+                user_message_ids: [message.id.to_string()].into_iter().collect(),
+            };
+            let active = self.d.memories.active_for(&chum.id, old.subject_key.as_str())?;
+            let id = self
+                .d
+                .ids
+                .next()
+                .map_err(|_| err(ErrorCode::Internal, "A memory id could not be generated."))?;
+            let write = plan_memory_write(
+                &chum.id,
+                active.as_ref(),
+                &proposal,
+                &source,
+                id,
+                self.d.clock.now(),
+            )?;
+            self.d.memories.apply(&write)?;
+            self.d.audit.append(&AuditEntry {
+                id: self
+                    .d
+                    .ids
+                    .next()
+                    .map_err(|_| err(ErrorCode::Internal, "An audit id could not be generated."))?,
+                at: self.d.clock.now(),
+                actor: actor(client),
+                what: AuditVerb::new("memory.correct").expect("valid verb"),
+                refs: [
+                    (
+                        "memory".to_owned(),
+                        Text::new(p.memory_id.as_str()).expect("fits"),
+                    ),
+                    (
+                        "by".to_owned(),
+                        Text::new(write.record().id.as_str()).expect("fits"),
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+                hashes: vec![],
+            })?;
+            out = Some(write.record().clone());
+            Ok(())
+        })?;
+        Ok(out.expect("corrected in the transaction"))
     }
 
     /// A Chum's messages across its sessions, oldest first.

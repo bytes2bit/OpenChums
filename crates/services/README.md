@@ -53,7 +53,7 @@ Public API:
   Each session runs one turn at a time over its unanswered messages; the reply is stored as a message and
   the turn's usage recorded (`learning` for lessons). `resume`, `history` and `status` (lessons titled by
   their first message). `SessionManager::detach` stops a parked session's engine session; the next turn
-  rebuilds it from the store. `turn_usage_records` normalizes a turn's usage for both services.
+  rebuilds it from the store. `turn_usage_records` normalizes a turn's usage for both services. `correct_memory` stores a memory correction as the user's message and writes a `user_stated` record superseding the old one (ADR-0030).
 
 Dependencies: `openchums-protocol`, `openchums-core`, `openchums-util` (`Timers`), `serde_json`. Never another subsystem crate (AGENTS.md
 rule 4); tests that need the real store live in `crates/testkit/tests/`.

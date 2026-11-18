@@ -493,6 +493,7 @@ impl Daemon {
             tasks: repos.tasks.clone(),
             sessions: repos.sessions.clone(),
             messages: repos.messages.clone(),
+            memories: repos.memories.clone(),
             usage: repos.usage.clone(),
             audit: repos.audit.clone(),
             manager: sessions.clone(),
@@ -560,8 +561,11 @@ impl Daemon {
                     action_control: Arc::new(PipelineDecisions(pipeline.clone())),
                 },
                 conversations.clone(),
-                repos.grants.clone(),
-                repos.artifacts.clone(),
+                &repos,
+                Arc::new(DaemonConnectors {
+                    host: connector_host.clone(),
+                    runtime: connectors.clone(),
+                }),
             ),
         })
         .await
@@ -1065,9 +1069,22 @@ fn install_builtins(host: &ConnectorHost, dir: &Path, log: &Logger) {
 fn client_methods_table(
     work: WorkDeps,
     conversations: Arc<Conversations>,
-    grants: Arc<dyn GrantRepository>,
-    artifacts: Arc<dyn ArtifactStore>,
+    repos: &Repositories,
+    connectors: Arc<dyn ConnectorControl>,
 ) -> MethodTable {
+    let library = LibraryDeps {
+        tx: work.tx.clone(),
+        chums: work.chums.clone(),
+        skills: repos.skills.clone(),
+        memories: repos.memories.clone(),
+        audit: work.audit.clone(),
+        ids: work.ids.clone(),
+        clock: work.clock.clone(),
+        evidence: Arc::new(TaskSkillEvidence(work.tasks.clone())),
+        corrections: Arc::new(ConversationHandle(conversations.clone())),
+    };
+    let grants = repos.grants.clone();
+    let artifacts = repos.artifacts.clone();
     let control = ControlDeps {
         tx: work.tx.clone(),
         chums: work.chums.clone(),
@@ -1085,7 +1102,186 @@ fn client_methods_table(
     let mut t = work_methods(work);
     t.merge(conversation_methods(Arc::new(ConversationHandle(conversations))));
     t.merge(control_methods(control));
+    t.merge(library_methods(library));
+    t.merge(connector_methods(connectors));
     t
+}
+
+impl MemoryCorrection for ConversationHandle {
+    fn correct(&self, client: &ClientId, p: &MemoryCorrectParams) -> PortResult<MemoryRecord> {
+        self.0.correct_memory(client, p)
+    }
+}
+
+/// Readiness evidence from the store: the outcomes of tasks pinned to the version. Fixture results are
+/// recorded by the skill runner (S-100) and the publish flow (S-113); until then there are none.
+struct TaskSkillEvidence(Arc<dyn TaskRepository>);
+impl SkillEvidence for TaskSkillEvidence {
+    fn evidence(&self, skill: &SkillVersion) -> PortResult<ReadinessEvidence> {
+        let runs = self
+            .0
+            .list_by_state(TERMINAL_TASK_STATES, Some(&skill.chum_id))?
+            .into_iter()
+            .filter(|t| {
+                t.skill_pin
+                    .as_ref()
+                    .is_some_and(|p| p.name == skill.name && p.version.get() == skill.version.get())
+            })
+            .map(|t| {
+                serde_json::to_value(t.state)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .unwrap_or_default()
+            })
+            .collect();
+        Ok(ReadinessEvidence {
+            fixture_results: vec![],
+            run_outcomes: runs,
+            user_confirmed: false,
+        })
+    }
+}
+
+/// The connector runtime behind the Client API's port (§11.5, §11.6, ADR-0020). Enabling, disabling,
+/// removing and updating go through `ConnectorRuntime`, so connections start and stop with the records.
+struct DaemonConnectors {
+    host: Arc<ConnectorHost>,
+    runtime: Arc<ConnectorRuntime>,
+}
+
+impl DaemonConnectors {
+    async fn blocking<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&ConnectorHost) -> PortResult<T> + Send + 'static,
+    ) -> PortResult<T> {
+        let host = self.host.clone();
+        tokio::task::spawn_blocking(move || f(&host)).await.map_err(|_| {
+            ErrorEnvelope::new(ErrorCode::Internal, "A connector operation was interrupted.")
+                .expect("non-empty message")
+        })?
+    }
+}
+
+fn configuration(values: JsonObject, enabled_tools: Option<Vec<ToolName>>) -> ConnectorConfiguration {
+    ConnectorConfiguration {
+        values,
+        enabled_tools,
+    }
+}
+
+impl ConnectorControl for DaemonConnectors {
+    fn list(&self) -> BoxFuture<'_, PortResult<Vec<ConnectorView>>> {
+        Box::pin(async move {
+            let installs = self.blocking(|h| h.list()).await?;
+            let tools = self.runtime.tools();
+            Ok(installs
+                .into_iter()
+                .map(|install| {
+                    let status = self.runtime.status(install.connector.as_str());
+                    let prefix = format!("{}.", install.connector);
+                    ConnectorView {
+                        connected: status.as_ref().is_some_and(|s| s.connected),
+                        tools: tools
+                            .iter()
+                            .filter(|t| t.name.as_str().starts_with(&prefix))
+                            .map(|t| t.name.clone())
+                            .collect(),
+                        last_error: status.and_then(|s| s.last_error).map(|e| {
+                            let mut n = 0;
+                            let e: String = openchums_util::redact(&e)
+                                .chars()
+                                .take_while(|c| {
+                                    n += c.len_utf16();
+                                    n <= 2000
+                                })
+                                .collect();
+                            Text::new(e).expect("bounded error")
+                        }),
+                        install,
+                    }
+                })
+                .collect())
+        })
+    }
+    fn install(
+        &self,
+        p: ConnectorInstallParams,
+        actor: AuditActor,
+    ) -> BoxFuture<'_, PortResult<ConnectorInstall>> {
+        Box::pin(async move {
+            let source = PathBuf::from(p.source.as_str());
+            // A client chooses `pinned` or `untrusted`; `builtin` is not expressible (ADR-0030).
+            let tier: TrustTier = p.trust.into();
+            self.blocking(move |h| h.install(&source, tier, &actor)).await
+        })
+    }
+    fn configure(
+        &self,
+        p: ConnectorConfigureParams,
+        actor: AuditActor,
+    ) -> BoxFuture<'_, PortResult<ConnectorInstall>> {
+        Box::pin(async move {
+            let change = configuration(p.values, p.enabled_tools);
+            let id = p.connector_id;
+            self.blocking(move |h| h.configure(&id, &change, &actor)).await
+        })
+    }
+    fn enable(
+        &self,
+        p: ConnectorEnableParams,
+        actor: AuditActor,
+    ) -> BoxFuture<'_, PortResult<ConnectorInstall>> {
+        Box::pin(async move {
+            let options = EnableOptions {
+                allow_untrusted: p.allow_untrusted.unwrap_or(false),
+            };
+            self.runtime.enable_with(&p.connector_id, options, &actor).await
+        })
+    }
+    fn disable(
+        &self,
+        id: ConnectorInstallId,
+        actor: AuditActor,
+    ) -> BoxFuture<'_, PortResult<ConnectorInstall>> {
+        Box::pin(async move { self.runtime.disable(&id, &actor).await })
+    }
+    fn remove(
+        &self,
+        id: ConnectorInstallId,
+        actor: AuditActor,
+    ) -> BoxFuture<'_, PortResult<ConnectorInstall>> {
+        Box::pin(async move { self.runtime.remove(&id, &actor).await })
+    }
+    fn update(
+        &self,
+        p: ConnectorUpdateParams,
+        actor: AuditActor,
+    ) -> BoxFuture<'_, PortResult<ConnectorInstall>> {
+        Box::pin(async move {
+            let decision = p.package_hash.map(|package_hash| UpdateDecision { package_hash });
+            let change = configuration(p.values.unwrap_or_default(), p.enabled_tools);
+            self.runtime
+                .update(
+                    &p.connector_id,
+                    PathBuf::from(p.source.as_str()),
+                    decision,
+                    change,
+                    &actor,
+                )
+                .await
+        })
+    }
+    fn classify(
+        &self,
+        p: ConnectorClassifyParams,
+        actor: AuditActor,
+    ) -> BoxFuture<'_, PortResult<ConnectorInstall>> {
+        Box::pin(async move {
+            self.runtime
+                .classify_tool(&p.connector_id, &p.tool, p.effect, &actor)
+                .await
+        })
+    }
 }
 
 /// The conversation service behind the Client API's port.

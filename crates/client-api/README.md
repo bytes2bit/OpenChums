@@ -33,6 +33,12 @@ Public API:
   saw; a task with nothing left to decide continues), `grant.list/create/revoke` (the only code that creates
   or changes a grant, INV-04; defaults 90 days, 10 a day, not in tainted sessions) and
   `alert.list/ack/dismiss`. `ActionControl::approve` is the pipeline's approval behind the port.
+- `library_methods(LibraryDeps)` (S-074, [ADR-0030](../../docs/adr/0030-skills-memory-and-connectors-api.md)):
+  `skill.list/inspect/confirm/retire` (confirmation verifies only through the D-14 readiness gate, whose
+  evidence arrives through the `SkillEvidence` port) and `memory.search/correct/delete` (a correction goes
+  through the `MemoryCorrection` port, which stores it as the user's message). `connector_methods(Arc<dyn
+  ConnectorControl>)`: `connector.list/install/configure/enable/disable/remove/update/classify`, acting as the
+  calling client; `ClientTrust` has no `builtin`.
 
 Dependencies: `openchums-protocol`, `openchums-core`, `openchums-util`; `tokio`, `axum` (`ws`),
 `futures-util`, `serde`, `serde_json`, `serde_path_to_error`, `sha2`, `hex`, `base64`, `rand`, `subtle`.

@@ -11,6 +11,6 @@ pub use ids::*;
 mod scenario;
 mod schema;
 /// The repository bundle now lives in the store; re-exported for existing tests.
-pub use openchums_store::{Repositories, repositories};
+pub use openchums_store::{Repositories, repositories, skill_content_hash};
 pub use scenario::*;
 pub use schema::*;

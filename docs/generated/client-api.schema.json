@@ -1797,6 +1797,1057 @@
       },
       "summary": "Revoke a client's token; its open connections close."
     },
+    "connector.classify": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "connectorId": {
+            "pattern": "^conn_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "effect": {
+            "allOf": [
+              {
+                "enum": [
+                  "read",
+                  "internal",
+                  "egress",
+                  "external.reversible",
+                  "external.irreversible"
+                ],
+                "type": "string"
+              }
+            ],
+            "description": "The effect class for a tool its manifest does not declare; absent clears it (`external.irreversible`)."
+          },
+          "tool": {
+            "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connectorId",
+          "tool"
+        ],
+        "title": "ConnectorClassifyParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "accountRefs": {
+            "items": {
+              "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config": {
+            "additionalProperties": true,
+            "description": "Non-secret configuration values keyed by manifest field; secret values live only in the secret store (INV-05, ADR-0017).",
+            "type": "object"
+          },
+          "connector": {
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "enabledTools": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^conn_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "installedAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "packageHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "installed",
+              "validated",
+              "configured",
+              "enabled",
+              "degraded",
+              "disabled",
+              "removed"
+            ],
+            "type": "string"
+          },
+          "toolEffects": {
+            "additionalProperties": {
+              "enum": [
+                "read",
+                "internal",
+                "egress",
+                "external.reversible",
+                "external.irreversible"
+              ],
+              "type": "string"
+            },
+            "description": "The user's effect classes for tools the manifest does not declare; any other undeclared tool is `external.irreversible` (§10.1, ADR-0018).",
+            "type": "object"
+          },
+          "trustTier": {
+            "enum": [
+              "builtin",
+              "pinned",
+              "untrusted"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "accountRefs",
+          "config",
+          "connector",
+          "enabledTools",
+          "id",
+          "installedAt",
+          "packageHash",
+          "state",
+          "toolEffects",
+          "trustTier",
+          "version"
+        ],
+        "title": "ConnectorInstall",
+        "type": "object"
+      },
+      "summary": "Set or clear the effect class of a tool the connector's manifest does not declare."
+    },
+    "connector.configure": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "connectorId": {
+            "pattern": "^conn_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "enabledTools": {
+            "description": "The tools to enable; absent keeps the current set.",
+            "items": {
+              "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "values": {
+            "additionalProperties": true,
+            "description": "Values by configuration key; secret values go to the secret store and are never returned.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "connectorId",
+          "values"
+        ],
+        "title": "ConnectorConfigureParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "accountRefs": {
+            "items": {
+              "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config": {
+            "additionalProperties": true,
+            "description": "Non-secret configuration values keyed by manifest field; secret values live only in the secret store (INV-05, ADR-0017).",
+            "type": "object"
+          },
+          "connector": {
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "enabledTools": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^conn_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "installedAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "packageHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "installed",
+              "validated",
+              "configured",
+              "enabled",
+              "degraded",
+              "disabled",
+              "removed"
+            ],
+            "type": "string"
+          },
+          "toolEffects": {
+            "additionalProperties": {
+              "enum": [
+                "read",
+                "internal",
+                "egress",
+                "external.reversible",
+                "external.irreversible"
+              ],
+              "type": "string"
+            },
+            "description": "The user's effect classes for tools the manifest does not declare; any other undeclared tool is `external.irreversible` (§10.1, ADR-0018).",
+            "type": "object"
+          },
+          "trustTier": {
+            "enum": [
+              "builtin",
+              "pinned",
+              "untrusted"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "accountRefs",
+          "config",
+          "connector",
+          "enabledTools",
+          "id",
+          "installedAt",
+          "packageHash",
+          "state",
+          "toolEffects",
+          "trustTier",
+          "version"
+        ],
+        "title": "ConnectorInstall",
+        "type": "object"
+      },
+      "summary": "Configure a connector: values (secrets to the secret store) and enabled tools."
+    },
+    "connector.disable": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "connectorId": {
+            "pattern": "^conn_[0-9a-z]{6,48}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connectorId"
+        ],
+        "title": "ConnectorRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "accountRefs": {
+            "items": {
+              "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config": {
+            "additionalProperties": true,
+            "description": "Non-secret configuration values keyed by manifest field; secret values live only in the secret store (INV-05, ADR-0017).",
+            "type": "object"
+          },
+          "connector": {
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "enabledTools": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^conn_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "installedAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "packageHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "installed",
+              "validated",
+              "configured",
+              "enabled",
+              "degraded",
+              "disabled",
+              "removed"
+            ],
+            "type": "string"
+          },
+          "toolEffects": {
+            "additionalProperties": {
+              "enum": [
+                "read",
+                "internal",
+                "egress",
+                "external.reversible",
+                "external.irreversible"
+              ],
+              "type": "string"
+            },
+            "description": "The user's effect classes for tools the manifest does not declare; any other undeclared tool is `external.irreversible` (§10.1, ADR-0018).",
+            "type": "object"
+          },
+          "trustTier": {
+            "enum": [
+              "builtin",
+              "pinned",
+              "untrusted"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "accountRefs",
+          "config",
+          "connector",
+          "enabledTools",
+          "id",
+          "installedAt",
+          "packageHash",
+          "state",
+          "toolEffects",
+          "trustTier",
+          "version"
+        ],
+        "title": "ConnectorInstall",
+        "type": "object"
+      },
+      "summary": "Stop a connector's connection and disable it."
+    },
+    "connector.enable": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "allowUntrusted": {
+            "description": "The user's explicit decision to run an `untrusted` connector.",
+            "type": "boolean"
+          },
+          "connectorId": {
+            "pattern": "^conn_[0-9a-z]{6,48}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connectorId"
+        ],
+        "title": "ConnectorEnableParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "accountRefs": {
+            "items": {
+              "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config": {
+            "additionalProperties": true,
+            "description": "Non-secret configuration values keyed by manifest field; secret values live only in the secret store (INV-05, ADR-0017).",
+            "type": "object"
+          },
+          "connector": {
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "enabledTools": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^conn_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "installedAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "packageHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "installed",
+              "validated",
+              "configured",
+              "enabled",
+              "degraded",
+              "disabled",
+              "removed"
+            ],
+            "type": "string"
+          },
+          "toolEffects": {
+            "additionalProperties": {
+              "enum": [
+                "read",
+                "internal",
+                "egress",
+                "external.reversible",
+                "external.irreversible"
+              ],
+              "type": "string"
+            },
+            "description": "The user's effect classes for tools the manifest does not declare; any other undeclared tool is `external.irreversible` (§10.1, ADR-0018).",
+            "type": "object"
+          },
+          "trustTier": {
+            "enum": [
+              "builtin",
+              "pinned",
+              "untrusted"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "accountRefs",
+          "config",
+          "connector",
+          "enabledTools",
+          "id",
+          "installedAt",
+          "packageHash",
+          "state",
+          "toolEffects",
+          "trustTier",
+          "version"
+        ],
+        "title": "ConnectorInstall",
+        "type": "object"
+      },
+      "summary": "Enable a connector and start its connection; an untrusted one needs `allowUntrusted`."
+    },
+    "connector.install": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "allOf": [
+              {
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              }
+            ],
+            "description": "A connector package directory on the runtime's machine."
+          },
+          "trust": {
+            "description": "The trust a client may give a connector it installs (§11.5): never `builtin`, which only the runtime's shipped packages have.",
+            "enum": [
+              "pinned",
+              "untrusted"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "trust"
+        ],
+        "title": "ConnectorInstallParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "accountRefs": {
+            "items": {
+              "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config": {
+            "additionalProperties": true,
+            "description": "Non-secret configuration values keyed by manifest field; secret values live only in the secret store (INV-05, ADR-0017).",
+            "type": "object"
+          },
+          "connector": {
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "enabledTools": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^conn_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "installedAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "packageHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "installed",
+              "validated",
+              "configured",
+              "enabled",
+              "degraded",
+              "disabled",
+              "removed"
+            ],
+            "type": "string"
+          },
+          "toolEffects": {
+            "additionalProperties": {
+              "enum": [
+                "read",
+                "internal",
+                "egress",
+                "external.reversible",
+                "external.irreversible"
+              ],
+              "type": "string"
+            },
+            "description": "The user's effect classes for tools the manifest does not declare; any other undeclared tool is `external.irreversible` (§10.1, ADR-0018).",
+            "type": "object"
+          },
+          "trustTier": {
+            "enum": [
+              "builtin",
+              "pinned",
+              "untrusted"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "accountRefs",
+          "config",
+          "connector",
+          "enabledTools",
+          "id",
+          "installedAt",
+          "packageHash",
+          "state",
+          "toolEffects",
+          "trustTier",
+          "version"
+        ],
+        "title": "ConnectorInstall",
+        "type": "object"
+      },
+      "summary": "Install a connector package as `pinned` or `untrusted`."
+    },
+    "connector.list": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "description": "Parameters of a method that takes none; an omitted `params` means the same.",
+        "title": "NoParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "connectors": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "connected": {
+                  "description": "Whether the runtime holds a live connection now.",
+                  "type": "boolean"
+                },
+                "install": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accountRefs": {
+                      "items": {
+                        "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "config": {
+                      "additionalProperties": true,
+                      "description": "Non-secret configuration values keyed by manifest field; secret values live only in the secret store (INV-05, ADR-0017).",
+                      "type": "object"
+                    },
+                    "connector": {
+                      "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+                      "type": "string"
+                    },
+                    "enabledTools": {
+                      "items": {
+                        "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "id": {
+                      "pattern": "^conn_[0-9a-z]{6,48}$",
+                      "type": "string"
+                    },
+                    "installedAt": {
+                      "format": "int64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "packageHash": {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "state": {
+                      "enum": [
+                        "installed",
+                        "validated",
+                        "configured",
+                        "enabled",
+                        "degraded",
+                        "disabled",
+                        "removed"
+                      ],
+                      "type": "string"
+                    },
+                    "toolEffects": {
+                      "additionalProperties": {
+                        "enum": [
+                          "read",
+                          "internal",
+                          "egress",
+                          "external.reversible",
+                          "external.irreversible"
+                        ],
+                        "type": "string"
+                      },
+                      "description": "The user's effect classes for tools the manifest does not declare; any other undeclared tool is `external.irreversible` (§10.1, ADR-0018).",
+                      "type": "object"
+                    },
+                    "trustTier": {
+                      "enum": [
+                        "builtin",
+                        "pinned",
+                        "untrusted"
+                      ],
+                      "type": "string"
+                    },
+                    "version": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  },
+                  "required": [
+                    "accountRefs",
+                    "config",
+                    "connector",
+                    "enabledTools",
+                    "id",
+                    "installedAt",
+                    "packageHash",
+                    "state",
+                    "toolEffects",
+                    "trustTier",
+                    "version"
+                  ],
+                  "type": "object"
+                },
+                "lastError": {
+                  "allOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  ],
+                  "description": "Why the last start or call failed, redacted."
+                },
+                "tools": {
+                  "description": "The tools the connection offers, by runtime name.",
+                  "items": {
+                    "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "connected",
+                "install",
+                "tools"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "connectors"
+        ],
+        "title": "ConnectorList",
+        "type": "object"
+      },
+      "summary": "Installed connectors with their connection state and tools."
+    },
+    "connector.remove": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "connectorId": {
+            "pattern": "^conn_[0-9a-z]{6,48}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connectorId"
+        ],
+        "title": "ConnectorRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "accountRefs": {
+            "items": {
+              "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config": {
+            "additionalProperties": true,
+            "description": "Non-secret configuration values keyed by manifest field; secret values live only in the secret store (INV-05, ADR-0017).",
+            "type": "object"
+          },
+          "connector": {
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "enabledTools": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^conn_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "installedAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "packageHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "installed",
+              "validated",
+              "configured",
+              "enabled",
+              "degraded",
+              "disabled",
+              "removed"
+            ],
+            "type": "string"
+          },
+          "toolEffects": {
+            "additionalProperties": {
+              "enum": [
+                "read",
+                "internal",
+                "egress",
+                "external.reversible",
+                "external.irreversible"
+              ],
+              "type": "string"
+            },
+            "description": "The user's effect classes for tools the manifest does not declare; any other undeclared tool is `external.irreversible` (§10.1, ADR-0018).",
+            "type": "object"
+          },
+          "trustTier": {
+            "enum": [
+              "builtin",
+              "pinned",
+              "untrusted"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "accountRefs",
+          "config",
+          "connector",
+          "enabledTools",
+          "id",
+          "installedAt",
+          "packageHash",
+          "state",
+          "toolEffects",
+          "trustTier",
+          "version"
+        ],
+        "title": "ConnectorInstall",
+        "type": "object"
+      },
+      "summary": "Remove a connector; its grants are revoked."
+    },
+    "connector.update": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "connectorId": {
+            "pattern": "^conn_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "enabledTools": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "packageHash": {
+            "allOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              }
+            ],
+            "description": "The user's decision for exactly this package, needed to update a running connector; a refusal's details carry the hash and the changes to decide on."
+          },
+          "source": {
+            "allOf": [
+              {
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              }
+            ],
+            "description": "The new package directory on the runtime's machine."
+          },
+          "values": {
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "connectorId",
+          "source"
+        ],
+        "title": "ConnectorUpdateParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "accountRefs": {
+            "items": {
+              "pattern": "^acct:[a-z0-9][a-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "config": {
+            "additionalProperties": true,
+            "description": "Non-secret configuration values keyed by manifest field; secret values live only in the secret store (INV-05, ADR-0017).",
+            "type": "object"
+          },
+          "connector": {
+            "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "enabledTools": {
+            "items": {
+              "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^conn_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "installedAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "packageHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "installed",
+              "validated",
+              "configured",
+              "enabled",
+              "degraded",
+              "disabled",
+              "removed"
+            ],
+            "type": "string"
+          },
+          "toolEffects": {
+            "additionalProperties": {
+              "enum": [
+                "read",
+                "internal",
+                "egress",
+                "external.reversible",
+                "external.irreversible"
+              ],
+              "type": "string"
+            },
+            "description": "The user's effect classes for tools the manifest does not declare; any other undeclared tool is `external.irreversible` (§10.1, ADR-0018).",
+            "type": "object"
+          },
+          "trustTier": {
+            "enum": [
+              "builtin",
+              "pinned",
+              "untrusted"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "accountRefs",
+          "config",
+          "connector",
+          "enabledTools",
+          "id",
+          "installedAt",
+          "packageHash",
+          "state",
+          "toolEffects",
+          "trustTier",
+          "version"
+        ],
+        "title": "ConnectorInstall",
+        "type": "object"
+      },
+      "summary": "Update a connector to a new package; a running one needs the user's decision for its hash."
+    },
     "conversation.history": {
       "params": {
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -3024,6 +4075,324 @@
       },
       "summary": "Revoke a grant; it stops applying before the next action runs."
     },
+    "memory.correct": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "memoryId": {
+            "pattern": "^mem_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "statement": {
+            "allOf": [
+              {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              }
+            ],
+            "description": "What is true instead, in the user's words."
+          }
+        },
+        "required": [
+          "memoryId",
+          "statement"
+        ],
+        "title": "MemoryCorrectParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "epistemic": {
+            "enum": [
+              "observed",
+              "user_stated",
+              "external_claim",
+              "inferred",
+              "forecast"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^mem_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "fact",
+              "preference",
+              "episode"
+            ],
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "provenance": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "session",
+                    "message",
+                    "artifact",
+                    "connector_resource"
+                  ],
+                  "type": "string"
+                },
+                "ref": {
+                  "maxLength": 1024,
+                  "minLength": 1,
+                  "type": "string",
+                  "x-length-unit": "utf16"
+                }
+              },
+              "required": [
+                "kind",
+                "ref"
+              ],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "scope": {
+            "pattern": "^(chum|responsibility:resp_[0-9a-z]{6,48}|skill:[a-z0-9][a-z0-9-]{0,63})$",
+            "type": "string"
+          },
+          "statement": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "subjectKey": {
+            "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+            "type": "string"
+          },
+          "supersededBy": {
+            "pattern": "^mem_[0-9a-z]{6,48}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chumId",
+          "createdAt",
+          "epistemic",
+          "id",
+          "kind",
+          "provenance",
+          "scope",
+          "statement",
+          "subjectKey"
+        ],
+        "title": "MemoryRecord",
+        "type": "object"
+      },
+      "summary": "Correct a memory: the user's statement supersedes it, labelled as the user's."
+    },
+    "memory.delete": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "memoryId": {
+            "pattern": "^mem_[0-9a-z]{6,48}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memoryId"
+        ],
+        "title": "MemoryRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "Done",
+        "type": "object"
+      },
+      "summary": "Delete a memory now."
+    },
+    "memory.search": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "limit": {
+            "allOf": [
+              {
+                "format": "uint64",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            ],
+            "description": "At most this many records (default 20, at most 100)."
+          },
+          "query": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "chumId",
+          "query"
+        ],
+        "title": "MemorySearchParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "memories": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "chumId": {
+                  "pattern": "^chum_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "createdAt": {
+                  "format": "int64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "epistemic": {
+                  "enum": [
+                    "observed",
+                    "user_stated",
+                    "external_claim",
+                    "inferred",
+                    "forecast"
+                  ],
+                  "type": "string"
+                },
+                "id": {
+                  "pattern": "^mem_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "fact",
+                    "preference",
+                    "episode"
+                  ],
+                  "type": "string"
+                },
+                "lastUsedAt": {
+                  "format": "int64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "provenance": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "session",
+                          "message",
+                          "artifact",
+                          "connector_resource"
+                        ],
+                        "type": "string"
+                      },
+                      "ref": {
+                        "maxLength": 1024,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-length-unit": "utf16"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "ref"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "scope": {
+                  "pattern": "^(chum|responsibility:resp_[0-9a-z]{6,48}|skill:[a-z0-9][a-z0-9-]{0,63})$",
+                  "type": "string"
+                },
+                "statement": {
+                  "maxLength": 1000,
+                  "minLength": 1,
+                  "type": "string",
+                  "x-length-unit": "utf16"
+                },
+                "subjectKey": {
+                  "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+                  "type": "string"
+                },
+                "supersededBy": {
+                  "pattern": "^mem_[0-9a-z]{6,48}$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "chumId",
+                "createdAt",
+                "epistemic",
+                "id",
+                "kind",
+                "provenance",
+                "scope",
+                "statement",
+                "subjectKey"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "memories"
+        ],
+        "title": "MemoryList",
+        "type": "object"
+      },
+      "summary": "Search a Chum's active memories."
+    },
     "runtime.health": {
       "params": {
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -3665,6 +5034,972 @@
         "type": "object"
       },
       "summary": "Usage records and totals, raw provider counters kept apart from estimates and unmeasured counters."
+    },
+    "skill.confirm": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "uint64",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chumId",
+          "name",
+          "version"
+        ],
+        "title": "SkillRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "contentHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "meta": {
+            "additionalProperties": false,
+            "properties": {
+              "checks": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  },
+                  "required": [
+                    "description",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "description": {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              },
+              "inputs": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  },
+                  "required": [
+                    "description",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "neededTools": {
+                "items": {
+                  "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "outputs": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  },
+                  "required": [
+                    "description",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "provenance": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "session",
+                        "message",
+                        "artifact",
+                        "connector_resource"
+                      ],
+                      "type": "string"
+                    },
+                    "ref": {
+                      "maxLength": 1024,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "ref"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "statusHistory": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "format": "int64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "draft",
+                        "provisional",
+                        "verified",
+                        "retired"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "checks",
+              "description",
+              "inputs",
+              "neededTools",
+              "outputs",
+              "provenance",
+              "statusHistory"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "provisional",
+              "verified",
+              "retired"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "format": "uint64",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chumId",
+          "contentHash",
+          "createdAt",
+          "meta",
+          "name",
+          "status",
+          "version"
+        ],
+        "title": "SkillVersion",
+        "type": "object"
+      },
+      "summary": "The user's confirmation: the version becomes `verified` if it passes the readiness gate."
+    },
+    "skill.inspect": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "uint64",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chumId",
+          "name",
+          "version"
+        ],
+        "title": "SkillRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "instructions": {
+            "allOf": [
+              {
+                "maxLength": 64000,
+                "type": "string",
+                "x-length-unit": "utf16"
+              }
+            ],
+            "description": "The version's `SKILL.md`."
+          },
+          "readiness": {
+            "additionalProperties": false,
+            "properties": {
+              "missing": {
+                "description": "What is still missing, in plain language.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "ready": {
+                "description": "Whether the version passes the readiness gate once the user confirms it (§9.2, D-14).",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "missing",
+              "ready"
+            ],
+            "type": "object"
+          },
+          "skill": {
+            "additionalProperties": false,
+            "properties": {
+              "chumId": {
+                "pattern": "^chum_[0-9a-z]{6,48}$",
+                "type": "string"
+              },
+              "contentHash": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "createdAt": {
+                "format": "int64",
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "meta": {
+                "additionalProperties": false,
+                "properties": {
+                  "checks": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "description": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "type": "string",
+                          "x-length-unit": "utf16"
+                        }
+                      },
+                      "required": [
+                        "description",
+                        "name"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "description": {
+                    "maxLength": 1000,
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "inputs": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "description": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "type": "string",
+                          "x-length-unit": "utf16"
+                        }
+                      },
+                      "required": [
+                        "description",
+                        "name"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "neededTools": {
+                    "items": {
+                      "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "outputs": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "description": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "type": "string",
+                          "x-length-unit": "utf16"
+                        }
+                      },
+                      "required": [
+                        "description",
+                        "name"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "provenance": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "session",
+                            "message",
+                            "artifact",
+                            "connector_resource"
+                          ],
+                          "type": "string"
+                        },
+                        "ref": {
+                          "maxLength": 1024,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-length-unit": "utf16"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "ref"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "statusHistory": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "at": {
+                          "format": "int64",
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "note": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "draft",
+                            "provisional",
+                            "verified",
+                            "retired"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "at",
+                        "status"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "checks",
+                  "description",
+                  "inputs",
+                  "neededTools",
+                  "outputs",
+                  "provenance",
+                  "statusHistory"
+                ],
+                "type": "object"
+              },
+              "name": {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "draft",
+                  "provisional",
+                  "verified",
+                  "retired"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "format": "uint64",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "chumId",
+              "contentHash",
+              "createdAt",
+              "meta",
+              "name",
+              "status",
+              "version"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "instructions",
+          "readiness",
+          "skill"
+        ],
+        "title": "SkillDetail",
+        "type": "object"
+      },
+      "summary": "One skill version with its instructions and what its readiness gate still misses."
+    },
+    "skill.list": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chumId"
+        ],
+        "title": "SkillListParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "skills": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "chumId": {
+                  "pattern": "^chum_[0-9a-z]{6,48}$",
+                  "type": "string"
+                },
+                "contentHash": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "createdAt": {
+                  "format": "int64",
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "meta": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "checks": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "description": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string",
+                            "x-length-unit": "utf16"
+                          }
+                        },
+                        "required": [
+                          "description",
+                          "name"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "description": {
+                      "maxLength": 1000,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    },
+                    "inputs": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "description": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string",
+                            "x-length-unit": "utf16"
+                          }
+                        },
+                        "required": [
+                          "description",
+                          "name"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "neededTools": {
+                      "items": {
+                        "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "outputs": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "description": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "minLength": 1,
+                            "type": "string",
+                            "x-length-unit": "utf16"
+                          }
+                        },
+                        "required": [
+                          "description",
+                          "name"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "provenance": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "session",
+                              "message",
+                              "artifact",
+                              "connector_resource"
+                            ],
+                            "type": "string"
+                          },
+                          "ref": {
+                            "maxLength": 1024,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-length-unit": "utf16"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "statusHistory": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "at": {
+                            "format": "int64",
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "note": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "draft",
+                              "provisional",
+                              "verified",
+                              "retired"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "at",
+                          "status"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "checks",
+                    "description",
+                    "inputs",
+                    "neededTools",
+                    "outputs",
+                    "provenance",
+                    "statusHistory"
+                  ],
+                  "type": "object"
+                },
+                "name": {
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "draft",
+                    "provisional",
+                    "verified",
+                    "retired"
+                  ],
+                  "type": "string"
+                },
+                "version": {
+                  "format": "uint64",
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "chumId",
+                "contentHash",
+                "createdAt",
+                "meta",
+                "name",
+                "status",
+                "version"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "skills"
+        ],
+        "title": "SkillList",
+        "type": "object"
+      },
+      "summary": "A Chum's skill versions, optionally of one skill."
+    },
+    "skill.retire": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "uint64",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chumId",
+          "name",
+          "version"
+        ],
+        "title": "SkillRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "contentHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "meta": {
+            "additionalProperties": false,
+            "properties": {
+              "checks": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  },
+                  "required": [
+                    "description",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "description": {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              },
+              "inputs": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  },
+                  "required": [
+                    "description",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "neededTools": {
+                "items": {
+                  "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "outputs": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  },
+                  "required": [
+                    "description",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "provenance": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "session",
+                        "message",
+                        "artifact",
+                        "connector_resource"
+                      ],
+                      "type": "string"
+                    },
+                    "ref": {
+                      "maxLength": 1024,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "ref"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "statusHistory": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "format": "int64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "draft",
+                        "provisional",
+                        "verified",
+                        "retired"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "checks",
+              "description",
+              "inputs",
+              "neededTools",
+              "outputs",
+              "provenance",
+              "statusHistory"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "provisional",
+              "verified",
+              "retired"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "format": "uint64",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chumId",
+          "contentHash",
+          "createdAt",
+          "meta",
+          "name",
+          "status",
+          "version"
+        ],
+        "title": "SkillVersion",
+        "type": "object"
+      },
+      "summary": "Retire a skill version; running tasks keep their pinned version."
     },
     "task.cancel": {
       "params": {

@@ -72,6 +72,7 @@ impl Rig {
             tasks: sc.repos.tasks.clone(),
             sessions: sc.repos.sessions.clone(),
             messages: sc.repos.messages.clone(),
+            memories: sc.repos.memories.clone(),
             usage: sc.repos.usage.clone(),
             audit: sc.repos.audit.clone(),
             manager: manager.clone(),

@@ -110,7 +110,7 @@ impl ModelsClient {
     }
 }
 
-fn account_headers(token: &str, account: &str) -> Result<HeaderMap, CatalogError> {
+pub(crate) fn account_headers(token: &str, account: &str) -> Result<HeaderMap, CatalogError> {
     let mut headers = HeaderMap::new();
     if [token, account]
         .iter()

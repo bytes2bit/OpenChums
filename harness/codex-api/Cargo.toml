@@ -11,6 +11,8 @@ http.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
-
-[dev-dependencies]
 tokio.workspace = true
+
+[features]
+# Lets tests point the Responses client at a synthetic loopback server. Never enabled in a build.
+loopback = []

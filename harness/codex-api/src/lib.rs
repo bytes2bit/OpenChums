@@ -5,6 +5,7 @@ pub mod models;
 mod quota;
 mod rate_limits;
 pub mod responses;
+pub mod responses_client;
 
 pub use quota::*;
 pub use rate_limits::*;

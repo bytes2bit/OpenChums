@@ -110,7 +110,8 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-081f | 23498e0 | 2026-11-18 | Cross-linked the bridge and all three harness test executables for Windows x64. Compiled bundled SQLite with the Microsoft headers. Removing the SDK import path, CRT library path or C include flags independently broke the corresponding build. |
 | S-081g | 5981883 | 2026-11-18 | Extracted subscription model discovery and account headers (ADR-0036). Five tests exercise the trusted client using synthetic credentials and a loopback server. Fifteen temporary mutations broke their intended tests. No live discovery has run. |
 | S-081h | c502d8b | 2026-11-18 | Catalog integration review exposed a disagreement between the existing effort-routing test and SC-31. A temporary strict-effort change failed the existing test and was restored. The pinned Windows PSEC SDK also linked into an AMD64 probe; native enforcement remains unverified. |
-| S-081i | (this) | 2026-11-18 | Recorded the owner’s effort policy in ADR-0037 and clarified SC-31. Product implementation resumes at S-081. |
+| S-081i | c304f7b | 2026-11-18 | Recorded the owner’s effort policy in ADR-0037 and clarified SC-31. Product implementation resumes at S-081. |
+| S-081j | (this) | 2026-11-18 | Extracted the subscription Responses request and stream path: fixed endpoint, account headers, no service-tier field, bounded SSE decoding, content-free HTTP failure classes with reset and retry guidance. Loopback tests stream a synthetic response; 8 mutations killed. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |

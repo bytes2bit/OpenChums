@@ -191,16 +191,30 @@ impl Auth {
         Ok((Arc::new(client), Some(t)))
     }
 
-    /// The sign-in state and the configured models the account's catalog lists, with the efforts
-    /// it reports. Astra is never listed (INV-18).
-    pub async fn catalog(&self, replies: &Replies<'_>) -> (AuthState, Vec<AvailableModel>) {
+    /// The sign-in state, the configured models the account's catalog lists with the efforts it
+    /// reports, and how the catalog read ended. Astra is never listed (INV-18).
+    pub async fn catalog(
+        &self,
+        replies: &Replies<'_>,
+    ) -> (AuthState, Vec<AvailableModel>, Option<ModelDiscovery>) {
         if matches!(self.endpoints, Endpoints::Fixed(_)) {
-            return (AuthState::SignedIn, Vec::new());
+            return (AuthState::SignedIn, Vec::new(), None);
         }
+        let not_read = |outcome, status: Option<u16>| {
+            Some(ModelDiscovery {
+                outcome,
+                http_status: status.and_then(|s| PositiveInt::new(u64::from(s)).ok()),
+                catalog: Vec::new(),
+            })
+        };
         let mut retried = false;
         loop {
             let Some(t) = self.fresh(replies).await else {
-                return (self.signed_out_state(), Vec::new());
+                return (
+                    self.signed_out_state(),
+                    Vec::new(),
+                    not_read(DiscoveryOutcome::NotAttempted, None),
+                );
             };
             let client = match &self.endpoints {
                 #[cfg(any(test, feature = "synthetic"))]
@@ -211,18 +225,43 @@ impl Auth {
                 Ok(c) => c.list_models().await,
                 Err(e) => Err(e),
             };
-            match listed {
-                Ok(catalog) => return (AuthState::SignedIn, self.available(&catalog)),
+            // The catalog could not be read now: no model is claimed available, and the outcome
+            // says why (ADR-0044).
+            let (outcome, status) = match listed {
+                Ok(catalog) => {
+                    return (
+                        AuthState::SignedIn,
+                        self.available(&catalog),
+                        Some(discovered(&catalog)),
+                    );
+                }
                 Err(CatalogError::AuthRequired) if !retried => {
                     retried = true;
                     if self.refresh(replies, &t).await.is_err() {
-                        return (self.after_refresh_failure(), Vec::new());
+                        return (
+                            self.after_refresh_failure(),
+                            Vec::new(),
+                            not_read(DiscoveryOutcome::AuthRequired, Some(401)),
+                        );
                     }
+                    continue;
                 }
-                Err(CatalogError::AuthRequired) => return (AuthState::Expired, Vec::new()),
-                // The catalog could not be read now; no model is claimed available.
-                Err(_) => return (AuthState::SignedIn, Vec::new()),
-            }
+                Err(CatalogError::AuthRequired) => {
+                    return (
+                        AuthState::Expired,
+                        Vec::new(),
+                        not_read(DiscoveryOutcome::AuthRequired, Some(401)),
+                    );
+                }
+                Err(CatalogError::AccessDenied) => (DiscoveryOutcome::AccessDenied, Some(403)),
+                Err(CatalogError::SubscriptionLimited { .. }) => {
+                    (DiscoveryOutcome::SubscriptionLimited, Some(429))
+                }
+                Err(CatalogError::Rejected { status }) => (DiscoveryOutcome::Rejected, Some(status)),
+                Err(CatalogError::Unavailable) => (DiscoveryOutcome::Unavailable, None),
+                Err(CatalogError::InvalidCatalog) => (DiscoveryOutcome::InvalidCatalog, None),
+            };
+            return (AuthState::SignedIn, Vec::new(), not_read(outcome, status));
         }
     }
 
@@ -259,6 +298,21 @@ impl Auth {
                 })
             })
             .collect()
+    }
+}
+
+/// The catalog's own model IDs, so a configured ID it lacks can be compared with what the
+/// account lists. Astra is never reported (INV-18).
+fn discovered(catalog: &[codex_api::models::ModelInfo]) -> ModelDiscovery {
+    ModelDiscovery {
+        outcome: DiscoveryOutcome::Listed,
+        http_status: None,
+        catalog: catalog
+            .iter()
+            .filter(|m| !m.slug.to_ascii_lowercase().contains("astra"))
+            .filter_map(|m| NonEmpty::new(m.slug.clone()).ok())
+            .take(MAX_DISCOVERY_CATALOG)
+            .collect(),
     }
 }
 
@@ -442,6 +496,7 @@ mod tests {
         let mut d = bridge(addr);
         let (_, caps) = d.capabilities(1).await;
         assert_eq!((caps.auth.state, caps.models.len()), (AuthState::SignedOut, 0));
+        assert_eq!(caps.discovery.unwrap().outcome, DiscoveryOutcome::NotAttempted);
         d.send(2, configure()).await;
         assert!(matches!(d.next().await.body, BridgeReply::Ack {}));
         d.send(3, json!({"op":"sign_in"})).await;
@@ -474,6 +529,52 @@ mod tests {
             ["low", "medium", "high", "xhigh"],
             "discovery reports the provider's actual efforts"
         );
+        // The catalog's own IDs are reported beside the configured ones, never Astra.
+        let discovery = caps.discovery.unwrap();
+        assert_eq!(discovery.outcome, DiscoveryOutcome::Listed);
+        let listed: Vec<&str> = discovery.catalog.iter().map(NonEmpty::as_str).collect();
+        assert_eq!(listed, ["fixture-luna"]);
+    }
+
+    #[tokio::test]
+    async fn sc_31_a_catalog_that_cannot_be_read_says_why_and_claims_no_model() {
+        let (addr, _) = server(Script::from([(
+            "/models",
+            vec![
+                ("400 Bad Request", "{}".into()),
+                ("503 Service Unavailable", "{}".into()),
+                ("200 OK", "not json".into()),
+                ("403 Forbidden", "{}".into()),
+            ],
+        )]))
+        .await;
+        let mut d = bridge(addr);
+        d.send(
+            1,
+            json!({"op":"authenticate","credentials":credentials(&access(3600), "acct-1")}),
+        )
+        .await;
+        d.next().await;
+        d.send(2, configure()).await;
+        d.next().await;
+        for (n, (outcome, status)) in [
+            (DiscoveryOutcome::Rejected, Some(400)),
+            (DiscoveryOutcome::Unavailable, None),
+            (DiscoveryOutcome::InvalidCatalog, None),
+            (DiscoveryOutcome::AccessDenied, Some(403)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (_, caps) = d.capabilities(3 + n as u64).await;
+            assert_eq!((caps.auth.state, caps.models.len()), (AuthState::SignedIn, 0));
+            let discovery = caps.discovery.unwrap();
+            assert_eq!(
+                (discovery.outcome, discovery.http_status.map(|s| s.get())),
+                (outcome, status)
+            );
+            assert!(discovery.catalog.is_empty());
+        }
     }
 
     #[tokio::test]

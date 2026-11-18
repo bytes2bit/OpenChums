@@ -182,9 +182,9 @@ async fn read_loop(
         let answer = match request.body {
             BridgeCommand::Capabilities {} => {
                 let replies = auth::Replies { tx, request_id: id };
-                let (state, models) = harness.auth.catalog(&replies).await;
+                let (state, models, discovery) = harness.auth.catalog(&replies).await;
                 Some(BridgeReply::Capabilities {
-                    capabilities: capabilities(harness, state, models),
+                    capabilities: capabilities(harness, state, models, discovery),
                 })
             }
             BridgeCommand::Configure { models } => {
@@ -418,7 +418,12 @@ async fn sign_in(auth: Arc<auth::Auth>, tx: Out, request_id: PositiveInt) {
     replies.send(body).await;
 }
 
-fn capabilities(harness: &Harness, state: AuthState, models: Vec<AvailableModel>) -> EngineCapabilities {
+fn capabilities(
+    harness: &Harness,
+    state: AuthState,
+    models: Vec<AvailableModel>,
+    discovery: Option<ModelDiscovery>,
+) -> EngineCapabilities {
     EngineCapabilities {
         engine: NonEmpty::new("codex").expect("static engine name"),
         protocol_version: PositiveInt::new(ENGINE_PROTOCOL_VERSION).expect("static protocol version"),
@@ -451,6 +456,7 @@ fn capabilities(harness: &Harness, state: AuthState, models: Vec<AvailableModel>
             }
             .into(),
         },
+        discovery,
     }
 }
 

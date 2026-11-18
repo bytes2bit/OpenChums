@@ -70,6 +70,9 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
     evidence["models"] = serde_json::to_value(&caps.models).unwrap();
     evidence["cache"] = serde_json::to_value(&caps.cache).unwrap();
     evidence["sandbox"] = serde_json::to_value(&caps.sandbox).unwrap();
+    // How the catalog read ended and the IDs it listed (ADR-0044), so an empty model list can be
+    // told apart from a failed read.
+    evidence["discovery"] = serde_json::to_value(&caps.discovery).unwrap();
     assert_eq!(
         caps.auth.state,
         AuthState::SignedIn,

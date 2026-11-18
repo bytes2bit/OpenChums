@@ -68,7 +68,28 @@ fn capabilities_validate_full_auth_cache_models_usage_and_sandbox_shape() {
     assert!(serde_json::from_value::<EngineCapabilities>(caps.clone()).is_err());
     caps["protocolVersion"] = json!(1);
     caps["cache"]["credential"] = json!("hidden");
-    assert!(serde_json::from_value::<EngineCapabilities>(caps).is_err());
+    assert!(serde_json::from_value::<EngineCapabilities>(caps.clone()).is_err());
+    caps["cache"].as_object_mut().unwrap().remove("credential");
+    // The catalog read: an outcome, an optional HTTP status and at most 64 listed IDs.
+    caps["discovery"] = json!({"outcome":"rejected","httpStatus":400,"catalog":[]});
+    let parsed = serde_json::from_value::<EngineCapabilities>(caps.clone()).unwrap();
+    assert_eq!(parsed.discovery.unwrap().outcome, DiscoveryOutcome::Rejected);
+    caps["discovery"] = json!({"outcome":"listed","catalog":vec!["m"; 64]});
+    assert!(serde_json::from_value::<EngineCapabilities>(caps.clone()).is_ok());
+    for bad in [
+        json!({"outcome":"listed","catalog":vec!["m"; 65]}),
+        json!({"outcome":"listed","catalog":[""]}),
+        json!({"outcome":"listed","httpStatus":null,"catalog":[]}),
+        json!({"outcome":"lost","catalog":[]}),
+        json!({"outcome":"listed","catalog":[],"body":"x"}),
+        json!(null),
+    ] {
+        caps["discovery"] = bad.clone();
+        assert!(
+            serde_json::from_value::<EngineCapabilities>(caps.clone()).is_err(),
+            "{bad}"
+        );
+    }
 }
 
 #[test]

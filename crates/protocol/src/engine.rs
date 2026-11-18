@@ -73,7 +73,63 @@ object!(SandboxCapabilities {
     workers_enforced: bool,
     detail: String
 });
-object!(EngineCapabilities {engine:NonEmpty,protocol_version:PositiveInt,auth:EngineAuth,models:Vec<AvailableModel>,cache:EngineCacheCapabilities,usage_metrics:UsageMetrics,sandbox:SandboxCapabilities});
+/// How the engine's last read of the account's model catalog ended (ADR-0044).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DiscoveryOutcome {
+    Listed,
+    NotAttempted,
+    AuthRequired,
+    AccessDenied,
+    SubscriptionLimited,
+    Rejected,
+    Unavailable,
+    InvalidCatalog,
+}
+/// The catalog read behind `models`: its outcome, the HTTP status when the provider answered with
+/// an error, and the model IDs the catalog listed (never Astra, at most 64).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelDiscovery {
+    pub outcome: DiscoveryOutcome,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    pub http_status: Option<PositiveInt>,
+    #[serde(deserialize_with = "bounded_catalog")]
+    #[schemars(length(max = 64))]
+    pub catalog: Vec<NonEmpty>,
+}
+pub const MAX_DISCOVERY_CATALOG: usize = 64;
+fn bounded_catalog<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<NonEmpty>, D::Error> {
+    let x = Vec::<NonEmpty>::deserialize(d)?;
+    if x.len() > MAX_DISCOVERY_CATALOG {
+        Err(serde::de::Error::custom("at most 64 catalog entries"))
+    } else {
+        Ok(x)
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EngineCapabilities {
+    pub engine: NonEmpty,
+    pub protocol_version: PositiveInt,
+    pub auth: EngineAuth,
+    pub models: Vec<AvailableModel>,
+    pub cache: EngineCacheCapabilities,
+    pub usage_metrics: UsageMetrics,
+    pub sandbox: SandboxCapabilities,
+    /// Absent from engines that read no catalog (the fake engine) and from older bridges.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "ModelDiscovery")]
+    pub discovery: Option<ModelDiscovery>,
+}
 object!(EnginePrefix {
     text: String,
     hash: Sha256

@@ -867,7 +867,15 @@ impl RuntimeHandle {
         out.push(if problems.is_empty() {
             check("models", HealthStatus::Ok, "Every configured model is available.")
         } else {
-            check("models", HealthStatus::Fail, format!("{}.", problems.join("; ")))
+            check(
+                "models",
+                HealthStatus::Fail,
+                format!(
+                    "{}. {}",
+                    problems.join("; "),
+                    discovery_detail(caps.discovery.as_ref())
+                ),
+            )
         });
         let telemetry = caps.usage_metrics.cached_input_tokens;
         let key = caps.cache.prompt_cache_key;
@@ -1423,5 +1431,36 @@ impl ConversationControl for ConversationHandle {
     }
     fn history(&self, p: &ConversationHistoryParams) -> PortResult<ConversationHistory> {
         self.0.history(p)
+    }
+}
+
+/// Why the configured models were not found, from the engine's catalog read (ADR-0044).
+fn discovery_detail(d: Option<&ModelDiscovery>) -> String {
+    let Some(d) = d else {
+        return "The engine reported no catalog read.".into();
+    };
+    let status = d
+        .http_status
+        .map(|s| format!(" (HTTP {})", s.get()))
+        .unwrap_or_default();
+    match d.outcome {
+        DiscoveryOutcome::Listed if d.catalog.is_empty() => "The account's catalog lists no models.".into(),
+        DiscoveryOutcome::Listed => format!(
+            "The account's catalog lists {}.",
+            d.catalog
+                .iter()
+                .map(NonEmpty::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        DiscoveryOutcome::NotAttempted => "The catalog was not read because no one is signed in.".into(),
+        DiscoveryOutcome::AuthRequired => format!("The catalog refused the sign-in{status}."),
+        DiscoveryOutcome::AccessDenied => format!("The catalog denied this account access{status}."),
+        DiscoveryOutcome::SubscriptionLimited => {
+            format!("The catalog is limited for this subscription right now{status}.")
+        }
+        DiscoveryOutcome::Rejected => format!("The catalog rejected the request{status}."),
+        DiscoveryOutcome::Unavailable => "The catalog could not be reached.".into(),
+        DiscoveryOutcome::InvalidCatalog => "The catalog's answer could not be read.".into(),
     }
 }

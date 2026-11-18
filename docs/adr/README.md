@@ -49,3 +49,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0041](0041-chatgpt-sign-in-and-credentials.md) ChatGPT sign-in and where its credentials live | D-33, E6, INV-05 / S-084c | Default |
 | [0042](0042-resuming-at-the-subscription-reset.md) Resuming at the subscription reset | §15.2, SC-31 / S-084e | Default |
 | [0043](0043-routing-sessions-at-start.md) Routing each session at start | D-34, INV-18, SC-28 / S-084f | Default |
+| [0044](0044-model-discovery-outcome.md) Reporting how model discovery ended | D-33, E6, SC-31 / S-085b | Default |

@@ -225,6 +225,14 @@ async fn the_configured_bridge_is_the_engine_and_reports_its_sign_in_state() {
         find("models")["detail"].as_str().unwrap().contains("gpt-6.2-sol"),
         "{checks}"
     );
+    // The bridge says why: no catalog read happens while signed out (ADR-0044).
+    assert!(
+        find("models")["detail"]
+            .as_str()
+            .unwrap()
+            .ends_with("The catalog was not read because no one is signed in."),
+        "{checks}"
+    );
     assert!(l.daemon.home.engine_state.is_dir());
     c.close().await;
     l.stop().await;

@@ -81,6 +81,58 @@
                     ],
                     "type": "object"
                   },
+                  "discovery": {
+                    "allOf": [
+                      {
+                        "additionalProperties": false,
+                        "description": "The catalog read behind `models`: its outcome, the HTTP status when the provider answered with an error, and the model IDs the catalog listed (never Astra, at most 64).",
+                        "properties": {
+                          "catalog": {
+                            "items": {
+                              "minLength": 1,
+                              "type": "string",
+                              "x-length-unit": "utf16"
+                            },
+                            "maxItems": 64,
+                            "type": "array"
+                          },
+                          "httpStatus": {
+                            "anyOf": [
+                              {
+                                "format": "uint64",
+                                "maximum": 9007199254740991,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "outcome": {
+                            "description": "How the engine's last read of the account's model catalog ended (ADR-0044).",
+                            "enum": [
+                              "listed",
+                              "not_attempted",
+                              "auth_required",
+                              "access_denied",
+                              "subscription_limited",
+                              "rejected",
+                              "unavailable",
+                              "invalid_catalog"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "catalog",
+                          "outcome"
+                        ],
+                        "type": "object"
+                      }
+                    ],
+                    "description": "Absent from engines that read no catalog (the fake engine) and from older bridges."
+                  },
                   "engine": {
                     "minLength": 1,
                     "type": "string",

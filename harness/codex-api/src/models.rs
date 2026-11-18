@@ -15,6 +15,10 @@ pub enum CatalogError {
         windows: Vec<crate::RateLimitSnapshot>,
         retry_after_seconds: Option<u64>,
     },
+    /// The provider answered with another 4xx status, for example to a request it does not accept.
+    Rejected {
+        status: u16,
+    },
     Unavailable,
     InvalidCatalog,
 }
@@ -108,6 +112,7 @@ impl ModelsClient {
                         .and_then(|v| v.to_str().ok())
                         .and_then(|s| s.parse().ok()),
                 },
+                s if s.is_client_error() => CatalogError::Rejected { status: s.as_u16() },
                 _ => CatalogError::Unavailable,
             });
         }
@@ -231,7 +236,10 @@ mod tests {
                     retry_after_seconds: Some(73),
                 },
             ),
+            ("400 Bad Request", CatalogError::Rejected { status: 400 }),
+            ("404 Not Found", CatalogError::Rejected { status: 404 }),
             ("302 Found", CatalogError::Unavailable),
+            ("503 Service Unavailable", CatalogError::Unavailable),
         ] {
             let (result, _) = fixture(
                 &format!("HTTP/1.1 {status}\r\nRetry-After: 73\r\nContent-Length: 0\r\n\r\n"),

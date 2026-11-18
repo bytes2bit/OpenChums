@@ -1,6 +1,6 @@
 # Progress
 
-Next step: **S-081** (continue the import and independent build; Windows toolchain access pending) on the local `m3` branch. Windows is primary and Linux is fully supported (D-27).
+Next step: **S-081** (continue the import and headless bridge; the Windows target check passes) on the local `m3` branch. Windows is primary and Linux is fully supported (D-27).
 
 **M2 reached** (2026-11-18): SC-04 to SC-11 pass against the composed daemon (`crates/daemon/tests/scenarios_m2.rs`), the user acting through the typed SDK and sessions calling tools through the real gateway; SC-06 runs on the fake engine (its live OS-sandbox half is M3). The Client API (S-070 to S-074), client SDK (S-075) and `openchums` CLI (S-076) are in place.
 
@@ -101,12 +101,15 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-080a | 3103fc6 | 2026-11-18 | Recorded the D-27 owner input needed for the source spike. |
 | S-080 | 51891a4 | 2026-11-18 | ADR-0034 and pinned source audit. The 97-package upstream graph and E1–E6 source anchors are reproducible with `cargo xtask source-spike`. Native and live tests remain outstanding. |
 | S-081a | c0377a9 | 2026-11-18 | Shared bridge frames, strict version and length validation, generated IPC schema and endpoint correlation contract (ADR-0035). |
-| S-081b | (this) | 2026-11-18 | First physical import: pinned quota decoding and its five upstream tests, Apache licence and NOTICE, separate harness workspace and lockfile, both workspaces built and tested by the root gate. |
+| S-081b | 8481a02 | 2026-11-18 | First physical import: pinned quota decoding and its five upstream tests, Apache licence and NOTICE, separate harness workspace and lockfile, both workspaces built and tested by the root gate. |
+| S-081c | (this) | 2026-11-18 | Extracted Responses event and usage decoding. The independent harness and tests type-check for Windows MSVC using the owner-authorized Rust target. |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
 | --- | --- | --- | --- |
-| S-081 (Windows build) | 2026-11-18 | The Linux harness builds. The locked offline check for `x86_64-pc-windows-msvc` fails with E0463 (missing Rust target `core`). Rust 1.99.1 has only the Linux target installed. Fetching a Windows toolchain is outside the authorized network scope. Actual PSEC enforcement also requires native Windows. | Owner supplies a Windows build/test environment, authorizes toolchain acquisition, or directs that Windows verification stay pending while Linux work continues. |
+
+
+Native Windows worker enforcement still needs a Windows host for S-083/S-085. The E0463 build blocker is resolved.
 
 ## Decisions made along the way
 | ADR | Step | One-line summary |

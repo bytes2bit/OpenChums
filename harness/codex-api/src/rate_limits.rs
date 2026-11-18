@@ -111,7 +111,11 @@ struct RateLimitEvent {
 }
 
 pub fn parse_rate_limit_event(payload: &str) -> Option<RateLimitSnapshot> {
-    let event: RateLimitEvent = serde_json::from_str(payload).ok()?;
+    parse_rate_limit_value(serde_json::from_str(payload).ok()?)
+}
+
+pub(crate) fn parse_rate_limit_value(value: serde_json::Value) -> Option<RateLimitSnapshot> {
+    let event: RateLimitEvent = serde_json::from_value(value).ok()?;
     if event.kind != "codex.rate_limits" {
         return None;
     }

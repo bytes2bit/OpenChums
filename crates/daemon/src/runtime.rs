@@ -201,6 +201,31 @@ pub struct Daemon {
     _lock: File,
 }
 
+/// The file `openchums init` keeps the first client's token in, readable by the owner only (ADR-0031).
+pub const CLI_TOKEN_FILE: &str = "cli-token";
+
+/// Pair a client with local access to the home (`openchums init`, ADR-0027): prepare the home and its
+/// store, then pair. Works whether or not a daemon runs for the home. Returns the client and its token,
+/// which is shown once and stored nowhere by the runtime (only its SHA-256).
+pub fn pair_local(home: &Path, name: &str) -> Result<(ClientInfo, String), StartError> {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let ids: Arc<dyn IdGen> = Arc::new(RandomIds::new(clock.clone()));
+    let home = init_home(home).map_err(store)?;
+    Config::load(&home.config).map_err(|e| StartError::new(StartErrorKind::Config, e.0))?;
+    let db = Database::open(&home.database).map_err(store)?;
+    migrate(&db, &migrations(), clock.as_ref()).map_err(store)?;
+    let repos = repositories(&db, &home, ids.clone());
+    let registry = ClientRegistry::new(ClientRegistryDeps {
+        tx: Arc::new(db.clone()),
+        clients: repos.clients.clone(),
+        audit: repos.audit.clone(),
+        ids,
+        clock,
+    });
+    let (record, token) = registry.pair(name, &runtime_actor()).map_err(store)?;
+    Ok((ClientInfo::from(&record), token))
+}
+
 /// The shipped connector packages in `dir`: each subdirectory holding `connector.json`, or a
 /// `package/connector.json` as in this repository's `connectors/<name>/package`.
 pub fn builtin_packages(dir: &Path) -> Vec<PathBuf> {

@@ -70,6 +70,7 @@ Extend this table in the same commit that introduces a path.
 | `crates/services` (`openchums-services`) | present | event router (S-056a), scheduler (S-061), session manager (S-062), coordinator (S-063), conversations (S-072) |
 | `crates/client-api` (`openchums-client-api`) | present | `client-api`: WebSocket JSON-RPC server, client pairing tokens, change feed and resumable per-Chum event stream, method table |
 | `crates/client-sdk` (`openchums-client-sdk`) | present | typed Client API client over the protocol's method table (`call::<M>`, typed events); used by the CLI and the scenario harness |
+| `crates/cli` (`openchums-cli`, bin `openchums`) | present | `cli`: `init` (local pairing), `start` (foreground runtime), and Client API commands through the SDK |
 | `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | present | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
 | `connectors/files` (`openchums-connector-files`, bin of the same name) | present | builtin Files connector: a standalone standard MCP server crate (`rmcp`) with its package manifest in `package/` |
 | `connectors/<name>` | planned (M7) | further builtin connectors, each a standalone standard MCP server crate |
@@ -110,13 +111,15 @@ Extend this table in the same commit that introduces a path.
    traits in `core`. Only `openchums-daemon` (the composition root) depends on several subsystem crates.
 5. `connectors/*` and `openchums-client-sdk` never depend on `openchums-core` or any subsystem/daemon crate, even as
    dev-dependencies; connectors are ordinary MCP servers and clients speak the wire formats (`openchums-protocol`).
-6. `openchums-testkit` appears only under `[dev-dependencies]`. Scenario tests that need the composed daemon live in
+6. `openchums-cli` depends only on `openchums-protocol`, `openchums-client-sdk` and the daemon library (for local
+   `init` and `start`); its tests may compose anything.
+7. `openchums-testkit` appears only under `[dev-dependencies]`. Scenario tests that need the composed daemon live in
    `crates/daemon/tests/` (testkit cannot depend on the composition root). Other cross-crate and scenario tests live in
    `crates/testkit/tests/`.
-7. Every OpenChums crate starts with `#![forbid(unsafe_code)]`.
-8. Repository tooling (`xtask`) may depend on `openchums-protocol` to generate schema documentation, but
+8. Every OpenChums crate starts with `#![forbid(unsafe_code)]`.
+9. Repository tooling (`xtask`) may depend on `openchums-protocol` to generate schema documentation, but
    never on core, subsystem or daemon crates.
-9. Harness (from S-081): the bridge crate may depend on retained harness crates and `openchums-protocol`; no
+10. Harness (from S-081): the bridge crate may depend on retained harness crates and `openchums-protocol`; no
    retained crate may depend on an excluded upstream surface (CLI/TUI, GUI, App Server implementation). The root
    workspace never depends on harness crates; it reaches the bridge over IPC only.
 
@@ -137,6 +140,7 @@ installed on this machine). The repository has no Node or pnpm.
 | `git config core.hooksPath .githooks` | present | Enables the local `commit-msg` hook (already set in this clone). |
 | `cargo fmt` | present | Applies formatting (`rustfmt.toml`). |
 | `cargo test -p <crate>` | present | One crate's tests. |
+| `cargo run -p openchums-cli -- [--home DIR] <command>` | present | The `openchums` CLI (`help` lists commands): `init` pairs it locally, `start` runs the runtime in the foreground, the rest call the Client API. |
 
 Default checks are offline: no network, no credentials, fake engine. Live verification is opt-in only
 (`OPENCHUMS_LIVE_ENGINE=1`, from M3) and never runs inside `cargo xtask check`.

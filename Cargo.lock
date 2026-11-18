@@ -970,6 +970,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "openchums-cli"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "openchums-client-sdk",
+ "openchums-core",
+ "openchums-daemon",
+ "openchums-engine",
+ "openchums-protocol",
+ "openchums-store",
+ "openchums-testkit",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "openchums-client-api"
 version = "0.1.0"
 dependencies = [

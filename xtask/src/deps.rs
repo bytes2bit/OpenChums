@@ -34,6 +34,12 @@ pub fn check_packages(packages: &[Package]) -> Vec<String> {
                 name == "openchums-protocol" || (!workspace && core.contains(&name))
             } else if package.name == "openchums-util" {
                 name == "openchums-protocol" || (!workspace && util.contains(&name))
+            } else if package.name == "openchums-cli" {
+                // A client plus local `init`/`start`: the SDK, the protocol and the daemon library; its
+                // tests may compose anything.
+                !workspace
+                    || dep.dev
+                    || ["openchums-protocol", "openchums-client-sdk", "openchums-daemon"].contains(&name)
             } else if package.connector || package.name == "openchums-client-sdk" {
                 // Connectors and clients speak the wire formats only.
                 !workspace || name == "openchums-protocol"
@@ -397,6 +403,22 @@ mod tests {
         }
         assert!(!illegal("openchums-client-sdk", "openchums-protocol", false));
         assert!(!illegal("openchums-client-sdk", "tokio-tungstenite", false));
+    }
+    #[test]
+    fn the_cli_reaches_the_runtime_through_the_sdk_and_the_daemon_library_only() {
+        for dep in ["openchums-protocol", "openchums-client-sdk", "openchums-daemon"] {
+            assert!(!illegal("openchums-cli", dep, false), "{dep}");
+        }
+        for dep in [
+            "openchums-core",
+            "openchums-store",
+            "openchums-client-api",
+            "openchums-services",
+            "openchums-gateway",
+        ] {
+            assert!(illegal("openchums-cli", dep, false), "{dep}");
+            assert!(!illegal("openchums-cli", dep, true), "{dep}");
+        }
     }
     #[test]
     fn core_rejects_all_io_paths() {

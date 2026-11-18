@@ -6,11 +6,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const OUTPUTS: [&str; 4] = [
+const OUTPUTS: [&str; 5] = [
     "docs/generated/entities.schema.json",
     "docs/generated/entities.md",
     "docs/generated/client-api.schema.json",
     "docs/generated/client-api.md",
+    "docs/generated/engine-bridge.schema.json",
 ];
 
 /// Render from the public protocol schemas, with local references expanded so each schema remains
@@ -212,7 +213,13 @@ pub fn render_client_api_docs() -> Result<[String; 2], String> {
 pub fn generate(root: &Path, check_only: bool) -> Result<(), String> {
     let [a, b] = render_entity_docs()?;
     let [c, d] = render_client_api_docs()?;
-    let contents = [a, b, c, d];
+    let mut bridge = serde_json::Map::new();
+    for (name, schema) in openchums_protocol::bridge_schemas() {
+        let root = serde_json::to_value(schema).map_err(|e| e.to_string())?;
+        bridge.insert(name.into(), schema_value(root)?);
+    }
+    let e = serde_json::to_string_pretty(&bridge).map_err(|e| e.to_string())? + "\n";
+    let contents = [a, b, c, d, e];
     let mut stale = Vec::new();
     for (relative, content) in OUTPUTS.iter().zip(contents) {
         let path = root.join(relative);

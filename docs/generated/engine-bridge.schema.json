@@ -1,0 +1,1036 @@
+{
+  "reply": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "body": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "capabilities": {
+                "additionalProperties": false,
+                "properties": {
+                  "auth": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "method": {
+                        "enum": [
+                          "chatgpt",
+                          "none"
+                        ],
+                        "type": "string"
+                      },
+                      "state": {
+                        "enum": [
+                          "signed_in",
+                          "signed_out",
+                          "expired",
+                          "not_applicable"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "method",
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  "cache": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "appendedEffortUpdate": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unverified"
+                        ],
+                        "type": "string"
+                      },
+                      "explicitBreakpoints": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unverified"
+                        ],
+                        "type": "string"
+                      },
+                      "promptCacheKey": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unverified"
+                        ],
+                        "type": "string"
+                      },
+                      "retention": {
+                        "enum": [
+                          "supported",
+                          "unsupported",
+                          "unverified"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "appendedEffortUpdate",
+                      "explicitBreakpoints",
+                      "promptCacheKey",
+                      "retention"
+                    ],
+                    "type": "object"
+                  },
+                  "engine": {
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "models": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "defaultEffort": {
+                          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                          "type": "string"
+                        },
+                        "efforts": {
+                          "items": {
+                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "family": {
+                          "enum": [
+                            "luna",
+                            "terra",
+                            "sol"
+                          ],
+                          "type": "string"
+                        },
+                        "modelId": {
+                          "minLength": 1,
+                          "type": "string",
+                          "x-length-unit": "utf16"
+                        }
+                      },
+                      "required": [
+                        "defaultEffort",
+                        "efforts",
+                        "family",
+                        "modelId"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "protocolVersion": {
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "sandbox": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "detail": {
+                        "type": "string"
+                      },
+                      "workersEnforced": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "detail",
+                      "workersEnforced"
+                    ],
+                    "type": "object"
+                  },
+                  "usageMetrics": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "cacheWriteTokens": {
+                        "type": "boolean"
+                      },
+                      "cachedInputTokens": {
+                        "type": "boolean"
+                      },
+                      "inputTokens": {
+                        "type": "boolean"
+                      },
+                      "outputTokens": {
+                        "type": "boolean"
+                      },
+                      "quota": {
+                        "type": "boolean"
+                      },
+                      "reasoningTokens": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "cacheWriteTokens",
+                      "cachedInputTokens",
+                      "inputTokens",
+                      "outputTokens",
+                      "quota",
+                      "reasoningTokens"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "auth",
+                  "cache",
+                  "engine",
+                  "models",
+                  "protocolVersion",
+                  "sandbox",
+                  "usageMetrics"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "enum": [
+                  "capabilities"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "capabilities",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "enum": [
+                  "ack"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "event": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "text_delta"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "message"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "callId": {
+                        "minLength": 1,
+                        "type": "string",
+                        "x-length-unit": "utf16"
+                      },
+                      "ok": {
+                        "type": "boolean"
+                      },
+                      "phase": {
+                        "enum": [
+                          "started",
+                          "finished"
+                        ],
+                        "type": "string"
+                      },
+                      "tool": {
+                        "minLength": 1,
+                        "type": "string",
+                        "x-length-unit": "utf16"
+                      },
+                      "type": {
+                        "enum": [
+                          "tool_activity"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "callId",
+                      "phase",
+                      "tool",
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "exec",
+                          "patch",
+                          "network",
+                          "other"
+                        ],
+                        "type": "string"
+                      },
+                      "requestId": {
+                        "minLength": 1,
+                        "type": "string",
+                        "x-length-unit": "utf16"
+                      },
+                      "summary": {
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "approval_request"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "requestId",
+                      "summary",
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "model": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "effort": {
+                            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                            "type": "string"
+                          },
+                          "family": {
+                            "enum": [
+                              "luna",
+                              "terra",
+                              "sol"
+                            ],
+                            "type": "string"
+                          },
+                          "modelId": {
+                            "minLength": 1,
+                            "type": "string",
+                            "x-length-unit": "utf16"
+                          }
+                        },
+                        "required": [
+                          "effort",
+                          "family",
+                          "modelId"
+                        ],
+                        "type": "object"
+                      },
+                      "type": {
+                        "enum": [
+                          "usage"
+                        ],
+                        "type": "string"
+                      },
+                      "usage": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cacheWriteTokens": {
+                            "format": "uint64",
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "cachedInputTokens": {
+                            "format": "uint64",
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "inputTokens": {
+                            "format": "uint64",
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "outputTokens": {
+                            "format": "uint64",
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "reasoningTokens": {
+                            "format": "uint64",
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "model",
+                      "type",
+                      "usage"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "continuationRef": {
+                        "maxLength": 512,
+                        "type": "string",
+                        "x-length-unit": "utf16"
+                      },
+                      "failure": {
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "detail": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "auth_required"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "enum": [
+                                  "model_not_entitled"
+                                ],
+                                "type": "string"
+                              },
+                              "model": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "model"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "effort": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "effort_unsupported"
+                                ],
+                                "type": "string"
+                              },
+                              "model": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "effort",
+                              "kind",
+                              "model"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "enum": [
+                                  "usage_limit"
+                                ],
+                                "type": "string"
+                              },
+                              "resetsAt": {
+                                "format": "uint64",
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "enum": [
+                                  "rate_limited"
+                                ],
+                                "type": "string"
+                              },
+                              "retryAfterMs": {
+                                "format": "uint64",
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "enum": [
+                                  "engine_error"
+                                ],
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "message"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "status": {
+                        "enum": [
+                          "completed",
+                          "interrupted",
+                          "failed"
+                        ],
+                        "type": "string"
+                      },
+                      "type": {
+                        "enum": [
+                          "turn_end"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "status",
+                      "type"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "turn_id": {
+                "pattern": "^turn_[0-9a-z]{6,48}$",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "event"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "event",
+              "turn_id",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "properties": {
+                  "blockedReason": {
+                    "anyOf": [
+                      {
+                        "description": "Why a request is blocked, always paired with a plain-language message (SPEC §6.1).",
+                        "enum": [
+                          "connector_unavailable",
+                          "device_offline",
+                          "lease_held",
+                          "budget_exhausted",
+                          "missing_input",
+                          "auth_required",
+                          "model_unavailable",
+                          "subscription_limited"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "code": {
+                    "description": "Shared machine-readable failure codes (SPEC §4.6).",
+                    "enum": [
+                      "invalid_argument",
+                      "not_found",
+                      "already_exists",
+                      "conflict",
+                      "failed_precondition",
+                      "permission_denied",
+                      "unauthenticated",
+                      "resource_exhausted",
+                      "unavailable",
+                      "cancelled",
+                      "deadline_exceeded",
+                      "blocked",
+                      "internal"
+                    ],
+                    "type": "string"
+                  },
+                  "details": {
+                    "additionalProperties": true,
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "message": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "retryAfterMs": {
+                    "anyOf": [
+                      {
+                        "format": "int64",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "retryable": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "enum": [
+                  "error"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "error",
+              "type"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "requestId": {
+        "format": "uint64",
+        "maximum": 9007199254740991,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "version": {
+        "enum": [
+          1
+        ],
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "body",
+      "requestId",
+      "version"
+    ],
+    "title": "BridgeFrame_for_BridgeReply",
+    "type": "object"
+  },
+  "request": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "body": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "enum": [
+                  "capabilities"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "op"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "enum": [
+                  "start"
+                ],
+                "type": "string"
+              },
+              "spec": {
+                "additionalProperties": false,
+                "properties": {
+                  "cacheKey": {
+                    "maxLength": 256,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "chumId": {
+                    "pattern": "^chum_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "gateway": {
+                    "description": "URL validation is performed before the transport can consume the endpoint.",
+                    "properties": {
+                      "token": {
+                        "minLength": 16,
+                        "type": "string",
+                        "x-length-unit": "utf16"
+                      },
+                      "url": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "token",
+                      "url"
+                    ],
+                    "type": "object"
+                  },
+                  "kind": {
+                    "enum": [
+                      "conversation",
+                      "learning",
+                      "task",
+                      "maintenance"
+                    ],
+                    "type": "string"
+                  },
+                  "model": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "effort": {
+                        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                        "type": "string"
+                      },
+                      "family": {
+                        "enum": [
+                          "luna",
+                          "terra",
+                          "sol"
+                        ],
+                        "type": "string"
+                      },
+                      "modelId": {
+                        "minLength": 1,
+                        "type": "string",
+                        "x-length-unit": "utf16"
+                      }
+                    },
+                    "required": [
+                      "effort",
+                      "family",
+                      "modelId"
+                    ],
+                    "type": "object"
+                  },
+                  "prefix": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "hash": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "hash",
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  "resumeRef": {
+                    "maxLength": 512,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "sessionId": {
+                    "pattern": "^ses_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "workspaceDir": {
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  }
+                },
+                "required": [
+                  "chumId",
+                  "gateway",
+                  "kind",
+                  "model",
+                  "prefix",
+                  "sessionId",
+                  "workspaceDir"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "op",
+              "spec"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "input": {
+                "additionalProperties": false,
+                "properties": {
+                  "model": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "effort": {
+                        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+                        "type": "string"
+                      },
+                      "family": {
+                        "enum": [
+                          "luna",
+                          "terra",
+                          "sol"
+                        ],
+                        "type": "string"
+                      },
+                      "modelId": {
+                        "minLength": 1,
+                        "type": "string",
+                        "x-length-unit": "utf16"
+                      }
+                    },
+                    "required": [
+                      "effort",
+                      "family",
+                      "modelId"
+                    ],
+                    "type": "object"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "turnId": {
+                    "pattern": "^turn_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text",
+                  "turnId"
+                ],
+                "type": "object"
+              },
+              "op": {
+                "enum": [
+                  "send"
+                ],
+                "type": "string"
+              },
+              "session_id": {
+                "pattern": "^ses_[0-9a-z]{6,48}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "input",
+              "op",
+              "session_id"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "enum": [
+                  "interrupt"
+                ],
+                "type": "string"
+              },
+              "session_id": {
+                "pattern": "^ses_[0-9a-z]{6,48}$",
+                "type": "string"
+              },
+              "turn_id": {
+                "pattern": "^turn_[0-9a-z]{6,48}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "session_id",
+              "turn_id"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "approval_id": {
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              },
+              "decision": {
+                "enum": [
+                  "approve",
+                  "deny"
+                ],
+                "type": "string"
+              },
+              "op": {
+                "enum": [
+                  "answer"
+                ],
+                "type": "string"
+              },
+              "session_id": {
+                "pattern": "^ses_[0-9a-z]{6,48}$",
+                "type": "string"
+              },
+              "turn_id": {
+                "pattern": "^turn_[0-9a-z]{6,48}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "approval_id",
+              "decision",
+              "op",
+              "session_id",
+              "turn_id"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "op": {
+                "enum": [
+                  "close"
+                ],
+                "type": "string"
+              },
+              "session_id": {
+                "pattern": "^ses_[0-9a-z]{6,48}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "session_id"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "requestId": {
+        "format": "uint64",
+        "maximum": 9007199254740991,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "version": {
+        "enum": [
+          1
+        ],
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "body",
+      "requestId",
+      "version"
+    ],
+    "title": "BridgeFrame_for_BridgeCommand",
+    "type": "object"
+  }
+}

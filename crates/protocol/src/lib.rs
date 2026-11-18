@@ -9,6 +9,8 @@
 //! own_task(ChumId::new("chum_abc123").unwrap());
 //! ```
 
+mod bridge;
+pub use bridge::*;
 mod client_api;
 mod entities;
 mod errors;

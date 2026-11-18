@@ -136,7 +136,7 @@ installed on this machine). The repository has no Node or pnpm.
 | `cargo xtask check` | present | The gate for every commit: `deps` → `gen --check` → `fmt --check` → `clippy --workspace --all-targets -D warnings` → `test --workspace`. Offline once dependencies are fetched. |
 | `cargo xtask source-spike <upstream-checkout>` | present | Reproduce the pinned S-080 source and dependency audit offline. |
 | `cargo xtask deps` | present | Enforces the dependency rules above (crate graph via `cargo metadata` + `core` source scan); its own tests show illegal dependencies fail. |
-| `cargo xtask gen [--root <directory>]` | present | Regenerates `docs/generated/` (entity JSON Schema + Markdown) from `openchums-protocol`. Commit the output. |
+| `cargo xtask gen [--root <directory>]` | present | Regenerates `docs/generated/` (entities, Client API and `engine-bridge.schema.json`) from `openchums-protocol`. Commit the output. |
 | `cargo xtask gen --check` | present | Fails if generated files are stale (part of `check`). |
 | `cargo xtask check-commits [<range>]` | present | Validates commit messages (PLAN §1.3) over a git range (default: all of `HEAD`). |
 | `git config core.hooksPath .githooks` | present | Enables the local `commit-msg` hook (already set in this clone). |

@@ -248,3 +248,19 @@ fn gen_rejects_unknown_arguments_and_missing_root_without_writing() {
         assert!(!output.stderr.is_empty());
     }
 }
+
+#[test]
+fn bridge_schema_is_required_by_the_offline_gate() {
+    let root = TempRoot::new();
+    success(root.run(&["gen"]));
+    let file = "engine-bridge.schema.json";
+    let schema: Value = serde_json::from_str(&read(&root.0, file)).unwrap();
+    for side in ["request", "reply"] {
+        assert_eq!(schema[side]["properties"]["version"]["enum"], json!([1]));
+        assert_eq!(schema[side]["additionalProperties"], false);
+    }
+    fs::remove_file(root.0.join("docs/generated").join(file)).unwrap();
+    let stale = root.run(&["gen", "--check"]);
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains(file));
+}

@@ -40,3 +40,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0032](0032-in-process-connectors.md) In-process connectors for scenarios and embedders | INV-01, §16 / S-077a | Default |
 | [0033](0033-reconciling-in-doubt-actions.md) Reconciling in-doubt actions before any retry | §10.6, INV-08 / S-078 | Default |
 | [0034](0034-reference-platforms-and-harness-extraction.md) Reference platforms and module-level extraction | D-04, D-27 / S-080 | Owner platforms, default extraction |
+| [0035](0035-headless-bridge-framing.md) Bounded length-prefixed bridge frames and turn correlation | D-04, D-10 / S-081a | Default |

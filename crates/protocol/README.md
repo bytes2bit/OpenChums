@@ -89,3 +89,9 @@ files are checked by the connector host.
 optional object `payload`), `ConnectorEventBatch` (an emit request, 1–100 events) and `PollResult` (up to
 100 events and an optional cursor), all strict and published as supporting schemas, plus the size limits and
 the `OPENCHUMS_EVENTS_URL` / `OPENCHUMS_EVENTS_TOKEN` variable names.
+
+The private headless bridge uses `BridgeFrame<BridgeCommand>` and `BridgeFrame<BridgeReply>`.
+Read its four-byte network-order header and call `bridge_body_length` before allocating the body.
+`BridgeFrame::decode` checks length, version and typed contents. `encode` emits a whole frame.
+Replies echo request IDs, and streamed events also carry their turn ID.
+[ADR-0035](../../docs/adr/0035-headless-bridge-framing.md) defines termination and cancellation.

@@ -27,7 +27,7 @@ Public API:
   [ADR-0023](../../docs/adr/0023-session-lifecycle-and-rotation.md)) over the `AgentEngine` and `SessionHost`
   ports. `create(NewSession)` starts the engine session, then stores the record and the task owner in one
   transaction. `send(id, text, handlers)` runs a turn (the start-up context, read from the store at that moment, goes
-  ahead of the first; ADR-0047), counts
+  ahead of the first with the memories retrieved for it, which are marked used; ADR-0047, ADR-0048), counts
   it and rotates at the continuation limit, returning `SessionTurn { result, rotated_to }`. `rotate(id)` gets
   a handoff note (or writes one from the task), starts the successor and switches records, task owner,
   foreground pointer and taint in one transaction. `park`, `resume`, `close` (releases task and foreground)

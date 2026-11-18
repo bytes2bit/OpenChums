@@ -394,7 +394,7 @@ scope:       chum | responsibility:<id> | skill:<name>
 
 - **Write path.** A session proposes records through `chum.memory.propose`. The runtime validates schema, sets the epistemic label ceiling from the source (a tainted session can write at most `external_claim`), and applies supersession.
 - **Supersession.** A new record with the same `subject_key` supersedes the old one, which is kept for history. Two conflicting active records cannot exist; the store enforces it.
-- **Retrieval.** SQLite full-text search ranked with recency and use. An embedding index MAY be added later behind the same interface. Retrieval is deterministic for a fixed store and query.
+- **Retrieval.** SQLite full-text search ranked with recency and use. An embedding index MAY be added later behind the same interface. Retrieval is deterministic for a fixed store and query. `[DEFAULT]` (ADR-0048): a session's first turn retrieves up to 12 active, in-scope records by its task title, handoff goal and questions and the user's waiting messages, and marks them used.
 - **Speaking.** The Chum's language MUST respect labels: "I expect 12 reports today" for a forecast; "Twelve reports have arrived" only for an observation (INV-11).
 - **User control.** The user can list, correct and delete any memory through the Client API. Deletion is real deletion plus a contentless audit entry.
 - **Maintenance.** Consolidation runs as `maintenance` sessions on a separate budget, and its usage is reported separately from task execution.
@@ -856,6 +856,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — memory retrieval (2026-11-18, S-091)
+
+§8.2 did not say what a session's memories are retrieved by. ADR-0048 retrieves at the first turn by the task title, handoff goal and questions and the user's waiting messages, keeps records in scope (`chum`; `responsibility:` and `skill:` only for matching tasks), at most 12, and marks them used.
 
 ### v0.6 clarification — session start-up context (2026-11-18, S-090)
 

@@ -505,6 +505,7 @@ impl Daemon {
                 responsibilities: repos.responsibilities.clone(),
                 messages: repos.messages.clone(),
                 skills: repos.skills.clone(),
+                memories: repos.memories.clone(),
                 engine,
                 host: Arc::new(GatewaySessionHost {
                     home: home.clone(),

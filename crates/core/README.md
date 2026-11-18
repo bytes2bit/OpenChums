@@ -111,6 +111,8 @@ Additional public domain APIs (S-015–S-025):
   `find_matching_grant` orders candidates by creation time then ID and retains preceding refusals.
   `local_day_start` returns a signed `i64` SQL lower bound, including midnight before epoch zero; it uses
   bundled zones, fixed offsets and Gregorian cycle folding for Temporal's far future.
+- Retrieval (ADR-0048): `memory_query(task, handoff, pending)`, `memory_in_scope` and `select_memories` (in
+  scope, active, at most `MEMORY_RETRIEVAL_LIMIT`).
 - `apply_label_ceiling`, `plan_memory_write` and `phrase_with_label` retain provenance/taint ceilings,
   immutable supersession and explicitly labelled speech. `readiness`, `transition_skill`, `may_run`,
   `select_version` and `repin_task` enforce fixture evidence, attended/learning restrictions and handoffs.

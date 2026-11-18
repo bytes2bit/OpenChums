@@ -118,3 +118,71 @@ fn rejects_wrong_chum_subject_or_inactive_record() {
     other.superseded_by = Some(MemoryId::new("mem_000099").unwrap());
     assert!(write(Some(&other), &proposal(), false, 5).is_err());
 }
+
+fn record(n: u32, scope: &str) -> MemoryRecord {
+    decode(
+        json!({"id":format!("mem_{n:06}"),"chumId":"chum_000001","kind":"fact",
+        "subjectKey":format!("k.{n}"),"statement":format!("fact {n}"),"epistemic":"observed",
+        "provenance":[{"kind":"session","ref":"ses_000001"}],"scope":scope,"createdAt":0}),
+    )
+}
+fn responsibility() -> Responsibility {
+    decode(
+        json!({"id":"resp_000001","chumId":"chum_000001","title":"Daily report","description":"",
+        "triggerIds":["trg_000001"],"skillNames":[]}),
+    )
+}
+#[test]
+fn retrieval_respects_scope_for_task_sessions_and_keeps_rank_order() {
+    let mut t = task();
+    let hits = vec![
+        record(1, "chum"),
+        record(2, "responsibility:resp_000001"),
+        record(3, "skill:bank-reconcile"),
+        record(4, "responsibility:resp_000002"),
+        record(5, "skill:other"),
+    ];
+    let ids = |v: Vec<MemoryRecord>| v.into_iter().map(|m| m.id.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        ids(select_memories(hits.clone(), Some(&t), &[responsibility()])),
+        ["mem_000001"]
+    );
+    t.trigger_id = Some(TriggerId::new("trg_000001").unwrap());
+    t.skill_pin = Some(decode(json!({"name":"bank-reconcile","version":1})));
+    assert_eq!(
+        ids(select_memories(hits.clone(), Some(&t), &[responsibility()])),
+        ["mem_000001", "mem_000002", "mem_000003"]
+    );
+    // A session without a task sees every scope of its Chum.
+    assert_eq!(select_memories(hits.clone(), None, &[]).len(), 5);
+    let mut superseded = record(6, "chum");
+    superseded.superseded_by = Some(MemoryId::new("mem_000007").unwrap());
+    assert!(select_memories(vec![superseded], None, &[]).is_empty());
+    let many: Vec<_> = (10..60).map(|n| record(n, "chum")).collect();
+    let chosen = select_memories(many, None, &[]);
+    assert_eq!(chosen.len(), MEMORY_RETRIEVAL_LIMIT);
+    assert_eq!(chosen[0].id.as_str(), "mem_000010");
+}
+#[test]
+fn the_retrieval_query_comes_from_the_task_the_note_and_the_users_new_messages() {
+    let t = task();
+    let note = HandoffNote {
+        goal: "Reconcile March".into(),
+        state: "half done".into(),
+        decisions: vec!["ignored".into()],
+        open_questions: vec!["Is the fee expected?".into()],
+    };
+    let pending: Message = decode(json!({"id":"msg_000001","chumId":"chum_000001","seq":3,
+        "sessionId":"ses_000001","role":"user","content":{"text":"Where do inputs arrive?"},"createdAt":0}));
+    let q = memory_query(Some(&t), Some(&note), &[pending]);
+    for part in [
+        "Daily report",
+        "Reconcile March",
+        "Is the fee expected?",
+        "Where do inputs arrive?",
+    ] {
+        assert!(q.contains(part), "{part} missing from {q}");
+    }
+    assert!(!q.contains("half done") && !q.contains("ignored"));
+    assert_eq!(memory_query(None, None, &[]), "");
+}

@@ -74,6 +74,7 @@ impl Rig {
             responsibilities: self.sc.repos.responsibilities.clone(),
             messages: self.sc.repos.messages.clone(),
             skills: self.sc.repos.skills.clone(),
+            memories: self.sc.repos.memories.clone(),
             engine: Arc::new(self.engine.clone()),
             host: Arc::new(Host),
             ids: self.sc.ids.clone(),

@@ -130,6 +130,7 @@ impl Rig {
             responsibilities: self.sc.repos.responsibilities.clone(),
             messages: self.sc.repos.messages.clone(),
             skills: self.sc.repos.skills.clone(),
+            memories: self.sc.repos.memories.clone(),
             engine: self.engine.clone(),
             host: self.host.clone(),
             ids: self.sc.ids.clone(),

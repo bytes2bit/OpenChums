@@ -21,6 +21,8 @@ pub struct SessionManagerDeps {
     pub messages: Arc<dyn MessageRepository>,
     /// The Chum's skills, for the skill index.
     pub skills: Arc<dyn SkillStore>,
+    /// The Chum's memory, retrieved into the start-up context (§8.2).
+    pub memories: Arc<dyn MemoryRepository>,
     pub engine: Arc<dyn AgentEngine>,
     pub host: Arc<dyn SessionHost>,
     pub ids: Arc<dyn IdGen>,
@@ -277,7 +279,10 @@ impl SessionManager {
         }
     }
 
-    /// The session's context packet as the store has it now.
+    /// The session's context packet as the store has it now. With `retrieve`, memories are searched for
+    /// the task, the note and the user's waiting messages, and the ones used are marked (§8.2); the prefix
+    /// never depends on them.
+    #[allow(clippy::too_many_arguments)]
     fn packet(
         &self,
         session: &Session,
@@ -285,10 +290,23 @@ impl SessionManager {
         task: Option<&Task>,
         handoff: Option<&HandoffNote>,
         tools: &[ToolDescriptor],
+        retrieve: bool,
     ) -> PortResult<ContextPacket> {
         let responsibilities = self.d.responsibilities.list_by_chum(&chum.id)?;
         let skills = self.d.skills.list(&chum.id, None)?;
         let dialogue = self.lineage_messages(session)?;
+        let now = self.d.clock.now();
+        let memories = if retrieve {
+            let query = memory_query(task, handoff, &pending_user_messages(&dialogue));
+            let hits = self.d.memories.search(&chum.id, &query, MEMORY_SEARCH_LIMIT)?;
+            let chosen = select_memories(hits, task, &responsibilities);
+            self.d
+                .memories
+                .mark_used(&chosen.iter().map(|m| m.id.clone()).collect::<Vec<_>>(), now)?;
+            chosen
+        } else {
+            vec![]
+        };
         Ok(session_context_packet(
             &SessionContext {
                 session,
@@ -298,9 +316,9 @@ impl SessionManager {
                 handoff,
                 tools,
                 skills: &skills,
-                memories: &[],
+                memories: &memories,
                 dialogue: &dialogue,
-                now: self.d.clock.now(),
+                now,
             },
             self.d.budgets,
         ))
@@ -326,6 +344,7 @@ impl SessionManager {
                 task.as_ref(),
                 pending.handoff.as_ref(),
                 &pending.tools,
+                true,
             )?
             .suffix)
     }
@@ -339,7 +358,7 @@ impl SessionManager {
         handoff: Option<&HandoffNote>,
         tools: &[ToolDescriptor],
     ) -> PortResult<(ContextPacket, PrefixVersionId)> {
-        let packet = self.packet(session, chum, task, handoff, tools)?;
+        let packet = self.packet(session, chum, task, handoff, tools, false)?;
         let id = self
             .d
             .ids

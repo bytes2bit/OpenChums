@@ -53,3 +53,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0045](0045-catalog-client-version-and-luna-id.md) Catalog client version and the Luna model ID | D-33, D-34, SC-28 / S-085c | Default |
 | [0046](0046-secret-store-without-a-passphrase.md) A secret store that needs no passphrase | D-09, INV-05, §4.5 / S-085f | Default |
 | [0047](0047-session-start-up-context.md) What a session starts from | D-20, D-35, INV-06, INV-07, INV-17 / S-090 | Default |
+| [0048](0048-memory-retrieval-at-session-start.md) Memory retrieval at session start | §8.2, INV-06, INV-11, INV-16 / S-091 | Default |

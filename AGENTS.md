@@ -134,7 +134,7 @@ installed on this machine). The repository has no Node or pnpm.
 
 | Command | Status | Does |
 | --- | --- | --- |
-| `cargo xtask check` | present | The gate for every commit: `deps` → `gen --check` → `fmt --check` → `clippy --workspace --all-targets -D warnings` → build → `test --workspace`. Formatting, lint, build and tests run in both workspaces. Offline once dependencies are fetched. |
+| `cargo xtask check` | present | The gate for every commit: `deps` → `gen --check` → `fmt --check` → `clippy --workspace --all-targets --all-features -D warnings` → build → `test --workspace`. Formatting, lint, build and tests run in both workspaces. Offline once dependencies are fetched. |
 | `cargo xtask source-spike <upstream-checkout>` | present | Reproduce the pinned S-080 source and dependency audit offline. |
 | `cargo xtask deps` | present | Enforces the dependency rules above (crate graph via `cargo metadata` + `core` source scan); its own tests show illegal dependencies fail. |
 | `cargo xtask gen [--root <directory>]` | present | Regenerates `docs/generated/` (entities, Client API and `engine-bridge.schema.json`) from `openchums-protocol`. Commit the output. |
@@ -144,6 +144,7 @@ installed on this machine). The repository has no Node or pnpm.
 | `cargo check --locked --offline --manifest-path harness/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc` | present | Type-check the harness including its tests against the Windows standard library. Native enforcement needs a Windows test host. |
 | `cargo test --no-run --locked --offline --manifest-path harness/Cargo.toml --workspace --target x86_64-pc-windows-msvc` | present | Link the Windows bridge and harness test executables from Linux with the Microsoft SDK and CRT. On the reference Linux host, first source `~/.local/share/openchums-cross/msvc-env.sh` in the build shell. |
 | `cargo run --locked --manifest-path harness/Cargo.toml -p openchums-bridge -- --stdio` | present | Start the bridge on private stdio pipes. |
+| `cargo build --offline --manifest-path harness/Cargo.toml -p openchums-bridge --features synthetic --target-dir harness/target/synthetic` | present | The test-only bridge with `--synthetic-responses <loopback address>` (synthetic credentials, loopback Responses server). Root tests build it on demand; no release build enables the feature. |
 | `cargo test --locked --manifest-path harness/Cargo.toml` | present | Independent harness tests. |
 | `cargo fmt` | present | Applies formatting (`rustfmt.toml`). |
 | `cargo test -p <crate>` | present | One crate's tests. |

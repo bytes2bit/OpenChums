@@ -41,6 +41,8 @@ fn check_rust(directory: &std::path::Path) -> Result<(), String> {
             "--locked",
             "--workspace",
             "--all-targets",
+            // Lints test-only feature code too, such as the bridge's synthetic transport.
+            "--all-features",
             "--",
             "-D",
             "warnings",

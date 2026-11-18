@@ -98,3 +98,15 @@ fn inv_18_start_requires_chatgpt_even_with_an_environment_api_key() {
     };
     assert_eq!(error.blocked_reason(), Some(BlockedReason::AuthRequired));
 }
+
+#[test]
+fn inv_18_a_default_build_refuses_the_synthetic_transport() {
+    let output = Command::new(env!("CARGO_BIN_EXE_openchums-bridge"))
+        .args(["--stdio", "--synthetic-responses", "127.0.0.1:1"])
+        .env_clear()
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "Expected --stdio.\n");
+}

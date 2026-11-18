@@ -1,0 +1,401 @@
+//! One turn: the reduced sampling loop and gateway tool dispatch.
+//!
+//! Adapted from the pinned `core/src/session/turn.rs` (sampling loop and follow-up after tool
+//! calls), `core/src/tools/router.rs` and `core/src/tools/handlers/mcp.rs` (MCP dispatch). OpenChums
+//! keeps no upstream tool registry: the session gateway's tools are the model's only functions.
+use crate::{Out, Session};
+use codex_api::{
+    responses::{ResponseCompleted, ResponseEvent},
+    responses_client::{ResponsesClient, ResponsesError, ResponsesRequest},
+};
+use openchums_protocol::*;
+use rmcp::{
+    ServiceExt,
+    model::{CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation},
+    transport::{StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig},
+};
+use serde_json::{Value, json};
+use std::{collections::HashMap, time::Duration};
+
+/// Bounds one turn's model requests, as upstream bounds follow-up sampling.
+pub const MAX_SAMPLING_REQUESTS: usize = 32;
+const GATEWAY_TIMEOUT: Duration = Duration::from_secs(120);
+
+type GatewayClient = rmcp::service::RunningService<rmcp::RoleClient, ClientConfig>;
+
+/// The session gateway's tools as Responses functions, and the client that calls them.
+pub struct GatewayTools {
+    client: GatewayClient,
+    functions: Vec<Value>,
+    names: HashMap<String, String>,
+}
+
+/// The Responses function name for a gateway tool: dots become `__`, which the function-name
+/// grammar (`[a-zA-Z0-9_-]{1,64}`) accepts and tool identifiers rarely contain.
+pub fn function_name(tool: &str) -> Option<String> {
+    let name = tool.replace('.', "__");
+    let valid = !name.is_empty()
+        && name.len() <= 64
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    valid.then_some(name)
+}
+
+impl GatewayTools {
+    pub async fn connect(gateway: &GatewayEndpoint) -> Result<Self, &'static str> {
+        let config = StreamableHttpClientTransportConfig::with_uri(gateway.url.clone())
+            .auth_header(gateway.token.to_string());
+        let transport = StreamableHttpClientTransport::from_config(config);
+        let connect = ClientConfig::new(
+            ClientCapabilities::default(),
+            Implementation::new("openchums-bridge", env!("CARGO_PKG_VERSION")),
+        )
+        .serve(transport);
+        let client = tokio::time::timeout(GATEWAY_TIMEOUT, connect)
+            .await
+            .map_err(|_| "The session gateway did not answer.")?
+            .map_err(|_| "The session gateway is unreachable.")?;
+        let listed = tokio::time::timeout(GATEWAY_TIMEOUT, client.list_all_tools()).await;
+        let Ok(Ok(tools)) = listed else {
+            let _ = client.cancel().await;
+            return Err("The session gateway did not list its tools.");
+        };
+        let mut functions = Vec::new();
+        let mut names = HashMap::new();
+        for tool in tools {
+            let Some(name) = function_name(&tool.name) else {
+                let _ = client.cancel().await;
+                return Err("A gateway tool name has no function form.");
+            };
+            if names.insert(name.clone(), tool.name.to_string()).is_some() {
+                let _ = client.cancel().await;
+                return Err("Two gateway tools share a function name.");
+            }
+            functions.push(json!({
+                "type": "function",
+                "name": name,
+                "description": tool.description.as_deref().unwrap_or_default(),
+                "strict": false,
+                "parameters": Value::Object((*tool.input_schema).clone()),
+            }));
+        }
+        Ok(Self {
+            client,
+            functions,
+            names,
+        })
+    }
+
+    /// The gateway tool a function name stands for.
+    pub fn tool_name<'a>(&'a self, function: &'a str) -> &'a str {
+        self.names.get(function).map_or(function, String::as_str)
+    }
+
+    pub fn functions(&self) -> &[Value] {
+        &self.functions
+    }
+
+    /// Calls the gateway tool behind `function`. Returns whether it succeeded and the output text
+    /// the model sees. Nothing is called for an unknown function or malformed arguments.
+    pub async fn call(&self, function: &str, arguments: &str) -> (bool, String) {
+        let Some(tool) = self.names.get(function) else {
+            return (false, "Unknown tool.".into());
+        };
+        let Ok(Value::Object(arguments)) = serde_json::from_str::<Value>(arguments) else {
+            return (false, "The tool arguments must be a JSON object.".into());
+        };
+        let call = self
+            .client
+            .call_tool(CallToolRequestParams::new(tool.clone()).with_arguments(arguments));
+        match tokio::time::timeout(GATEWAY_TIMEOUT, call).await {
+            Ok(Ok(result)) => {
+                let ok = result.is_error != Some(true);
+                let text = match result.structured_content {
+                    Some(value) => value.to_string(),
+                    None => {
+                        let parts: Vec<String> = result
+                            .content
+                            .iter()
+                            .map(|c| match c.as_text() {
+                                Some(t) => t.text.clone(),
+                                None => serde_json::to_string(c).unwrap_or_default(),
+                            })
+                            .collect();
+                        parts.join("\n")
+                    }
+                };
+                (ok, text)
+            }
+            Ok(Err(_)) => (false, "The gateway refused the call.".into()),
+            Err(_) => (false, "The gateway did not answer.".into()),
+        }
+    }
+
+    pub async fn close(&self) {
+        // Cancelling needs ownership; dropping the client's peer closes the transport instead.
+        self.client.cancellation_token().cancel();
+    }
+}
+
+pub(crate) struct Events {
+    pub tx: Out,
+    pub request_id: PositiveInt,
+    pub turn_id: TurnId,
+}
+
+impl Events {
+    async fn emit(&self, event: EngineEvent) {
+        let frame = crate::reply(
+            self.request_id,
+            BridgeReply::Event {
+                turn_id: self.turn_id.clone(),
+                event,
+            },
+        );
+        let _ = self.tx.send(frame).await;
+    }
+}
+
+pub(crate) fn developer_message(text: &str) -> Value {
+    json!({"type":"message","role":"developer","content":[{"type":"input_text","text":text}]})
+}
+
+fn user_message(text: &str) -> Value {
+    json!({"type":"message","role":"user","content":[{"type":"input_text","text":text}]})
+}
+
+pub(crate) fn turn_end(status: TurnStatus, failure: Option<InferenceFailureMessage>) -> EngineEvent {
+    EngineEvent::TurnEnd {
+        status,
+        failure,
+        // Requests are not stored with the provider (`store: false`), so there is no provider
+        // continuation to name; the runtime rebuilds from its own records (E5).
+        continuation_ref: None,
+    }
+}
+
+fn failed(failure: InferenceFailureMessage) -> EngineEvent {
+    turn_end(TurnStatus::Failed, Some(failure))
+}
+
+fn engine_error(message: &str) -> EngineEvent {
+    failed(InferenceFailureMessage::EngineError {
+        message: message.into(),
+    })
+}
+
+fn count(value: Option<u64>) -> Option<NonNegInt> {
+    value.and_then(|v| NonNegInt::new(v).ok())
+}
+
+/// Reported counters only; an absent counter stays absent (E4).
+pub(crate) fn raw_usage(completed: &ResponseCompleted) -> RawUsage {
+    let Some(usage) = &completed.usage else {
+        return RawUsage::default();
+    };
+    let input = usage.input_tokens_details.as_ref();
+    RawUsage {
+        input_tokens: count(usage.input_tokens),
+        cached_input_tokens: count(input.and_then(|d| d.cached_tokens)),
+        cache_write_tokens: count(input.and_then(|d| d.cache_write_tokens)),
+        output_tokens: count(usage.output_tokens),
+        reasoning_tokens: count(
+            usage
+                .output_tokens_details
+                .as_ref()
+                .and_then(|d| d.reasoning_tokens),
+        ),
+    }
+}
+
+/// Provider reset times are Unix seconds; the runtime counts milliseconds.
+fn reset_ms(seconds: Option<u64>) -> Option<NonNegInt> {
+    seconds
+        .and_then(|s| s.checked_mul(1000))
+        .and_then(|ms| NonNegInt::new(ms).ok())
+}
+
+pub(crate) fn transport_failure(error: ResponsesError, model: &ModelSelection) -> InferenceFailureMessage {
+    let model_id = model.model_id.to_string();
+    match error {
+        ResponsesError::AuthRequired => InferenceFailureMessage::AuthRequired { detail: None },
+        ResponsesError::AccessDenied => InferenceFailureMessage::ModelNotEntitled { model: model_id },
+        ResponsesError::SubscriptionLimited {
+            windows,
+            resets_at,
+            retry_after_seconds,
+        } => {
+            let window_reset = windows
+                .iter()
+                .flat_map(|w| [w.primary.as_ref(), w.secondary.as_ref()])
+                .flatten()
+                .filter(|w| w.used_percent >= 100.0)
+                .filter_map(|w| w.resets_at)
+                .filter_map(|r| u64::try_from(r).ok())
+                .max();
+            // Retry-After is relative; the bridge turns it into the reset time the runtime waits for.
+            let retry = retry_after_seconds.and_then(|s| {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()?;
+                now.as_secs().checked_add(s)
+            });
+            InferenceFailureMessage::UsageLimit {
+                resets_at: reset_ms(resets_at.or(window_reset).or(retry)),
+            }
+        }
+        ResponsesError::RateLimited { retry_after_seconds } => InferenceFailureMessage::RateLimited {
+            retry_after_ms: retry_after_seconds
+                .and_then(|s| s.checked_mul(1000))
+                .and_then(|ms| NonNegInt::new(ms).ok()),
+        },
+        ResponsesError::Rejected { code } => match code.as_deref() {
+            Some(c) if c.contains("effort") || c.contains("reasoning") => {
+                InferenceFailureMessage::EffortUnsupported {
+                    model: model_id,
+                    effort: model.effort.to_string(),
+                }
+            }
+            Some(c) if c.contains("model") => InferenceFailureMessage::ModelNotEntitled { model: model_id },
+            _ => InferenceFailureMessage::EngineError {
+                message: "The model request was rejected.".into(),
+            },
+        },
+        ResponsesError::Unavailable => InferenceFailureMessage::EngineError {
+            message: "The model service is unavailable.".into(),
+        },
+        ResponsesError::InvalidStream => InferenceFailureMessage::EngineError {
+            message: "The model stream was invalid.".into(),
+        },
+    }
+}
+
+/// A terminal `response.failed` or `error` event, by provider code (upstream `responses_error.rs`).
+fn stream_failure(
+    code: Option<&str>,
+    resets_at: Option<u64>,
+    model: &ModelSelection,
+) -> InferenceFailureMessage {
+    match code {
+        Some("usage_limit_reached") => InferenceFailureMessage::UsageLimit {
+            resets_at: reset_ms(resets_at),
+        },
+        Some("rate_limit_exceeded" | "slow_down") => {
+            InferenceFailureMessage::RateLimited { retry_after_ms: None }
+        }
+        Some("usage_not_included") => InferenceFailureMessage::ModelNotEntitled {
+            model: model.model_id.to_string(),
+        },
+        _ => InferenceFailureMessage::EngineError {
+            message: "The model request failed.".into(),
+        },
+    }
+}
+
+/// Removes provider item IDs and status before replay: requests are not stored, so the provider
+/// cannot resolve them.
+fn replayable(mut item: Value) -> Value {
+    if let Some(object) = item.as_object_mut() {
+        object.remove("id");
+        object.remove("status");
+    }
+    item
+}
+
+/// Runs one turn and returns its terminal event. History keeps every appended item, so a later
+/// turn continues the same conversation while the bridge lives.
+pub(crate) async fn run(
+    session: &Session,
+    client: &ResponsesClient,
+    input: TurnInput,
+    events: &Events,
+) -> EngineEvent {
+    let model = input.model.clone().unwrap_or_else(|| session.spec.model.clone());
+    let mut history = session.history.lock().await;
+    history.push(user_message(&input.text));
+    for _ in 0..MAX_SAMPLING_REQUESTS {
+        let request = ResponsesRequest::new(
+            model.model_id.to_string(),
+            model.effort.to_string(),
+            history.clone(),
+            session.tools.functions().to_vec(),
+        );
+        let mut stream = match client.stream(&request, session.spec.session_id.as_str()).await {
+            Ok(stream) => stream,
+            Err(e) => return failed(transport_failure(e, &model)),
+        };
+        let mut text = String::new();
+        let mut items = Vec::new();
+        let mut calls = Vec::new();
+        let completed = loop {
+            match stream.next().await {
+                None => return engine_error("The model stream ended early."),
+                Some(Err(e)) => return failed(transport_failure(e, &model)),
+                Some(Ok(event)) => match event {
+                    ResponseEvent::TextDelta(delta) => {
+                        text.push_str(&delta);
+                        events.emit(EngineEvent::TextDelta { text: delta }).await;
+                    }
+                    ResponseEvent::OutputItem(item) => items.push(replayable(item)),
+                    ResponseEvent::FunctionCall {
+                        call_id,
+                        name,
+                        arguments,
+                    } => {
+                        items.push(json!({"type":"function_call","call_id":call_id,"name":name,"arguments":arguments}));
+                        calls.push((call_id, name, arguments));
+                    }
+                    ResponseEvent::Completed(completed) => break completed,
+                    ResponseEvent::Interrupted(_) => return turn_end(TurnStatus::Interrupted, None),
+                    ResponseEvent::Incomplete(_) => {
+                        return engine_error("The model stopped before finishing.");
+                    }
+                    ResponseEvent::Failed { code, resets_at } => {
+                        return failed(stream_failure(code.as_deref(), resets_at, &model));
+                    }
+                    // Quota snapshots join usage reporting at S-084.
+                    ResponseEvent::RateLimits(_) => {}
+                },
+            }
+        };
+        events
+            .emit(EngineEvent::Usage {
+                model: model.clone(),
+                usage: raw_usage(&completed),
+            })
+            .await;
+        history.extend(items);
+        if calls.is_empty() {
+            if !text.is_empty() {
+                events.emit(EngineEvent::Message { text }).await;
+            }
+            return turn_end(TurnStatus::Completed, None);
+        }
+        for (call_id, name, arguments) in calls {
+            let call =
+                NonEmpty::new(call_id.clone()).unwrap_or_else(|_| NonEmpty::new("call").expect("static"));
+            let tool = NonEmpty::new(session.tools.tool_name(&name))
+                .unwrap_or_else(|_| NonEmpty::new("tool").expect("static"));
+            events
+                .emit(EngineEvent::ToolActivity {
+                    call_id: call.clone(),
+                    tool: tool.clone(),
+                    phase: ToolActivityPhase::Started,
+                    ok: None,
+                })
+                .await;
+            let (ok, output) = session.tools.call(&name, &arguments).await;
+            events
+                .emit(EngineEvent::ToolActivity {
+                    call_id: call,
+                    tool,
+                    phase: ToolActivityPhase::Finished,
+                    ok: Some(ok),
+                })
+                .await;
+            history.push(json!({"type":"function_call_output","call_id":call_id,"output":output}));
+        }
+    }
+    engine_error("The turn reached its model request limit.")
+}

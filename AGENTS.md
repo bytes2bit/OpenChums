@@ -75,8 +75,8 @@ Extend this table in the same commit that introduces a path.
 | `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | present | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
 | `connectors/files` (`openchums-connector-files`, bin of the same name) | present | builtin Files connector: a standalone standard MCP server crate (`rmcp`) with its package manifest in `package/` |
 | `connectors/<name>` | planned (M7) | further builtin connectors, each a standalone standard MCP server crate |
-| `harness/bridge` (`openchums-bridge`) | present (S-081d) | private stdio child, signed-out capabilities, shared bounded IPC |
-| `harness/`, `harness/codex-api` | present (S-081b) | separate checked Cargo workspace and lockfile, upstream licence/notices and reduced transport modules (subscription model discovery over native TLS, quota and Responses event parsing) |
+| `harness/bridge` (`openchums-bridge`) | present (S-081) | private stdio child over shared bounded IPC; library `serve` with the headless turn loop (ADR-0038): Responses sampling, the session gateway's MCP tools as the only functions (`rmcp` client), interrupt; signed out until S-084 |
+| `harness/`, `harness/codex-api` | present (S-081b) | separate checked Cargo workspace and lockfile, upstream licence/notices and reduced transport modules (subscription model discovery and the Responses request/stream path over native TLS, quota and Responses event parsing); feature `loopback` exists only for tests |
 
 ### Why this layout
 

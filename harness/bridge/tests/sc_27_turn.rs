@@ -1,0 +1,505 @@
+#![forbid(unsafe_code)]
+//! SC-27: a headless turn through the extracted request and stream path, with gateway tool calls,
+//! against a synthetic subscription transcript and a loopback MCP gateway. No `codex` executable,
+//! account or network is involved.
+use codex_api::responses_client::ResponsesClient;
+use openchums_bridge::{Harness, serve};
+use openchums_protocol::*;
+use rmcp::{
+    ErrorData, RoleServer, ServerHandler,
+    model::{
+        CallToolRequestParams, CallToolResponse, CallToolResult, ListToolsResult, PaginatedRequestParams,
+        ServerCapabilities, ServerConfig, Tool,
+    },
+    service::RequestContext,
+    transport::streamable_http_server::{
+        StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
+    },
+};
+use serde_json::{Value, json};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt, DuplexStream},
+    net::TcpListener,
+};
+
+const GATEWAY_TOKEN: &str = "synthetic-gateway-token";
+
+#[derive(Clone, Default)]
+struct Gateway {
+    calls: Arc<Mutex<Vec<(String, Value)>>>,
+    /// Extra tool names listed after `chum.status`.
+    extra: Vec<&'static str>,
+}
+
+impl ServerHandler for Gateway {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+    }
+    async fn list_tools(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        let tool = |name: &str| -> Tool {
+            serde_json::from_value(json!({
+                "name": name,
+                "description": "What the Chum is doing.",
+                "inputSchema": {"type":"object","properties":{"detail":{"type":"string"}}}
+            }))
+            .unwrap()
+        };
+        let mut tools = vec![tool("chum.status")];
+        tools.extend(self.extra.iter().map(|n| tool(n)));
+        Ok(ListToolsResult {
+            tools,
+            ..Default::default()
+        })
+    }
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let args = Value::Object(request.arguments.unwrap_or_default());
+        self.calls.lock().unwrap().push((request.name.to_string(), args));
+        let result = json!({"content":[{"type":"text","text":"quiet"}],"structuredContent":{"state":"quiet"},"isError":false});
+        Ok(serde_json::from_value::<CallToolResult>(result).unwrap().into())
+    }
+}
+
+async fn gateway() -> (GatewayEndpoint, Gateway) {
+    gateway_with(Vec::new()).await
+}
+
+async fn gateway_with(extra: Vec<&'static str>) -> (GatewayEndpoint, Gateway) {
+    let gateway = Gateway {
+        extra,
+        ..Default::default()
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let served = gateway.clone();
+    let service: StreamableHttpService<Gateway, LocalSessionManager> = StreamableHttpService::new(
+        move || Ok(served.clone()),
+        Default::default(),
+        StreamableHttpServerConfig::default(),
+    );
+    let auth = |req: axum::extract::Request, next: axum::middleware::Next| async move {
+        let given = req.headers().get("authorization").and_then(|v| v.to_str().ok());
+        if given != Some(&format!("Bearer {GATEWAY_TOKEN}")) {
+            return axum::response::IntoResponse::into_response(axum::http::StatusCode::UNAUTHORIZED);
+        }
+        next.run(req).await
+    };
+    let router = axum::Router::new()
+        .nest_service("/mcp", service)
+        .layer(axum::middleware::from_fn(auth));
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    let endpoint =
+        serde_json::from_value(json!({"url": format!("http://{addr}/mcp"), "token": GATEWAY_TOKEN})).unwrap();
+    (endpoint, gateway)
+}
+
+/// Serves one scripted SSE body per request, in order, and records each request body.
+async fn responses(script: Vec<Vec<Value>>) -> (std::net::SocketAddr, Arc<Mutex<Vec<Value>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let seen = bodies.clone();
+    tokio::spawn(async move {
+        for events in script {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                head.push(socket.read_u8().await.unwrap());
+            }
+            let head = String::from_utf8(head).unwrap();
+            let length: usize = head
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length: "))
+                .unwrap()
+                .parse()
+                .unwrap();
+            let mut body = vec![0; length];
+            socket.read_exact(&mut body).await.unwrap();
+            seen.lock().unwrap().push(serde_json::from_slice(&body).unwrap());
+            let mut sse = String::new();
+            for e in &events {
+                sse += &format!("data: {e}\n\n");
+            }
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{sse}"
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+            if events.is_empty() {
+                // A stalled stream: keep the connection open until the client drops it.
+                let _ = socket.read_u8().await;
+            }
+        }
+    });
+    (addr, bodies)
+}
+
+struct Daemon {
+    to_bridge: DuplexStream,
+    from_bridge: DuplexStream,
+}
+
+impl Daemon {
+    async fn send(&mut self, id: u64, body: Value) {
+        let frame = json!({"version":1,"requestId":id,"body":body}).to_string();
+        self.to_bridge
+            .write_all(&(frame.len() as u32).to_be_bytes())
+            .await
+            .unwrap();
+        self.to_bridge.write_all(frame.as_bytes()).await.unwrap();
+    }
+    async fn next(&mut self) -> BridgeFrame<BridgeReply> {
+        let mut header = [0; 4];
+        tokio::time::timeout(Duration::from_secs(10), self.from_bridge.read_exact(&mut header))
+            .await
+            .expect("bridge reply")
+            .unwrap();
+        let mut body = vec![0; bridge_body_length(header).unwrap()];
+        self.from_bridge.read_exact(&mut body).await.unwrap();
+        BridgeFrame::decode(header, &body).unwrap()
+    }
+    /// Collects the events of one send until its turn end.
+    async fn turn(&mut self, id: u64) -> Vec<EngineEvent> {
+        let mut events = Vec::new();
+        loop {
+            let frame = self.next().await;
+            assert_eq!(frame.request_id.get(), id);
+            let BridgeReply::Event { event, .. } = frame.body else {
+                panic!("expected an event, got {:?}", frame.body)
+            };
+            let end = matches!(event, EngineEvent::TurnEnd { .. });
+            events.push(event);
+            if end {
+                return events;
+            }
+        }
+    }
+}
+
+fn bridge(addr: std::net::SocketAddr) -> Daemon {
+    let (to_bridge, bridge_in) = tokio::io::duplex(1 << 20);
+    let (bridge_out, from_bridge) = tokio::io::duplex(1 << 20);
+    let client = ResponsesClient::loopback(addr, "synthetic-access-token", "synthetic-account").unwrap();
+    tokio::spawn(serve(bridge_in, bridge_out, Harness::with_client(client)));
+    Daemon {
+        to_bridge,
+        from_bridge,
+    }
+}
+
+fn spec(gateway: &GatewayEndpoint) -> Value {
+    json!({
+        "sessionId": "ses_000001",
+        "chumId": "chum_000001",
+        "kind": "task",
+        "model": {"family": "luna", "modelId": "fixture-luna", "effort": "medium"},
+        "prefix": {"text": "You are a Chum.", "hash": "0".repeat(64)},
+        "gateway": gateway,
+        "workspaceDir": "/tmp/openchums-fixture-workspace",
+    })
+}
+
+fn completed(id: &str, input: u64) -> Value {
+    json!({"type":"response.completed","response":{"id":id,"usage":{"input_tokens":input,"input_tokens_details":{"cached_tokens":0},"output_tokens":3}}})
+}
+
+#[tokio::test]
+async fn sc_27_a_headless_turn_streams_calls_the_gateway_and_samples_again() {
+    let (endpoint, gateway_state) = gateway().await;
+    let (addr, bodies) = responses(vec![
+        vec![
+            json!({"type":"response.output_item.done","item":{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"opaque"}}),
+            json!({"type":"response.output_item.done","item":{"type":"function_call","id":"fc_1","call_id":"call-1","name":"chum__status","arguments":"{\"detail\":\"brief\"}"}}),
+            completed("resp-1", 40),
+        ],
+        vec![
+            json!({"type":"response.output_text.delta","delta":"All "}),
+            json!({"type":"response.output_text.delta","delta":"quiet."}),
+            json!({"type":"response.output_item.done","item":{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"All quiet."}]}}),
+            json!({"type":"response.completed","response":{"id":"resp-2"}}),
+        ],
+    ])
+    .await;
+    let mut daemon = bridge(addr);
+    daemon.send(1, json!({"op":"start","spec":spec(&endpoint)})).await;
+    assert!(matches!(daemon.next().await.body, BridgeReply::Ack {}));
+    daemon
+        .send(2, json!({"op":"send","sessionId":"ses_000001","input":{"turnId":"turn_000001","text":"How are things?"}}))
+        .await;
+    let events = daemon.turn(2).await;
+    let kinds: Vec<_> = events
+        .iter()
+        .map(|e| {
+            serde_json::to_value(e).unwrap()["type"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "usage",
+            "tool_activity",
+            "tool_activity",
+            "text_delta",
+            "text_delta",
+            "usage",
+            "message",
+            "turn_end"
+        ]
+    );
+    assert!(
+        matches!(&events[1], EngineEvent::ToolActivity { tool, phase: ToolActivityPhase::Started, .. } if tool.as_str() == "chum.status")
+    );
+    assert!(matches!(
+        &events[2],
+        EngineEvent::ToolActivity {
+            ok: Some(true),
+            phase: ToolActivityPhase::Finished,
+            ..
+        }
+    ));
+    assert!(matches!(&events[6], EngineEvent::Message { text } if text == "All quiet."));
+    assert!(matches!(
+        &events[7],
+        EngineEvent::TurnEnd {
+            status: TurnStatus::Completed,
+            failure: None,
+            continuation_ref: None
+        }
+    ));
+    // E4: reported counters pass through; absent ones stay absent.
+    let EngineEvent::Usage { model, usage } = &events[0] else {
+        panic!()
+    };
+    assert_eq!(model.model_id.as_str(), "fixture-luna");
+    assert_eq!(usage.input_tokens.map(|n| n.get()), Some(40));
+    assert_eq!(usage.cached_input_tokens.map(|n| n.get()), Some(0));
+    assert_eq!(usage.reasoning_tokens, None);
+    assert_eq!(
+        events[5],
+        EngineEvent::Usage {
+            model: model.clone(),
+            usage: RawUsage::default()
+        }
+    );
+
+    // E1: the gateway received the call with the session token; nothing else was called.
+    assert_eq!(
+        *gateway_state.calls.lock().unwrap(),
+        [("chum.status".to_owned(), json!({"detail":"brief"}))]
+    );
+    let bodies = bodies.lock().unwrap().clone();
+    assert_eq!(bodies.len(), 2);
+    let first = &bodies[0];
+    assert_eq!(first["model"], "fixture-luna");
+    assert_eq!(first["reasoning"]["effort"], "medium");
+    assert_eq!(first["tools"].as_array().unwrap().len(), 1);
+    assert_eq!(first["tools"][0]["name"], "chum__status");
+    assert_eq!(first["input"][0]["role"], "developer");
+    assert_eq!(first["input"][0]["content"][0]["text"], "You are a Chum.");
+    assert_eq!(first["input"][1]["content"][0]["text"], "How are things?");
+    for body in &bodies {
+        assert!(body.get("service_tier").is_none());
+    }
+    // The follow-up replays the reasoning and call without provider IDs, then the gateway output.
+    let second = bodies[1]["input"].as_array().unwrap();
+    assert_eq!(second.len(), 5);
+    assert_eq!(second[2]["type"], "reasoning");
+    assert_eq!(second[2]["encrypted_content"], "opaque");
+    assert!(second[2].get("id").is_none());
+    assert_eq!(second[3]["type"], "function_call");
+    assert_eq!(
+        second[4],
+        json!({"type":"function_call_output","call_id":"call-1","output":"{\"state\":\"quiet\"}"})
+    );
+}
+
+#[tokio::test]
+async fn e5_interrupt_ends_the_turn_and_the_session_continues() {
+    let (endpoint, _) = gateway().await;
+    let (addr, bodies) = responses(vec![
+        vec![],
+        vec![
+            json!({"type":"response.output_text.delta","delta":"Back."}),
+            json!({"type":"response.completed","response":{"id":"r"}}),
+        ],
+    ])
+    .await;
+    let mut daemon = bridge(addr);
+    daemon.send(1, json!({"op":"start","spec":spec(&endpoint)})).await;
+    daemon.next().await;
+    daemon
+        .send(
+            2,
+            json!({"op":"send","sessionId":"ses_000001","input":{"turnId":"turn_000001","text":"Wait"}}),
+        )
+        .await;
+    daemon
+        .send(
+            3,
+            json!({"op":"send","sessionId":"ses_000001","input":{"turnId":"turn_000002","text":"Twice"}}),
+        )
+        .await;
+    let busy = daemon.next().await;
+    assert_eq!(busy.request_id.get(), 3);
+    assert!(matches!(busy.body, BridgeReply::Error { error } if error.code() == ErrorCode::Conflict));
+    while bodies.lock().unwrap().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    daemon
+        .send(
+            4,
+            json!({"op":"interrupt","sessionId":"ses_000001","turnId":"turn_000001"}),
+        )
+        .await;
+    let end = daemon.next().await;
+    assert_eq!(end.request_id.get(), 2);
+    assert!(matches!(
+        end.body,
+        BridgeReply::Event {
+            event: EngineEvent::TurnEnd {
+                status: TurnStatus::Interrupted,
+                ..
+            },
+            ..
+        }
+    ));
+    let ack = daemon.next().await;
+    assert_eq!(ack.request_id.get(), 4);
+    assert!(matches!(ack.body, BridgeReply::Ack {}));
+    // Interrupting again is harmless; the next turn runs.
+    daemon
+        .send(
+            5,
+            json!({"op":"interrupt","sessionId":"ses_000001","turnId":"turn_000001"}),
+        )
+        .await;
+    assert!(matches!(daemon.next().await.body, BridgeReply::Ack {}));
+    daemon
+        .send(
+            6,
+            json!({"op":"send","sessionId":"ses_000001","input":{"turnId":"turn_000003","text":"Again"}}),
+        )
+        .await;
+    let events = daemon.turn(6).await;
+    assert!(matches!(
+        events.last(),
+        Some(EngineEvent::TurnEnd {
+            status: TurnStatus::Completed,
+            ..
+        })
+    ));
+    daemon
+        .send(7, json!({"op":"close","sessionId":"ses_000001"}))
+        .await;
+    assert!(matches!(daemon.next().await.body, BridgeReply::Ack {}));
+    daemon
+        .send(
+            8,
+            json!({"op":"send","sessionId":"ses_000001","input":{"turnId":"turn_000004","text":"Gone"}}),
+        )
+        .await;
+    assert!(
+        matches!(daemon.next().await.body, BridgeReply::Error { error } if error.code() == ErrorCode::NotFound)
+    );
+}
+
+#[tokio::test]
+async fn sc_31_a_usage_limit_ends_the_turn_with_the_reset_time_in_milliseconds() {
+    let (endpoint, _) = gateway().await;
+    let (addr, _) = responses(vec![vec![
+        json!({"type":"response.failed","response":{"error":{"type":"usage_limit_reached","resets_at":1_900_000_000u64,"message":"private prose"}}}),
+    ]])
+    .await;
+    let mut daemon = bridge(addr);
+    daemon.send(1, json!({"op":"start","spec":spec(&endpoint)})).await;
+    daemon.next().await;
+    daemon
+        .send(
+            2,
+            json!({"op":"send","sessionId":"ses_000001","input":{"turnId":"turn_000001","text":"Go"}}),
+        )
+        .await;
+    let events = daemon.turn(2).await;
+    assert_eq!(
+        events,
+        [EngineEvent::TurnEnd {
+            status: TurnStatus::Failed,
+            failure: Some(InferenceFailureMessage::UsageLimit {
+                resets_at: Some(NonNegInt::new(1_900_000_000_000).unwrap())
+            }),
+            continuation_ref: None,
+        }]
+    );
+}
+
+#[tokio::test]
+async fn inv_01_unknown_functions_and_bad_arguments_never_reach_the_gateway() {
+    let (endpoint, gateway_state) = gateway().await;
+    let (addr, bodies) = responses(vec![
+        vec![
+            json!({"type":"response.output_item.done","item":{"type":"function_call","call_id":"a","name":"shell","arguments":"{}"}}),
+            json!({"type":"response.output_item.done","item":{"type":"function_call","call_id":"b","name":"chum__status","arguments":"[1]"}}),
+            completed("r1", 1),
+        ],
+        vec![json!({"type":"response.completed","response":{"id":"r2"}})],
+    ])
+    .await;
+    let mut daemon = bridge(addr);
+    daemon.send(1, json!({"op":"start","spec":spec(&endpoint)})).await;
+    daemon.next().await;
+    daemon
+        .send(
+            2,
+            json!({"op":"send","sessionId":"ses_000001","input":{"turnId":"turn_000001","text":"Go"}}),
+        )
+        .await;
+    let events = daemon.turn(2).await;
+    let finished: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            EngineEvent::ToolActivity { ok: Some(ok), .. } => Some(*ok),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(finished, [false, false]);
+    assert!(gateway_state.calls.lock().unwrap().is_empty());
+    let input = bodies.lock().unwrap()[1]["input"].clone();
+    assert_eq!(input[4]["output"], "Unknown tool.");
+}
+
+#[tokio::test]
+async fn inv_05_the_gateway_rejects_a_session_without_its_token() {
+    let (mut endpoint, _) = gateway().await;
+    endpoint.token = Text::new("wrong-token-of-sixteen").unwrap();
+    let (addr, _) = responses(Vec::new()).await;
+    let mut daemon = bridge(addr);
+    daemon.send(1, json!({"op":"start","spec":spec(&endpoint)})).await;
+    assert!(
+        matches!(daemon.next().await.body, BridgeReply::Error { error } if error.code() == ErrorCode::Unavailable)
+    );
+}
+
+#[tokio::test]
+async fn e1_gateway_tools_whose_function_names_collide_refuse_the_session() {
+    let (addr, _) = responses(Vec::new()).await;
+    for (extra, ok) in [(vec!["mail.send_now"], true), (vec!["a.b__c", "a__b.c"], false)] {
+        let (endpoint, _) = gateway_with(extra).await;
+        let mut daemon = bridge(addr);
+        daemon.send(1, json!({"op":"start","spec":spec(&endpoint)})).await;
+        let started = matches!(daemon.next().await.body, BridgeReply::Ack {});
+        assert_eq!(started, ok);
+    }
+}

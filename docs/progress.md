@@ -1,6 +1,6 @@
 # Progress
 
-**Next step: continue S-081 on the existing local `m3` branch.** S-080 is complete. The bridge negotiates signed-out capabilities, and the extracted catalog client has passed synthetic tests. Production still starts with `DaemonOptions.engine = None`. The next implementation work is to complete the pinned harness extraction and demonstrate SC-27.
+**Next step: S-082 on the existing local `m3` branch.** S-081 is complete: the bridge runs headless turns through the extracted Responses path and the session gateway (SC-27, synthetic transcript). Production still starts with `DaemonOptions.engine = None`; S-082 has the daemon run the bridge.
 
 The owner settled effort routing in ADR-0037. Medium is the default and high is the ceiling. Runtime integration is due in S-084. Windows is primary and Linux is fully supported (D-27).
 
@@ -111,7 +111,8 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-081g | 5981883 | 2026-11-18 | Extracted subscription model discovery and account headers (ADR-0036). Five tests exercise the trusted client using synthetic credentials and a loopback server. Fifteen temporary mutations broke their intended tests. No live discovery has run. |
 | S-081h | c502d8b | 2026-11-18 | Catalog integration review exposed a disagreement between the existing effort-routing test and SC-31. A temporary strict-effort change failed the existing test and was restored. The pinned Windows PSEC SDK also linked into an AMD64 probe; native enforcement remains unverified. |
 | S-081i | c304f7b | 2026-11-18 | Recorded the owner’s effort policy in ADR-0037 and clarified SC-31. Product implementation resumes at S-081. |
-| S-081j | (this) | 2026-11-18 | Extracted the subscription Responses request and stream path: fixed endpoint, account headers, no service-tier field, bounded SSE decoding, content-free HTTP failure classes with reset and retry guidance. Loopback tests stream a synthetic response; 8 mutations killed. |
+| S-081j | f74684b | 2026-11-18 | Extracted the subscription Responses request and stream path: fixed endpoint, account headers, no service-tier field, bounded SSE decoding, content-free HTTP failure classes with reset and retry guidance. Loopback tests stream a synthetic response; 8 mutations killed. |
+| S-081 | (this) | 2026-11-18 | Headless turn loop in the bridge (ADR-0038): Responses sampling with follow-up after gateway calls, the session gateway's MCP tools as the only functions, interrupt, usage and limit reporting. SC-27 runs a synthetic transcript and a loopback gateway through the bridge's `serve`, with no `codex` executable; the binary stays signed out until S-084. The two synchronous bridge tests were ported to the async loop. 12 mutations killed (a survivor led to a function-name collision test). |
 
 ## Blocked
 | Step | Since | Reason and evidence | Unblocked by |
@@ -154,6 +155,7 @@ Native Windows worker enforcement still needs a Windows host for S-083/S-085. Th
 | 0035 | S-081a | Private length-prefixed UTF-8 frames with strict versions and request/turn correlation. |
 | 0036 | S-081g | Discover subscription model slugs and efforts through one authenticated HTTPS catalog endpoint. |
 | 0037 | S-081i | Default to medium and cap escalation at high. Automatic high may fall back to medium with a recorded reason. Missing required choices block. |
+| 0038 | S-081 | Headless turn loop: sampling with follow-up after gateway calls, gateway tools as the only functions, no provider continuation, limits in milliseconds. |
 
 ## Notes for the next session
 - Continue M3 exclusively on local `m3`, branched from `main` at `4d8fb29`. M1 and M2 are on `main`. Keep every other branch untouched. No push, publication or merge is authorized.

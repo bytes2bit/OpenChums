@@ -43,3 +43,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0035](0035-headless-bridge-framing.md) Bounded length-prefixed bridge frames and turn correlation | D-04, D-10 / S-081a | Default |
 | [0036](0036-subscription-model-catalog.md) Subscription model discovery | D-33, INV-05, E6 / S-081g | Default |
 | [0037](0037-medium-and-high-reasoning-effort.md) Medium by default and high for escalation | D-34, SC-28, SC-31 / S-081i | Settled (owner) |
+| [0038](0038-headless-turn-loop.md) The bridge's headless turn loop | D-04, E1, E4, E5 / S-081 | Default |

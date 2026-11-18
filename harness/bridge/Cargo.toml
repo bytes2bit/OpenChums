@@ -7,3 +7,12 @@ publish = false
 
 [dependencies]
 openchums-protocol = { path = "../../crates/protocol" }
+codex-api = { path = "../codex-api" }
+rmcp.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+codex-api = { path = "../codex-api", features = ["loopback"] }
+rmcp = { workspace = true, features = ["server", "transport-streamable-http-server"] }
+axum.workspace = true

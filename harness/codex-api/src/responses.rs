@@ -39,6 +39,8 @@ pub struct ResponsesStreamEvent {
 #[derive(Debug, PartialEq)]
 pub enum ResponseEvent {
     TextDelta(String),
+    /// A completed assistant message or reasoning item, as the provider sent it.
+    OutputItem(Value),
     FunctionCall {
         call_id: String,
         name: String,
@@ -77,14 +79,16 @@ impl ResponsesStreamEvent {
         let event = match kind {
             "response.output_text.delta" => ResponseEvent::TextDelta(required(value, "delta")?),
             "response.output_item.done" => {
-                let item = &value["item"];
+                let item = &mut value["item"];
                 match item["type"].as_str().ok_or(InvalidResponse)? {
                     "function_call" => ResponseEvent::FunctionCall {
                         call_id: required(item, "call_id")?,
                         name: required(item, "name")?,
                         arguments: required(item, "arguments")?,
                     },
-                    // Text was streamed separately. Other item types are never dispatched.
+                    // Kept for replay within the turn; their text was streamed separately.
+                    "message" | "reasoning" => ResponseEvent::OutputItem(item.take()),
+                    // Hosted and local tool items are never dispatched.
                     _ => return Ok(None),
                 }
             }
@@ -198,8 +202,20 @@ mod tests {
                 arguments: "{}".into()
             })
         );
-        value["item"]["type"] = json!("local_shell_call");
-        assert_eq!(decode(value).unwrap(), None);
+        value["item"]["type"] = json!("reasoning");
+        assert!(matches!(
+            decode(value.clone()).unwrap(),
+            Some(ResponseEvent::OutputItem(_))
+        ));
+        for kind in [
+            "local_shell_call",
+            "custom_tool_call",
+            "web_search_call",
+            "mcp_call",
+        ] {
+            value["item"]["type"] = json!(kind);
+            assert_eq!(decode(value.clone()).unwrap(), None);
+        }
     }
 
     #[test]

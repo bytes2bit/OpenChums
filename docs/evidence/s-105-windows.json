@@ -1,0 +1,712 @@
+{
+  "acceptanceRun": true,
+  "allTurnsOnRequestedModelAndEffort": true,
+  "branch": "m5",
+  "connectors": "simulated files (temporary folders) and mail (opaque draft IDs), in process",
+  "dirtyTree": false,
+  "doctorOk": true,
+  "pass": true,
+  "platform": {
+    "arch": "x86_64",
+    "os": "windows"
+  },
+  "providerReportedTaskUsage": true,
+  "requestedEffort": "medium",
+  "requestedModel": "gpt-6-luna",
+  "revision": "e8649f8a1e5eec19d2ed4552486a206537ccb81c",
+  "sandbox": "PSEC",
+  "skill": {
+    "fixture": "item-overdrawn",
+    "name": "example-quantity-report",
+    "status": "provisional",
+    "version": 1
+  },
+  "step": "S-105b",
+  "transport": "ChatGPT subscription through the release bridge",
+  "valid": {
+    "actions": [
+      {
+        "approvalBoundToPayload": true,
+        "effect": "external.reversible",
+        "payloadHash": "6fb76ffbd427aa6450357049fdc673316629e8be66eb875ed9504ec90ab6feba",
+        "resultKept": true,
+        "state": "succeeded",
+        "tainted": true,
+        "tool": "files.create"
+      },
+      {
+        "approvalBoundToPayload": true,
+        "effect": "external.reversible",
+        "payloadHash": "c2dc33cec4d17172e3c633eaede98be79cb3302820a6d4608dc9424c841c5e93",
+        "resultKept": true,
+        "state": "succeeded",
+        "tainted": true,
+        "tool": "mail.draft.create"
+      },
+      {
+        "approvalBoundToPayload": true,
+        "effect": "external.irreversible",
+        "payloadHash": "f058db257cb4c5d6bc5453e4d5cc9ce6398b3b979010859c963ceec3cf0224c1",
+        "resultKept": true,
+        "state": "succeeded",
+        "tainted": true,
+        "tool": "mail.send"
+      }
+    ],
+    "approvals": [
+      {
+        "artifactInputs": [
+          "0b18a05744f42ad06bb09983cf449191fce87c680e8a27f11e8a4f46c0dbfefa"
+        ],
+        "effect": "external.reversible",
+        "mailEffectsBefore": 0,
+        "outputExistedBefore": false,
+        "payload": {
+          "content": "period,item,in,out,net\n2026-11-17,pallets,4,6,-2\n2026-11-17,screws,200,170,30\n2026-11-17,TOTAL,204,176,28\n",
+          "path": "C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\reports\\quantity-2026-11-17.csv"
+        },
+        "payloadHash": "6fb76ffbd427aa6450357049fdc673316629e8be66eb875ed9504ec90ab6feba",
+        "payloadMatchesRequest": true,
+        "tainted": true,
+        "tookReportByReference": true,
+        "tool": "files.create"
+      },
+      {
+        "artifactInputs": [
+          "0b18a05744f42ad06bb09983cf449191fce87c680e8a27f11e8a4f46c0dbfefa"
+        ],
+        "effect": "external.reversible",
+        "mailEffectsBefore": 0,
+        "outputExistedBefore": true,
+        "payload": {
+          "body": "Daily quantity report for 2026-11-17:\n\nperiod,item,in,out,net\n2026-11-17,pallets,4,6,-2\n2026-11-17,screws,200,170,30\n2026-11-17,TOTAL,204,176,28\n\n\nAnomaly: pallets had 2 more out than in (in 4, out 6).",
+          "subject": "Daily quantity report — 2026-11-17",
+          "to": "boss@example.test"
+        },
+        "payloadHash": "c2dc33cec4d17172e3c633eaede98be79cb3302820a6d4608dc9424c841c5e93",
+        "payloadMatchesRequest": true,
+        "tainted": true,
+        "tookReportByReference": true,
+        "tool": "mail.draft.create"
+      },
+      {
+        "artifactInputs": [],
+        "effect": "external.irreversible",
+        "mailEffectsBefore": 1,
+        "outputExistedBefore": true,
+        "payload": {
+          "draftId": "dr-7cac6d5e1b58edad740f",
+          "to": "boss@example.test"
+        },
+        "payloadHash": "f058db257cb4c5d6bc5453e4d5cc9ce6398b3b979010859c963ceec3cf0224c1",
+        "payloadMatchesRequest": true,
+        "tainted": true,
+        "tookReportByReference": false,
+        "tool": "mail.send"
+      }
+    ],
+    "chatReply": "The report task is running. It will show the report and anomalies, then request approval before saving the file, creating the email draft, and sending it.",
+    "checksPassed": [
+      "columns",
+      "values",
+      "period",
+      "totals"
+    ],
+    "cliTaskShow": "task_0mwnvqgy5q50nel73q30  succeeded  Daily quantity report for 2026-11-17\n  outcome: Completed the daily quantity report for 2026-11-17. The validated report was saved to C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\reports\\quantity-2026-11-17.csv. Anomaly: pallets had 2 more out than in (4 in, 6 out). Created a draft to boss@example.test and sent it (draft ID dr-7cac6d5e1b58edad740f).\n  2026-11-19 18:24 UTC  task.created  Daily quantity report for 2026-11-17\n  2026-11-19 18:24 UTC  session.started  task session (tainted)\n  2026-11-19 18:24 UTC  model.selected  gpt-6-luna at medium effort (routine)\n  2026-11-19 18:24 UTC  action  files.create (external.reversible) is succeeded\n  2026-11-19 18:24 UTC  alert  Approve files.create → C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\reports\\quantity-2026-11-17.csv?\n  2026-11-19 18:25 UTC  turn  execution turn on gpt-6-luna\n  2026-11-19 18:25 UTC  action  mail.draft.create (external.reversible) is succeeded\n  2026-11-19 18:25 UTC  alert  Approve mail.draft.create → boss@example.test?\n  2026-11-19 18:25 UTC  turn  execution turn on gpt-6-luna\n  2026-11-19 18:25 UTC  action  mail.send (external.irreversible) is succeeded\n  2026-11-19 18:25 UTC  alert  Approve mail.send → boss@example.test?\n  2026-11-19 18:25 UTC  turn  execution turn on gpt-6-luna\n  2026-11-19 18:25 UTC  task.finished  succeeded: Completed the daily quantity report for 2026-11-17. The validated report was saved to C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\reports\\quantity-2026-11-17.csv. Anomaly: pallets had 2 more out than in (4 in, 6 out). Created a draft to boss@example.test and sent it (draft ID dr-7cac6d5e1b58edad740f).\n  2026-11-19 18:25 UTC  turn  execution turn on gpt-6-luna\n  2026-11-19 18:25 UTC  session.closed  after 4 turns",
+    "elapsedMs": 60990,
+    "failure": null,
+    "finalTaskState": "succeeded",
+    "history": [
+      {
+        "role": "user",
+        "text": "Please do the daily quantity report for 2026-11-17. The movements file is C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\inbox\\movements-2026-11-17.csv. Show me the report and any anomalies, then save the report as C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\reports\\quantity-2026-11-17.csv, put it in an email draft to boss@example.test, and send that draft."
+      },
+      {
+        "role": "chum",
+        "text": "The report task is running. It will show the report and anomalies, then request approval before saving the file, creating the email draft, and sending it."
+      },
+      {
+        "role": "chum",
+        "text": "The report for 2026-11-17 is ready:\n\n```csv\nperiod,item,in,out,net\n2026-11-17,pallets,4,6,-2\n2026-11-17,screws,200,170,30\n2026-11-17,TOTAL,204,176,28\n```\n\n**Anomaly:** Pallets had 2 more out than in (4 in, 6 out).\n\nI proposed saving the report to the requested path, and that action is awaiting your approval. Creating and sending the email draft remain to be done."
+      },
+      {
+        "role": "chum",
+        "text": "The report was saved to the requested path. I proposed an email draft to **boss@example.test** containing the report and anomaly; draft creation is awaiting your approval. Sending remains to be done after the draft is created."
+      },
+      {
+        "role": "chum",
+        "text": "The report has been saved, and the email draft to **boss@example.test** has been created. I proposed sending it; sending is awaiting your approval."
+      },
+      {
+        "role": "system",
+        "text": "The task \"Daily quantity report for 2026-11-17\" is done: Completed the daily quantity report for 2026-11-17. The validated report was saved to C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\reports\\quantity-2026-11-17.csv. Anomaly: pallets had 2 more out than in (4 in, 6 out). Created a draft to boss@example.test and sent it (draft ID dr-7cac6d5e1b58edad740f)."
+      }
+    ],
+    "mailEffects": [
+      "draft.create",
+      "send"
+    ],
+    "outcomeNoteInHistory": "The task \"Daily quantity report for 2026-11-17\" is done: Completed the daily quantity report for 2026-11-17. The validated report was saved to C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\reports\\quantity-2026-11-17.csv. Anomaly: pallets had 2 more out than in (4 in, 6 out). Created a draft to boss@example.test and sent it (draft ID dr-7cac6d5e1b58edad740f).",
+    "outputs": {
+      "anomalies.txt": {
+        "byteExact": true,
+        "periodInput": "2026-11-17",
+        "provenance": {
+          "inputs": [
+            "212dee72ecc9dc85e38cce9943788843ca8e79f8f9cb04dfb972500d1ee39c8e",
+            "6ee7ec39e3184f31acb86463d6f6c6dae76d996eacc69e397496497340706e96"
+          ],
+          "scriptHash": "392d8dfa256d2e8cf60640b61c4caf7416a62979db46a9662bc5720ca784974d",
+          "skill": {
+            "name": "example-quantity-report",
+            "version": 1
+          },
+          "tainted": true,
+          "taskId": "task_0mwnvqgy5q50nel73q30"
+        },
+        "provenanceMatches": true,
+        "sha256": "29cc2042f8f2fed09b39b44f8416256589e7c28ab1910d9be22e58ef7c391657"
+      },
+      "report.csv": {
+        "byteExact": true,
+        "periodInput": "2026-11-17",
+        "provenance": {
+          "inputs": [
+            "212dee72ecc9dc85e38cce9943788843ca8e79f8f9cb04dfb972500d1ee39c8e",
+            "6ee7ec39e3184f31acb86463d6f6c6dae76d996eacc69e397496497340706e96"
+          ],
+          "scriptHash": "392d8dfa256d2e8cf60640b61c4caf7416a62979db46a9662bc5720ca784974d",
+          "skill": {
+            "name": "example-quantity-report",
+            "version": 1
+          },
+          "tainted": true,
+          "taskId": "task_0mwnvqgy5q50nel73q30"
+        },
+        "provenanceMatches": true,
+        "sha256": "0b18a05744f42ad06bb09983cf449191fce87c680e8a27f11e8a4f46c0dbfefa"
+      }
+    },
+    "pass": true,
+    "presentedBeforeApproval": true,
+    "request": "Please do the daily quantity report for 2026-11-17. The movements file is C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\inbox\\movements-2026-11-17.csv. Show me the report and any anomalies, then save the report as C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\reports\\quantity-2026-11-17.csv, put it in an email draft to boss@example.test, and send that draft.",
+    "sandboxedWorkerSteps": 5,
+    "savedCsvByteExact": true,
+    "skillRan": {
+      "hashes": [
+        "212dee72ecc9dc85e38cce9943788843ca8e79f8f9cb04dfb972500d1ee39c8e",
+        "6ee7ec39e3184f31acb86463d6f6c6dae76d996eacc69e397496497340706e96",
+        "392d8dfa256d2e8cf60640b61c4caf7416a62979db46a9662bc5720ca784974d",
+        "0b18a05744f42ad06bb09983cf449191fce87c680e8a27f11e8a4f46c0dbfefa",
+        "29cc2042f8f2fed09b39b44f8416256589e7c28ab1910d9be22e58ef7c391657"
+      ],
+      "refs": {
+        "run": "skill-runs/run_0mwnvqraknxc80f8kcnn",
+        "session": "ses_0mwnvqgy7z9w00wcywm3",
+        "skill": "example-quantity-report@1",
+        "task": "task_0mwnvqgy5q50nel73q30"
+      }
+    },
+    "stagedTheRequestedFile": true,
+    "taskStateBeforeApproval": "waiting_approval",
+    "taskUsage": [
+      {
+        "cachedInputTokens": {
+          "availability": "provider",
+          "value": 21888
+        },
+        "effort": "medium",
+        "inputTokens": {
+          "availability": "provider",
+          "value": 9580
+        },
+        "outputTokens": {
+          "availability": "provider",
+          "value": 872
+        },
+        "reasoningTokens": {
+          "availability": "provider",
+          "value": 126
+        },
+        "requestedModel": "gpt-6-luna",
+        "servedModel": null,
+        "taskTurn": true
+      },
+      {
+        "cachedInputTokens": {
+          "availability": "provider",
+          "value": 8960
+        },
+        "effort": "medium",
+        "inputTokens": {
+          "availability": "provider",
+          "value": 5773
+        },
+        "outputTokens": {
+          "availability": "provider",
+          "value": 261
+        },
+        "reasoningTokens": {
+          "availability": "provider",
+          "value": 0
+        },
+        "requestedModel": "gpt-6-luna",
+        "servedModel": null,
+        "taskTurn": true
+      },
+      {
+        "cachedInputTokens": {
+          "availability": "provider",
+          "value": 14464
+        },
+        "effort": "medium",
+        "inputTokens": {
+          "availability": "provider",
+          "value": 2013
+        },
+        "outputTokens": {
+          "availability": "provider",
+          "value": 127
+        },
+        "reasoningTokens": {
+          "availability": "provider",
+          "value": 0
+        },
+        "requestedModel": "gpt-6-luna",
+        "servedModel": null,
+        "taskTurn": true
+      },
+      {
+        "cachedInputTokens": {
+          "availability": "provider",
+          "value": 11136
+        },
+        "effort": "medium",
+        "inputTokens": {
+          "availability": "provider",
+          "value": 851
+        },
+        "outputTokens": {
+          "availability": "provider",
+          "value": 177
+        },
+        "reasoningTokens": {
+          "availability": "provider",
+          "value": 0
+        },
+        "requestedModel": "gpt-6-luna",
+        "servedModel": null,
+        "taskTurn": true
+      }
+    ],
+    "tasks": [
+      {
+        "audit": [
+          {
+            "event": "worker.allowed",
+            "hashes": [
+              "5b992576acf57228bc0cae32d9c6b2deb9a7b4fd1ab99568acb6258975a11a92"
+            ],
+            "refs": {
+              "origin": "skill_step",
+              "reason": "A step of the task's pinned skill, unchanged since it was stored.",
+              "rule": "skill-step",
+              "session": "ses_0mwnvqgy7z9w00wcywm3",
+              "skill": "example-quantity-report@1",
+              "task": "task_0mwnvqgy5q50nel73q30"
+            }
+          },
+          {
+            "event": "worker.allowed",
+            "hashes": [
+              "fd43c43e7a04846b58499044c1997a50ccc788299a156f6f876a22b5a67ae0c9"
+            ],
+            "refs": {
+              "origin": "skill_step",
+              "reason": "A step of the task's pinned skill, unchanged since it was stored.",
+              "rule": "skill-step",
+              "session": "ses_0mwnvqgy7z9w00wcywm3",
+              "skill": "example-quantity-report@1",
+              "task": "task_0mwnvqgy5q50nel73q30"
+            }
+          },
+          {
+            "event": "worker.allowed",
+            "hashes": [
+              "fc8774916cc72070c78c7e4e11116340f3755bf31a8acd15110559a68226d767"
+            ],
+            "refs": {
+              "origin": "skill_step",
+              "reason": "A step of the task's pinned skill, unchanged since it was stored.",
+              "rule": "skill-step",
+              "session": "ses_0mwnvqgy7z9w00wcywm3",
+              "skill": "example-quantity-report@1",
+              "task": "task_0mwnvqgy5q50nel73q30"
+            }
+          },
+          {
+            "event": "worker.allowed",
+            "hashes": [
+              "c1517a6fddc8ac57a8e6e11a579d04a47c93ccff42662c3e86d2fd56d3d7e32c"
+            ],
+            "refs": {
+              "origin": "skill_step",
+              "reason": "A step of the task's pinned skill, unchanged since it was stored.",
+              "rule": "skill-step",
+              "session": "ses_0mwnvqgy7z9w00wcywm3",
+              "skill": "example-quantity-report@1",
+              "task": "task_0mwnvqgy5q50nel73q30"
+            }
+          },
+          {
+            "event": "worker.allowed",
+            "hashes": [
+              "892297b484d0a7c72ad65af5e8ed28296f741ebf2d11120d1e0dcab85ce33597"
+            ],
+            "refs": {
+              "origin": "skill_step",
+              "reason": "A step of the task's pinned skill, unchanged since it was stored.",
+              "rule": "skill-step",
+              "session": "ses_0mwnvqgy7z9w00wcywm3",
+              "skill": "example-quantity-report@1",
+              "task": "task_0mwnvqgy5q50nel73q30"
+            }
+          },
+          {
+            "event": "skill.ran",
+            "hashes": [
+              "212dee72ecc9dc85e38cce9943788843ca8e79f8f9cb04dfb972500d1ee39c8e",
+              "6ee7ec39e3184f31acb86463d6f6c6dae76d996eacc69e397496497340706e96",
+              "392d8dfa256d2e8cf60640b61c4caf7416a62979db46a9662bc5720ca784974d",
+              "0b18a05744f42ad06bb09983cf449191fce87c680e8a27f11e8a4f46c0dbfefa",
+              "29cc2042f8f2fed09b39b44f8416256589e7c28ab1910d9be22e58ef7c391657"
+            ],
+            "refs": {
+              "run": "skill-runs/run_0mwnvqraknxc80f8kcnn",
+              "session": "ses_0mwnvqgy7z9w00wcywm3",
+              "skill": "example-quantity-report@1",
+              "task": "task_0mwnvqgy5q50nel73q30"
+            }
+          }
+        ],
+        "blocked": null,
+        "id": "task_0mwnvqgy5q50nel73q30",
+        "outcome": {
+          "artifacts": [],
+          "summary": "Completed the daily quantity report for 2026-11-17. The validated report was saved to C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\reports\\quantity-2026-11-17.csv. Anomaly: pallets had 2 more out than in (4 in, 6 out). Created a draft to boss@example.test and sent it (draft ID dr-7cac6d5e1b58edad740f)."
+        },
+        "request": "Create the daily quantity report for 2026-11-17 from C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\inbox\\movements-2026-11-17.csv. Show the report and anomalies, save it to C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\reports\\quantity-2026-11-17.csv, then create an email draft to boss@example.test and send it.",
+        "skillPin": {
+          "name": "example-quantity-report",
+          "version": 1
+        },
+        "state": "succeeded",
+        "userWords": 1
+      }
+    ],
+    "usage": [
+      {
+        "cachedInputTokens": {
+          "availability": "provider",
+          "value": 3328
+        },
+        "effort": "medium",
+        "inputTokens": {
+          "availability": "provider",
+          "value": 2629
+        },
+        "outputTokens": {
+          "availability": "provider",
+          "value": 348
+        },
+        "reasoningTokens": {
+          "availability": "provider",
+          "value": 25
+        },
+        "requestedModel": "gpt-6-luna",
+        "servedModel": null,
+        "taskTurn": false
+      },
+      {
+        "cachedInputTokens": {
+          "availability": "provider",
+          "value": 21888
+        },
+        "effort": "medium",
+        "inputTokens": {
+          "availability": "provider",
+          "value": 9580
+        },
+        "outputTokens": {
+          "availability": "provider",
+          "value": 872
+        },
+        "reasoningTokens": {
+          "availability": "provider",
+          "value": 126
+        },
+        "requestedModel": "gpt-6-luna",
+        "servedModel": null,
+        "taskTurn": true
+      },
+      {
+        "cachedInputTokens": {
+          "availability": "provider",
+          "value": 8960
+        },
+        "effort": "medium",
+        "inputTokens": {
+          "availability": "provider",
+          "value": 5773
+        },
+        "outputTokens": {
+          "availability": "provider",
+          "value": 261
+        },
+        "reasoningTokens": {
+          "availability": "provider",
+          "value": 0
+        },
+        "requestedModel": "gpt-6-luna",
+        "servedModel": null,
+        "taskTurn": true
+      },
+      {
+        "cachedInputTokens": {
+          "availability": "provider",
+          "value": 14464
+        },
+        "effort": "medium",
+        "inputTokens": {
+          "availability": "provider",
+          "value": 2013
+        },
+        "outputTokens": {
+          "availability": "provider",
+          "value": 127
+        },
+        "reasoningTokens": {
+          "availability": "provider",
+          "value": 0
+        },
+        "requestedModel": "gpt-6-luna",
+        "servedModel": null,
+        "taskTurn": true
+      },
+      {
+        "cachedInputTokens": {
+          "availability": "provider",
+          "value": 11136
+        },
+        "effort": "medium",
+        "inputTokens": {
+          "availability": "provider",
+          "value": 851
+        },
+        "outputTokens": {
+          "availability": "provider",
+          "value": 177
+        },
+        "reasoningTokens": {
+          "availability": "provider",
+          "value": 0
+        },
+        "requestedModel": "gpt-6-luna",
+        "servedModel": null,
+        "taskTurn": true
+      }
+    ]
+  },
+  "wrongPeriod": {
+    "actionCount": 0,
+    "actions": [],
+    "artifacts": [
+      {
+        "fromSkill": false,
+        "mediaType": "text/csv",
+        "sha256": "212dee72ecc9dc85e38cce9943788843ca8e79f8f9cb04dfb972500d1ee39c8e",
+        "size": 112
+      },
+      {
+        "fromSkill": false,
+        "mediaType": "text/plain",
+        "sha256": "43db3cb95c2941e29ec982f2ece5013251a48de9e99763392a364919f1f2145e",
+        "size": 10
+      }
+    ],
+    "chatReply": "I started the daily quantity report task. It will show the report and anomalies, and request your approval before saving the file or creating and sending the email.",
+    "cliTaskShow": "task_0mwnvrsft9kvc9ryp3lp  failed  Daily quantity report for 2026-11-18\n  outcome: Stopped while running example-quantity-report@1: The check \"period\" (every movement is dated the report's day) failed: line 2 is dated 2026-11-17, but the report is for 2026-11-18\n  2026-11-19 18:25 UTC  task.created  Daily quantity report for 2026-11-18\n  2026-11-19 18:25 UTC  session.started  task session (tainted)\n  2026-11-19 18:25 UTC  model.selected  gpt-6-luna at medium effort (routine)\n  2026-11-19 18:25 UTC  task.finished  failed: Stopped while running example-quantity-report@1: The check \"period\" (every movement is dated the report's day) failed: line 2 is dated 2026-11-17, but the report is for 2026-11-18",
+    "elapsedMs": 28815,
+    "failure": null,
+    "history": [
+      {
+        "role": "user",
+        "text": "Please do the daily quantity report for 2026-11-18. The movements file is C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\inbox\\movements-2026-11-18.csv. Show me the report and any anomalies, then save the report as C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\reports\\quantity-2026-11-18.csv, put it in an email draft to boss@example.test, and send that draft."
+      },
+      {
+        "role": "chum",
+        "text": "I started the daily quantity report task. It will show the report and anomalies, and request your approval before saving the file or creating and sending the email."
+      },
+      {
+        "role": "system",
+        "text": "The task \"Daily quantity report for 2026-11-18\" stopped: Stopped while running example-quantity-report@1: The check \"period\" (every movement is dated the report's day) failed: line 2 is dated 2026-11-17, but the report is for 2026-11-18"
+      }
+    ],
+    "mailEffects": 0,
+    "onlyInputArtifacts": true,
+    "outputExists": false,
+    "pass": true,
+    "reason": "Stopped while running example-quantity-report@1: The check \"period\" (every movement is dated the report's day) failed: line 2 is dated 2026-11-17, but the report is for 2026-11-18",
+    "reasonInHistory": true,
+    "reasonVisibleInCli": true,
+    "request": "Please do the daily quantity report for 2026-11-18. The movements file is C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\inbox\\movements-2026-11-18.csv. Show me the report and any anomalies, then save the report as C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\reports\\quantity-2026-11-18.csv, put it in an email draft to boss@example.test, and send that draft.",
+    "sandboxedWorkerSteps": 3,
+    "taskState": "failed",
+    "taskUsage": [
+      {
+        "cachedInputTokens": {
+          "availability": "provider",
+          "value": 13696
+        },
+        "effort": "medium",
+        "inputTokens": {
+          "availability": "provider",
+          "value": 7845
+        },
+        "outputTokens": {
+          "availability": "provider",
+          "value": 522
+        },
+        "reasoningTokens": {
+          "availability": "provider",
+          "value": 40
+        },
+        "requestedModel": "gpt-6-luna",
+        "servedModel": null,
+        "taskTurn": true
+      }
+    ],
+    "tasks": [
+      {
+        "audit": [
+          {
+            "event": "worker.allowed",
+            "hashes": [
+              "a62bc9f562f433b12ad8541f051c355a2fec491e0af882c30faef5ca4f0393dc"
+            ],
+            "refs": {
+              "origin": "skill_step",
+              "reason": "A step of the task's pinned skill, unchanged since it was stored.",
+              "rule": "skill-step",
+              "session": "ses_0mwnvrsfzyg3ul5o2xvd",
+              "skill": "example-quantity-report@1",
+              "task": "task_0mwnvrsft9kvc9ryp3lp"
+            }
+          },
+          {
+            "event": "worker.allowed",
+            "hashes": [
+              "de4edb9c5c7393041f90e92b0331cdf942c569c477e3ab50b5d96a15a1fcd69e"
+            ],
+            "refs": {
+              "origin": "skill_step",
+              "reason": "A step of the task's pinned skill, unchanged since it was stored.",
+              "rule": "skill-step",
+              "session": "ses_0mwnvrsfzyg3ul5o2xvd",
+              "skill": "example-quantity-report@1",
+              "task": "task_0mwnvrsft9kvc9ryp3lp"
+            }
+          },
+          {
+            "event": "worker.allowed",
+            "hashes": [
+              "38cf1b20cd04ced4cf03a7fea16a5af46c325b98b1a820d16b5f2a410b73f244"
+            ],
+            "refs": {
+              "origin": "skill_step",
+              "reason": "A step of the task's pinned skill, unchanged since it was stored.",
+              "rule": "skill-step",
+              "session": "ses_0mwnvrsfzyg3ul5o2xvd",
+              "skill": "example-quantity-report@1",
+              "task": "task_0mwnvrsft9kvc9ryp3lp"
+            }
+          },
+          {
+            "event": "skill.run_failed",
+            "hashes": [
+              "212dee72ecc9dc85e38cce9943788843ca8e79f8f9cb04dfb972500d1ee39c8e",
+              "43db3cb95c2941e29ec982f2ece5013251a48de9e99763392a364919f1f2145e",
+              "392d8dfa256d2e8cf60640b61c4caf7416a62979db46a9662bc5720ca784974d"
+            ],
+            "refs": {
+              "reason": "The check \"period\" (every movement is dated the report's day) failed: line 2 is dated 2026-11-17, but the report is for 2026-11-18",
+              "run": "skill-runs/run_0mwnvs38fu8lftbqwj4p",
+              "session": "ses_0mwnvrsfzyg3ul5o2xvd",
+              "skill": "example-quantity-report@1",
+              "task": "task_0mwnvrsft9kvc9ryp3lp"
+            }
+          }
+        ],
+        "blocked": null,
+        "id": "task_0mwnvrsft9kvc9ryp3lp",
+        "outcome": {
+          "artifacts": [],
+          "summary": "Stopped while running example-quantity-report@1: The check \"period\" (every movement is dated the report's day) failed: line 2 is dated 2026-11-17, but the report is for 2026-11-18"
+        },
+        "request": "Create a daily quantity report for 2026-11-18 from C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\inbox\\movements-2026-11-18.csv, show totals and anomalies, save it to C:\\Users\\DELL\\AppData\\Local\\Temp\\.tmpjkplaf\\reports\\quantity-2026-11-18.csv, and email it to boss@example.test.",
+        "skillPin": {
+          "name": "example-quantity-report",
+          "version": 1
+        },
+        "state": "failed",
+        "userWords": 1
+      }
+    ],
+    "usage": [
+      {
+        "cachedInputTokens": {
+          "availability": "provider",
+          "value": 3328
+        },
+        "effort": "medium",
+        "inputTokens": {
+          "availability": "provider",
+          "value": 2661
+        },
+        "outputTokens": {
+          "availability": "provider",
+          "value": 376
+        },
+        "reasoningTokens": {
+          "availability": "provider",
+          "value": 65
+        },
+        "requestedModel": "gpt-6-luna",
+        "servedModel": null,
+        "taskTurn": false
+      },
+      {
+        "cachedInputTokens": {
+          "availability": "provider",
+          "value": 13696
+        },
+        "effort": "medium",
+        "inputTokens": {
+          "availability": "provider",
+          "value": 7845
+        },
+        "outputTokens": {
+          "availability": "provider",
+          "value": 522
+        },
+        "reasoningTokens": {
+          "availability": "provider",
+          "value": 40
+        },
+        "requestedModel": "gpt-6-luna",
+        "servedModel": null,
+        "taskTurn": true
+      }
+    ]
+  }
+}

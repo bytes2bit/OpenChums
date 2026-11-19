@@ -243,6 +243,7 @@ Source inspection/extraction feasibility may run earlier as a bounded spike, but
 | S-105b | The opt-in live acceptance runner `crates/cli/tests/live_m5.rs`. | Inert without `OPENCHUMS_LIVE_ENGINE=1`. It checks every card's payload before approving it and writes credential-free evidence. | §16, ADR-0057 |
 | S-105c | Run the live acceptance on the ChatGPT subscription at a clean revision and record the evidence. | The valid request presents the report and passes three separate approvals. The wrong period fails at the period check with no publication. `cargo xtask check` passes on the same revision. | §14.1, §16, ADR-0057 |
 | S-105d | The live runner can compare another base model. | `OPENCHUMS_LIVE_MODEL` marks the run as a diagnostic, not the acceptance; each case records its elapsed time. | §16, ADR-0057 |
+| S-105e | Rerun both live cases on the revision with S-102i to S-102m and record them, with the owner's Sol comparison. | Luna passes both cases where `cargo xtask check` passes; the Sol run is recorded as a diagnostic. | §14.1, §16, ADR-0057 |
 
 The user's real report is an optional deployment through learning or skill import (M6), with authorized connectors as needed. Use of employer data remains subject to D-22.
 

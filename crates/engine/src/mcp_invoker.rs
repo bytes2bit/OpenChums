@@ -11,8 +11,12 @@ use std::sync::Arc;
 pub type GatewayClient = rmcp::service::RunningService<rmcp::RoleClient, ClientConfig>;
 /// The caller owns the returned MCP client's lifecycle and closes it with `cancel`.
 pub async fn connect_gateway(spec: &SessionSpec) -> openchums_core::PortResult<GatewayClient> {
-    let config = StreamableHttpClientTransportConfig::with_uri(spec.gateway.url.clone())
-        .auth_header(spec.gateway.token.to_string());
+    let gateway = spec.gateway.as_ref().ok_or_else(|| {
+        ErrorEnvelope::new(ErrorCode::FailedPrecondition, "This session has no gateway.")
+            .expect("static error")
+    })?;
+    let config = StreamableHttpClientTransportConfig::with_uri(gateway.url.clone())
+        .auth_header(gateway.token.to_string());
     let transport = StreamableHttpClientTransport::with_client(reqwest::Client::new(), config);
     ClientConfig::new(
         ClientCapabilities::default(),

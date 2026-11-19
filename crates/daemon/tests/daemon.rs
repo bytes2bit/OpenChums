@@ -170,12 +170,9 @@ async fn with_an_engine_the_daemon_runs_sessions_in_their_own_workspace_and_gate
         .await
         .unwrap();
     let spec = specs.lock().unwrap()[0].clone();
-    assert!(
-        spec.gateway.url.starts_with(d.gateway.url()),
-        "{}",
-        spec.gateway.url
-    );
-    assert!(spec.gateway.url.ends_with(s.id.as_str()));
+    let gateway = spec.gateway.as_ref().expect("a conversation has a gateway");
+    assert!(gateway.url.starts_with(d.gateway.url()), "{}", gateway.url);
+    assert!(gateway.url.ends_with(s.id.as_str()));
     let workspace = std::path::PathBuf::from(spec.workspace_dir.as_str());
     assert!(workspace.is_dir());
     assert!(workspace.starts_with(d.home.chums.join("chum_000001")));

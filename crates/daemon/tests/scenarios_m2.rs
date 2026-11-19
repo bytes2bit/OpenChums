@@ -817,7 +817,8 @@ async fn sc_06_a_session_reaches_external_effects_only_through_the_gateway() {
             "workspaceDir"
         ]
     );
-    assert!(spec.gateway.url.as_str().starts_with("http://127.0.0.1:"));
+    let gateway = spec.gateway.as_ref().expect("a task has a gateway");
+    assert!(gateway.url.starts_with("http://127.0.0.1:"));
     let workspace =
         w.l.daemon
             .home
@@ -846,7 +847,7 @@ async fn sc_06_a_session_reaches_external_effects_only_through_the_gateway() {
     );
 
     // The session's token is no client credential and no connector credential.
-    let as_client = openchums_client_sdk::Client::connect(&w.l.url(), spec.gateway.token.as_str()).await;
+    let as_client = openchums_client_sdk::Client::connect(&w.l.url(), gateway.token.as_str()).await;
     assert!(matches!(as_client, Err(ClientError::Connect(_))));
     let emit = w.l.daemon.events.register(Arc::new(
         serde_json::from_value(json!({"manifestVersion": 1, "id": "mail", "name": "Mail",
@@ -857,7 +858,7 @@ async fn sc_06_a_session_reaches_external_effects_only_through_the_gateway() {
     ));
     let injected = reqwest::Client::new()
         .post(&emit.url)
-        .bearer_auth(spec.gateway.token.as_str())
+        .bearer_auth(gateway.token.as_str())
         .json(&json!({"events": [{"type": "message.received", "externalId": "x", "payload": {}}]}))
         .send()
         .await

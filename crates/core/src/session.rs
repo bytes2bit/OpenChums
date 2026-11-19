@@ -324,9 +324,24 @@ pub fn session_context_packet(c: &SessionContext<'_>, budgets: ContextBudgets) -
         .collect();
     let inputs = ContextInputs {
         session_kind: c.session.kind,
-        instructions: ContextInstructions {
-            version: SESSION_INSTRUCTIONS_VERSION.into(),
-            text: SESSION_INSTRUCTIONS.into(),
+        instructions: if c.session.kind == SessionKind::Learning {
+            ContextInstructions {
+                version: format!("{SESSION_INSTRUCTIONS_VERSION}/learning-1"),
+                text: format!(
+                    "{SESSION_INSTRUCTIONS}\n\n{}",
+                    concat!(
+                        "You are in a learning session. Acknowledge when the lesson starts. Establish the goal, ",
+                        "scope and expected results of one routine. Ask targeted questions and work through ",
+                        "representative examples with the user. Use lesson messages to understand future work. ",
+                        "Start an existing skill task only when the user asks to run it.",
+                    )
+                ),
+            }
+        } else {
+            ContextInstructions {
+                version: SESSION_INSTRUCTIONS_VERSION.into(),
+                text: SESSION_INSTRUCTIONS.into(),
+            }
         },
         tool_schemas,
         tools_listed_separately: true,

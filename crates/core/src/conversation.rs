@@ -1,6 +1,6 @@
 //! Conversation rules (SPEC §7.3, ADR-0028): what a user message asks for, which parked lesson it names,
 //! the status answer read from the store, which stored user messages a session has not answered yet, and
-//! the prompt that hands them over. Plain code (INV-15): no model reads a message to route it.
+//! the prompt that hands them over. Only ambiguous teaching candidates need model inference.
 use crate::{ActivityKind, ChumStatus, TASK_CONTINUE_PROMPT};
 use openchums_protocol::*;
 
@@ -15,6 +15,10 @@ pub enum MessageIntent {
     PauseLesson,
     /// "By the way, …": an explicit change of subject.
     TopicChange,
+    /// "Let me teach you …": start a learning session.
+    StartLesson,
+    /// "Yes" or "no": resolves a live lesson offer, otherwise goes to the foreground session.
+    LessonOfferReply { accept: bool },
     /// Everything else goes to the foreground session.
     Ordinary,
 }
@@ -199,16 +203,38 @@ fn classify_plain(n: &str) -> MessageIntent {
         MessageIntent::PauseLesson
     } else if let Some(topic) = resume_topic(n) {
         MessageIntent::ResumeLesson { topic }
+    } else if [
+        "learn this",
+        "learn how i",
+        "let me teach you",
+        "i want to teach you",
+        "i'd like to teach you",
+        "start a learning session",
+    ]
+    .iter()
+    .any(|opener| strip_word_prefix(strip_word_prefix(n, "please").unwrap_or(n), opener).is_some())
+    {
+        MessageIntent::StartLesson
     } else {
         MessageIntent::Ordinary
     }
 }
 
 /// Classify a user message by rules (§7.3). A change-of-subject opener followed by a status question,
-/// a lesson resume or a pause is that request, not a topic change. Messages the rules cannot place are
-/// `Ordinary` and stay with the foreground session.
+/// or a lesson command is that request, not a topic change. An offer reply must stand on its own.
 pub fn classify_message(text: &str) -> MessageIntent {
     let n = normalize(text);
+    if !text.trim_end().ends_with('?') {
+        match n.as_str() {
+            "yes" | "yes please" | "yes, please" | "yes, learn it" => {
+                return MessageIntent::LessonOfferReply { accept: true };
+            }
+            "no" | "no thanks" | "no, thanks" => {
+                return MessageIntent::LessonOfferReply { accept: false };
+            }
+            _ => {}
+        }
+    }
     for m in TOPIC_CHANGE_MARKERS {
         if let Some(rest) = strip_word_prefix(&n, m) {
             return match classify_plain(rest) {
@@ -218,6 +244,31 @@ pub fn classify_message(text: &str) -> MessageIntent {
         }
     }
     classify_plain(&n)
+}
+
+pub const LESSON_OFFER: &str = "Should I learn this as a routine?";
+pub const LESSON_SOURCE_PREFIX: &str = "You agreed to teach the routine described in this earlier message:\n";
+
+/// Limit the fallback to short, unresolved messages with signs of a demonstration.
+pub fn lesson_candidate(text: &str) -> bool {
+    if text.len() > 2_000 || classify_message(text) != MessageIntent::Ordinary {
+        return false;
+    }
+    let n = normalize(text);
+    [
+        "here's how",
+        "here is how",
+        "this is how",
+        "i can show you",
+        "we always",
+        "i always",
+        "our routine is",
+        "my routine is",
+        "our workflow is",
+        "my workflow is",
+    ]
+    .iter()
+    .any(|phrase| n.contains(phrase))
 }
 
 /// Which parked lesson a resume request names.

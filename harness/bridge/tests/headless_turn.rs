@@ -364,6 +364,37 @@ async fn sc_27_a_headless_turn_streams_calls_the_gateway_and_samples_again() {
 }
 
 #[tokio::test]
+async fn s_110_routing_has_no_tools_or_follow_up_sample() {
+    let (endpoint, gateway_state) = gateway().await;
+    let (addr, bodies) = responses(vec![vec![
+        json!({"type":"response.output_item.done","item":{"type":"function_call","call_id":"a","name":"chum__status","arguments":"{}"}}),
+        completed("r1", 1),
+    ]])
+    .await;
+    let mut daemon = bridge(addr);
+    let mut routing = spec(&endpoint);
+    routing.as_object_mut().unwrap().remove("gateway");
+    routing["kind"] = json!("conversation");
+    daemon.send(1, json!({"op":"start","spec":routing})).await;
+    assert!(matches!(daemon.next().await.body, BridgeReply::Ack {}));
+    daemon
+        .send(2, json!({"op":"send","sessionId":"ses_000001","input":{"turnId":"turn_000001","text":"Classify me"}}))
+        .await;
+    let events = daemon.turn(2).await;
+    assert!(matches!(
+        events.last(),
+        Some(EngineEvent::TurnEnd {
+            status: TurnStatus::Failed,
+            ..
+        })
+    ));
+    assert!(gateway_state.calls.lock().unwrap().is_empty());
+    let bodies = bodies.lock().unwrap();
+    assert_eq!(bodies.len(), 1);
+    assert!(bodies[0].get("tools").is_none());
+}
+
+#[tokio::test]
 async fn s_102l_text_said_before_a_tool_call_stays_in_the_turns_message() {
     let (endpoint, _gateway) = gateway().await;
     let (addr, _) = responses(vec![

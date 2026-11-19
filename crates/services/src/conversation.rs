@@ -1,7 +1,8 @@
 //! Conversations (SPEC §7.3, ADR-0028): the user's messages, routed by rules to the Chum's foreground
 //! session. Status questions are answered from the store, a change of subject parks the learning session
 //! in the foreground and resuming a lesson brings it back, and an answer to a task's question resumes the
-//! task. No model reads a message to route it (INV-15). Sessions are records first: an engine session is
+//! task. An isolated base-model sample can suggest offering a lesson, but only the user starts it.
+//! Sessions are records first: an engine session is
 //! started for one only when a turn runs, and rebuilt from the store after a park or a restart (INV-07).
 use crate::{SessionManager, SessionTurn, Spawner};
 use openchums_core::*;
@@ -212,19 +213,16 @@ impl Conversations {
         if let Some(s) = active.pop() {
             return Ok(s);
         }
+        self.new_session(chum, SessionKind::Conversation)
+    }
+
+    fn new_session(&self, chum: &ChumId, kind: SessionKind) -> PortResult<Session> {
         let id = self
             .d
             .ids
             .next::<SessionId>()
             .map_err(|_| err(ErrorCode::Internal, "A session id could not be generated."))?;
-        let s = plan_session(
-            id,
-            chum,
-            SessionKind::Conversation,
-            None,
-            None,
-            self.d.clock.now(),
-        );
+        let s = plan_session(id, chum, kind, None, None, self.d.clock.now());
         self.d.sessions.insert(&s)?;
         Ok(s)
     }
@@ -249,13 +247,16 @@ impl Conversations {
         self.d.messages.list_by_session(session)
     }
 
-    /// A lesson's title: its first user message.
+    /// A lesson's title: the original teaching message or the explicit request that opened it.
     fn lesson_title(&self, s: &Session) -> PortResult<String> {
-        let first = self
-            .texts(&s.id)?
-            .into_iter()
-            .find(|m| m.role == MessageRole::User)
-            .map(|m| message_text(&m));
+        let messages = self.texts(&s.id)?;
+        let first = messages.iter().find_map(|m| match m.role {
+            MessageRole::User => Some(message_text(m)),
+            MessageRole::System => message_text(m)
+                .strip_prefix(LESSON_SOURCE_PREFIX)
+                .map(str::to_owned),
+            MessageRole::Chum => None,
+        });
         Ok(lesson_title(first.as_deref()))
     }
 
@@ -395,6 +396,24 @@ impl Conversations {
             })
         };
         match (intent, &learning) {
+            (MessageIntent::StartLesson, _) => {
+                self.start_lesson(client, &chum.id, learning.as_ref(), None, user)
+            }
+            (MessageIntent::LessonOfferReply { accept }, None) => {
+                if let Some(s) = fg.as_ref().filter(|s| s.kind == SessionKind::Conversation)
+                    && let [.., source, offer] = self.texts(&s.id)?.as_slice()
+                    && source.role == MessageRole::User
+                    && offer.role == MessageRole::System
+                    && message_text(offer) == LESSON_OFFER
+                {
+                    return if *accept {
+                        self.start_lesson(client, &chum.id, None, Some(&message_text(source)), user)
+                    } else {
+                        answered(s, "Okay. We can keep talking here.".into())
+                    };
+                }
+                self.ordinary(chum, user)
+            }
             (MessageIntent::StatusQuery, _) => {
                 let s = self.foreground_or_conversation(&chum.id)?;
                 answered(&s, status_answer(&self.status(chum)?))
@@ -457,6 +476,40 @@ impl Conversations {
         }
     }
 
+    /// Starts a lesson within the routing transaction, leaving its first turn for delivery.
+    fn start_lesson(
+        &self,
+        client: &ClientId,
+        chum: &ChumId,
+        previous: Option<&Session>,
+        source: Option<&str>,
+        user: impl Fn(&SessionId) -> PortResult<Message>,
+    ) -> PortResult<Routed> {
+        if let Some(s) = previous {
+            self.park_lesson(client, s)?;
+        }
+        let s = self.new_session(chum, SessionKind::Learning)?;
+        self.d.sessions.set_foreground(chum, Some(&s.id))?;
+        self.audit(client, "conversation.learn", &s.id)?;
+        if let Some(source) = source {
+            self.append(
+                chum,
+                &s.id,
+                MessageRole::System,
+                &format!("{LESSON_SOURCE_PREFIX}{source}"),
+                None,
+            )?;
+        }
+        Ok(Routed {
+            message: user(&s.id)?,
+            route: ConversationRoute::Session,
+            session: s.id,
+            reply: None,
+            parked: previous.map(|s| s.id.clone()),
+            deliver: true,
+        })
+    }
+
     fn ordinary(&self, chum: &Chum, user: impl Fn(&SessionId) -> PortResult<Message>) -> PortResult<Routed> {
         let s = self.foreground_or_conversation(&chum.id)?;
         Ok(Routed {
@@ -471,11 +524,15 @@ impl Conversations {
 
     /// Park a learning session and make the conversation session the foreground one (§7.3).
     fn park_into_conversation(&self, client: &ClientId, lesson: &Session) -> PortResult<Session> {
-        self.set_state(lesson, SessionState::Parked)?;
+        self.park_lesson(client, lesson)?;
         let conv = self.conversation_session(&lesson.chum_id)?;
         self.d.sessions.set_foreground(&lesson.chum_id, Some(&conv.id))?;
-        self.audit(client, "conversation.park", &lesson.id)?;
         Ok(conv)
+    }
+
+    fn park_lesson(&self, client: &ClientId, lesson: &Session) -> PortResult<()> {
+        self.set_state(lesson, SessionState::Parked)?;
+        self.audit(client, "conversation.park", &lesson.id)
     }
 
     /// Resume a parked session into the foreground, parking a learning session it replaces there.
@@ -503,8 +560,7 @@ impl Conversations {
             && fg.kind == SessionKind::Learning
             && &fg.id != id
         {
-            self.set_state(&fg, SessionState::Parked)?;
-            self.audit(client, "conversation.park", &fg.id)?;
+            self.park_lesson(client, &fg)?;
             parked = Some(fg.id);
         }
         let active = self.set_state(&s, SessionState::Active)?;
@@ -787,6 +843,12 @@ impl Conversations {
                 return;
             };
             delivered = last;
+            if session.kind == SessionKind::Conversation
+                && let [source] = pending.as_slice()
+                && self.offer_lesson(&manager, &session, source).await
+            {
+                continue;
+            }
             self.d.turn_messages.begin(id, &pending);
             let outcome = manager
                 .send(id, &conversation_prompt(&pending), TurnHandlers::default())
@@ -827,6 +889,48 @@ impl Conversations {
                 return;
             }
         }
+    }
+
+    /// Offer once for this message, only if it is still the latest message in the foreground.
+    async fn offer_lesson(&self, manager: &SessionManager, session: &Session, source: &Message) -> bool {
+        let text = message_text(source);
+        if !lesson_candidate(&text) {
+            return false;
+        }
+        let Ok(turn) = manager.classify_lesson(session, &text).await else {
+            return false;
+        };
+        for r in turn_usage_records(
+            &turn,
+            &session.id,
+            &session.chum_id,
+            None,
+            UsageCategory::Routing,
+            self.d.clock.now(),
+        ) {
+            let _ = self.d.usage.insert(&r);
+        }
+        if turn.result.status != TurnStatus::Completed || turn.result.text.trim() != "OFFER" {
+            return false;
+        }
+        let mut offered = false;
+        let write = self.d.tx.transaction(&mut || {
+            if self.foreground(&session.chum_id)?.as_ref().map(|s| &s.id) == Some(&session.id)
+                && self.texts(&session.id)?.last().map(|m| &m.id) == Some(&source.id)
+            {
+                // System is reserved for runtime-generated messages, so model text cannot open an offer.
+                self.append(
+                    &session.chum_id,
+                    &session.id,
+                    MessageRole::System,
+                    LESSON_OFFER,
+                    None,
+                )?;
+                offered = true;
+            }
+            Ok(())
+        });
+        write.is_ok() && offered
     }
 }
 

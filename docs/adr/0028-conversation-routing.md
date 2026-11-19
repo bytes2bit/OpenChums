@@ -13,7 +13,7 @@ are, which session receives a message when none is in the foreground, how a less
 reaches a waiting task, and how a session's turns are ordered when messages arrive while one runs.
 
 ## Decision
-- **Rules only, for now.** `core::classify_message` is plain code. A *status question* is a short message equal
+- **Initial rules.** `core::classify_message` is plain code. A *status question* is a short message equal
   (after case, punctuation, apostrophes, leading fillers such as "hey" and trailing "right now") to one of a
   fixed list ("what are you working on", "status", "are you busy", …). A *pause* is "stop/pause/park/end the
   lesson [for now]" or "let's take a break". A *resume* starts with "continue", "resume", "back to" and similar
@@ -52,8 +52,8 @@ reaches a waiting task, and how a session's turns are ordered when messages arri
   sessions in sequence order (at most 500) and the foreground session: one conversation any client resumes.
 
 ## Consequences
-- Entering learning (explicit or offered, D-15) is S-110; until then learning sessions are created by the
-  runtime only. Tests create them through the session manager.
+- S-110 extends these rules with explicit and offered entry to learning, including the bounded fallback for
+  ambiguous teaching candidates (ADR-0061).
 - A message sent while a turn runs and whose reply was stored just before a crash is not re-delivered after the
   restart; it stays in history. Proactive redelivery at boot can be added if it matters in practice.
 - `SPEC.md` §7.3 records these defaults.

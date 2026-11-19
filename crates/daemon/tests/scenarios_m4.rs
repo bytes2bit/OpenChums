@@ -302,7 +302,7 @@ async fn sc_24_two_chums_cannot_read_each_others_memory_skills_workspace_or_gran
     assert_ne!(ledger_session, atlas_session);
     // A session's gateway token opens only its own endpoint.
     let mut crossed = atlas_spec.clone();
-    crossed.gateway.url = ledger_spec.gateway.url.clone();
+    crossed.gateway.as_mut().unwrap().url = ledger_spec.gateway.as_ref().unwrap().url.clone();
     let probe = invoke_gateway(
         crossed,
         "chum.memory.search".into(),

@@ -45,15 +45,17 @@ Public API:
   process (ADR-0025): their input's leases are re-taken and they continue in their own session. `CoordinatorEvent`s go to an optional observer. While `runtime_paused` reports true, no task is promoted or started. A task resumed after `waiting_input` gets the user's unanswered messages in its session (`pending_user_messages`) with the continue prompt; the session's reply, or a delivery marker, is stored after them so nothing is delivered twice, and a turn that leaves the task in `waiting_input` stores its question as a Chum message. A turn that ends while the task has actions `proposed` or `awaiting_approval` leaves it in `waiting_approval` (`task_turn_verdict`), never `succeeded`; every pass resumes a `waiting_approval` task once nothing is left to decide (ADR-0033), and a task that already proposed actions continues rather than starts over; a resumed turn is told what became of its decided actions (`decided_actions_note`, at most 20), with each executed action's kept connector result, read after the session records its taint (ADR-0058).
 
 - `Conversations::new(ConversationDeps)` routes the user's messages (§7.3,
-  [ADR-0028](../../docs/adr/0028-conversation-routing.md)) by the rules in `core::classify_message`.
+  ADR-0028 and ADR-0061) by the rules in `core::classify_message`.
   `send(client, params)` stores the message and returns its route: `answered` (status questions, pauses and
   lesson choices, from the store with no model call), `parked` (a topic change or pause parks the learning
   session in the foreground and moves the foreground to the conversation session, one transaction), `resumed`
   (a resume request matching one parked lesson brings it back), `task` (an answer to a `waiting_input` task
-  moves it to `running` and wakes the coordinator) or `session` (the foreground or conversation session).
+  moves it to `running` and wakes the coordinator) or `session` (the foreground session, including a new
+  learning session when requested or accepted). Ambiguous teaching cues can get one isolated base-model
+  sample. Only the runtime writes an offer, and only the user's reply can accept it.
   Each session runs one turn at a time over its unanswered messages; the reply is stored as a message and
   the turn's usage recorded (`learning` for lessons). `resume`, `history` and `status` (lessons titled by
-  their first message). `SessionManager::detach` stops a parked session's engine session; the next turn
+  the original teaching message). `SessionManager::detach` stops a parked session's engine session; the next turn
   rebuilds it from the store. `turn_usage_records` normalizes a turn's usage for both services. `correct_memory` stores a memory correction as the user's message and writes a `user_stated` record superseding the old one (ADR-0030).
 
 Dependencies: `openchums-protocol`, `openchums-core`, `openchums-util` (`Timers`), `serde_json`. Never another subsystem crate (AGENTS.md

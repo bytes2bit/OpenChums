@@ -425,13 +425,31 @@ pub(crate) async fn run(
     input: TurnInput,
     events: &Events,
 ) -> EngineEvent {
+    let turn = sample(session, auth, input, events);
+    if session.tools.is_some() {
+        return turn.await;
+    }
+    tokio::time::timeout(Duration::from_secs(10), turn)
+        .await
+        .unwrap_or_else(|_| engine_error("Routing inference reached its time limit."))
+}
+
+async fn sample(
+    session: &Session,
+    auth: &crate::auth::Auth,
+    input: TurnInput,
+    events: &Events,
+) -> EngineEvent {
     let model = input.model.clone().unwrap_or_else(|| session.spec.model.clone());
     let mut histories = session.history.lock().await;
     let history = histories
         .entry(model.model_id.to_string())
         .or_insert_with(|| vec![developer_message(&session.spec.prefix.text)]);
     history.push(user_message(&input.text));
-    let mut functions = session.tools.functions().to_vec();
+    let mut functions = session
+        .tools
+        .as_ref()
+        .map_or_else(Vec::new, |t| t.functions().to_vec());
     if session.worker.is_some() {
         functions.push(exec_function());
     }
@@ -483,6 +501,9 @@ pub(crate) async fn run(
                 Some(Err(e)) => return failed(transport_failure(e, &model)),
                 Some(Ok(event)) => match event {
                     ResponseEvent::TextDelta(delta) => {
+                        if session.tools.is_none() && text.len().saturating_add(delta.len()) > 64 {
+                            return engine_error("Routing inference reached its response limit.");
+                        }
                         text.push_str(&delta);
                         events.emit(EngineEvent::TextDelta { text: delta }).await;
                     }
@@ -533,13 +554,16 @@ pub(crate) async fn run(
             }
             return turn_end(TurnStatus::Completed, None);
         }
+        let Some(tools) = &session.tools else {
+            return engine_error("Routing inference attempted to call a tool.");
+        };
         for (call_id, name, arguments) in calls {
             let call =
                 NonEmpty::new(call_id.clone()).unwrap_or_else(|_| NonEmpty::new("call").expect("static"));
             let reported = if name == EXEC_FUNCTION && session.worker.is_some() {
                 EXEC_TOOL
             } else {
-                session.tools.tool_name(&name)
+                tools.tool_name(&name)
             };
             let tool = NonEmpty::new(reported).unwrap_or_else(|_| NonEmpty::new("tool").expect("static"));
             events
@@ -553,7 +577,7 @@ pub(crate) async fn run(
             let (ok, output) = if name == EXEC_FUNCTION {
                 exec(session, events, &call_id, &arguments).await
             } else {
-                session.tools.call(&name, &arguments).await
+                tools.call(&name, &arguments).await
             };
             events
                 .emit(EngineEvent::ToolActivity {

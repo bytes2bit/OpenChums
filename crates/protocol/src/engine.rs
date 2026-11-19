@@ -3,6 +3,8 @@ use crate::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 pub const ENGINE_PROTOCOL_VERSION: u64 = 1;
+/// Engine capability revision for gateway-free routing sessions. Frame encoding stays at version 1.
+pub const ISOLATED_ROUTING_ENGINE_VERSION: u64 = 2;
 fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
 }
@@ -115,6 +117,7 @@ fn bounded_catalog<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<NonEmpt
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EngineCapabilities {
     pub engine: NonEmpty,
+    /// Engine contract revision, independent of the private frame version.
     pub protocol_version: PositiveInt,
     pub auth: EngineAuth,
     pub models: Vec<AvailableModel>,
@@ -177,7 +180,15 @@ pub struct SessionSpec {
     pub kind: SessionKind,
     pub model: ModelSelection,
     pub prefix: EnginePrefix,
-    pub gateway: GatewayEndpoint,
+    /// Present for ordinary sessions. The runtime omits it for isolated routing inference,
+    /// which has no gateway, workers or usable workspace.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(with = "GatewayEndpoint")]
+    pub gateway: Option<GatewayEndpoint>,
     pub workspace_dir: NonEmpty,
     #[serde(
         default,

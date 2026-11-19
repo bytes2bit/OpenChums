@@ -179,10 +179,15 @@
                     "type": "array"
                   },
                   "protocolVersion": {
-                    "format": "uint64",
-                    "maximum": 9007199254740991,
-                    "minimum": 1,
-                    "type": "integer"
+                    "allOf": [
+                      {
+                        "format": "uint64",
+                        "maximum": 9007199254740991,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    ],
+                    "description": "Engine contract revision, independent of the private frame version."
                   },
                   "sandbox": {
                     "additionalProperties": false,
@@ -1218,22 +1223,27 @@
                     "type": "string"
                   },
                   "gateway": {
-                    "description": "URL validation is performed before the transport can consume the endpoint.",
-                    "properties": {
-                      "token": {
-                        "minLength": 16,
-                        "type": "string",
-                        "x-length-unit": "utf16"
-                      },
-                      "url": {
-                        "type": "string"
+                    "allOf": [
+                      {
+                        "description": "URL validation is performed before the transport can consume the endpoint.",
+                        "properties": {
+                          "token": {
+                            "minLength": 16,
+                            "type": "string",
+                            "x-length-unit": "utf16"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "token",
+                          "url"
+                        ],
+                        "type": "object"
                       }
-                    },
-                    "required": [
-                      "token",
-                      "url"
                     ],
-                    "type": "object"
+                    "description": "Present for ordinary sessions. The runtime omits it for isolated routing inference, which has no gateway, workers or usable workspace."
                   },
                   "kind": {
                     "enum": [
@@ -1306,7 +1316,6 @@
                 },
                 "required": [
                   "chumId",
-                  "gateway",
                   "kind",
                   "model",
                   "prefix",

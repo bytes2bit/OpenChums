@@ -100,7 +100,7 @@ struct ActiveTurn {
 
 pub(crate) struct Session {
     spec: SessionSpec,
-    tools: GatewayTools,
+    tools: Option<GatewayTools>,
     /// One continuation per model (SPEC §7.6): a specialist turn does not rewrite the base model's.
     history: tokio::sync::Mutex<HashMap<String, Vec<serde_json::Value>>>,
     active: Mutex<Option<ActiveTurn>>,
@@ -161,7 +161,9 @@ pub async fn serve(
         if let Some(turn) = session.active.lock().expect("turn lock").take() {
             turn.abort.abort();
         }
-        session.tools.close().await;
+        if let Some(tools) = &session.tools {
+            tools.close().await;
+        }
     }
     drop(tx);
     let written = writer.await.map_err(io::Error::other)?;
@@ -268,7 +270,9 @@ async fn read_loop(
                     if let Some(turn) = session.active.lock().expect("turn lock").take() {
                         turn.abort.abort();
                     }
-                    session.tools.close().await;
+                    if let Some(tools) = &session.tools {
+                        tools.close().await;
+                    }
                     BridgeReply::Ack {}
                 }
                 None => error(ErrorCode::NotFound, "Engine session is unavailable."),
@@ -344,12 +348,18 @@ async fn start(
     if sessions.contains_key(&spec.session_id) {
         return error(ErrorCode::Conflict, "The engine session is already open.");
     }
-    let tools = match GatewayTools::connect(&spec.gateway).await {
-        Ok(tools) => tools,
-        Err(message) => return error(ErrorCode::Unavailable, message),
+    let tools = match &spec.gateway {
+        Some(gateway) => match GatewayTools::connect(gateway).await {
+            Ok(tools) => Some(tools),
+            Err(message) => return error(ErrorCode::Unavailable, message),
+        },
+        None => None,
     };
-    let worker = harness.worker().cloned();
-    if worker.is_some() && tools.has_function(turn::EXEC_FUNCTION) {
+    let worker = tools.as_ref().and_then(|_| harness.worker()).cloned();
+    if let Some(tools) = &tools
+        && worker.is_some()
+        && tools.has_function(turn::EXEC_FUNCTION)
+    {
         tools.close().await;
         return error(ErrorCode::Conflict, "A gateway tool shadows the built-in worker.");
     }
@@ -478,7 +488,7 @@ fn capabilities(
     let signed_in = state == AuthState::SignedIn;
     EngineCapabilities {
         engine: NonEmpty::new("codex").expect("static engine name"),
-        protocol_version: PositiveInt::new(ENGINE_PROTOCOL_VERSION).expect("static protocol version"),
+        protocol_version: PositiveInt::new(ISOLATED_ROUTING_ENGINE_VERSION).expect("static engine version"),
         auth: EngineAuth {
             method: AuthMethod::Chatgpt,
             state,

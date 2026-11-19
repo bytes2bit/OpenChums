@@ -84,6 +84,13 @@ fn messages_are_classified_by_rules() {
         ("Unrelated \u{2014} book a table", TopicChange),
         ("Anywayward is not a word", Ordinary),
         ("The quantities in column C are wrong", Ordinary),
+        ("Please learn this: column C holds quantities.", StartLesson),
+        ("By the way, let me teach you the end-of-day report.", StartLesson),
+        ("The file says 'learn this routine'.", Ordinary),
+        ("Yes, please!", LessonOfferReply { accept: true }),
+        ("No thanks.", LessonOfferReply { accept: false }),
+        ("Yes?", Ordinary),
+        ("Yes, please run the report for Friday.", Ordinary),
     ] {
         assert_eq!(classify_message(text), want, "{text}");
     }

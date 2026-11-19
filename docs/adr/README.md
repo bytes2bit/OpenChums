@@ -66,3 +66,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0058](0058-action-results-after-approval.md) Action results reach the task that resumes | §10.4–§10.6, §14.1, INV-03, INV-05, INV-08 / S-102c | Default |
 | [0059](0059-task-sessions-load-their-pinned-skill.md) Task sessions load their pinned skill | §7.4, §9.1, §14.1, INV-10, INV-12, INV-17 / S-102f | Default |
 | [0060](0060-artifact-references-in-action-arguments.md) Artifact references in action arguments | §10.4, §10.5, §14.1, INV-03, INV-12 / S-102j | Default |
+| [0061](0061-learning-session-entry.md) Learning session entry and consent | D-15, §7.3, §9.3, INV-07, INV-15, INV-18 / S-110 | Default |

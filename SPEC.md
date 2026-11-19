@@ -326,7 +326,7 @@ When a session reaches its limit, the runtime asks it for a structured handoff n
 - If the user changes topic during learning, the learning session is **parked**, not lost: its state is `parked`, it appears in activity, and "let's continue the report lesson" resumes it.
 - Intent classification uses rules first. A bounded base-model call is allowed only when rules cannot decide; routine messages do not take an automatic trip through a stronger model.
 
-`[DEFAULT]` (ADR-0028): the rules recognize status questions, lesson pauses, lesson resumes (matched by topic words to exactly one parked lesson, otherwise the Chum lists the choices) and announced changes of subject; any other message stays with the foreground session, and no routing model call is made yet. A message with no active foreground session goes to the Chum's conversation session. An answer to a task's question (`taskId`) resumes that task. Each session runs one turn at a time and receives its unanswered messages together; its reply is stored after them.
+`[DEFAULT]` (ADR-0028, ADR-0061). The rules recognize status questions, lesson commands and offer replies, and announced changes of subject. A lesson resume matches by topic words to exactly one parked lesson. If there is no unique match among parked lessons, the Chum lists the choices. Other messages stay with the foreground session. With no active foreground session, the runtime uses the Chum's conversation session. An answer to a task's question (`taskId`) resumes that task. Each session runs one turn at a time, receives its unanswered messages together and stores its reply after them. A short ambiguous teaching candidate in conversation may get one isolated, tool-free base-model sample to decide whether to offer a lesson (§9.3).
 
 ### 7.4 Context packet
 
@@ -440,6 +440,7 @@ skills/<name>/<version>/
 
 - Explicit request ("learn this", "let me teach you") enters learning immediately.
 - Inferred teaching is never entered silently. The Chum offers once: "Should I learn this as a routine?" and enters on yes.
+- An offer applies to the next message in that foreground conversation. A standalone yes starts the lesson with the original teaching message as context. A standalone no declines it. Continuing the conversation supersedes the offer (ADR-0061).
 
 ### 9.4 Learning sequence
 

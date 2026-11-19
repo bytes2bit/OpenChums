@@ -452,6 +452,7 @@ async fn the_chum_is_told_the_task_stopped_and_why() {
         GatewaySession {
             session_id: s.id.clone(),
             chum_id: r.chum.id.clone(),
+            kind: openchums_protocol::SessionKind::Task,
             task_id: s.task_id.clone(),
         },
     );

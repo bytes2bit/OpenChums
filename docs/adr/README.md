@@ -69,3 +69,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0061](0061-learning-session-entry.md) Learning session entry and consent | D-15, §7.3, §9.3, INV-07, INV-15, INV-18 / S-110 | Default |
 | [0062](0062-lesson-owned-drafts.md) Lesson-owned drafts | §7.1, §9.4, INV-10 / S-111 | Default |
 | [0063](0063-targeted-corrections.md) Targeted corrections | D-16, §9.5, INV-10, INV-11 / S-112 | Default |
+| [0064](0064-skill-publication-and-fixture-evidence.md) Skill publication and real-run evidence | D-14, §9.2, §9.4 / S-113 | Default |

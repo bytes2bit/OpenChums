@@ -6171,6 +6171,87 @@
       },
       "summary": "Usage records and totals, raw provider counters kept apart from estimates and unmeasured counters."
     },
+    "skill.check": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "uint64",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chumId",
+          "name",
+          "version"
+        ],
+        "title": "SkillRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "cases": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "case": {
+                  "type": "string"
+                },
+                "checks": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "expectedMatched": {
+                  "type": "boolean"
+                },
+                "passed": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "case",
+                "checks",
+                "passed",
+                "source"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "passed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cases",
+          "passed"
+        ],
+        "title": "SkillFixtureReport",
+        "type": "object"
+      },
+      "summary": "Run a published version's fixture cases in a confined maintenance session."
+    },
     "skill.confirm": {
       "params": {
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -6452,6 +6533,78 @@
         "type": "object"
       },
       "summary": "The user's confirmation: the version becomes `verified` if it passes the readiness gate."
+    },
+    "skill.fixture.attest": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "case": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          },
+          "skill": {
+            "additionalProperties": false,
+            "properties": {
+              "chumId": {
+                "pattern": "^chum_[0-9a-z]{6,48}$",
+                "type": "string"
+              },
+              "name": {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                "type": "string"
+              },
+              "version": {
+                "format": "uint64",
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "chumId",
+              "name",
+              "version"
+            ],
+            "type": "object"
+          },
+          "source": {
+            "allOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              }
+            ],
+            "description": "The source label in fixture.json. This call attests that the case is from that real run."
+          }
+        },
+        "required": [
+          "case",
+          "skill",
+          "source"
+        ],
+        "title": "SkillFixtureAttestParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "Done",
+        "type": "object"
+      },
+      "summary": "Attest that a fixture is based on its named real run. The attestation covers its exact files."
     },
     "skill.inspect": {
       "params": {
@@ -7062,6 +7215,288 @@
         "type": "object"
       },
       "summary": "A Chum's skill versions, optionally of one skill."
+    },
+    "skill.publish": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "uint64",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chumId",
+          "name",
+          "version"
+        ],
+        "title": "SkillRef",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "contentHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "int64",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "meta": {
+            "additionalProperties": false,
+            "properties": {
+              "checks": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  },
+                  "required": [
+                    "description",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "description": {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string",
+                "x-length-unit": "utf16"
+              },
+              "inputs": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  },
+                  "required": [
+                    "description",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "neededTools": {
+                "items": {
+                  "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z][a-z0-9_-]*)+$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "outputs": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  },
+                  "required": [
+                    "description",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "provenance": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "session",
+                        "message",
+                        "artifact",
+                        "connector_resource"
+                      ],
+                      "type": "string"
+                    },
+                    "ref": {
+                      "maxLength": 1024,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "ref"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "run": {
+                "additionalProperties": false,
+                "properties": {
+                  "checks": {
+                    "additionalProperties": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "command": {
+                          "items": {
+                            "maxLength": 1024,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-length-unit": "utf16"
+                          },
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "phase": {
+                          "description": "When a skill check runs: on the inputs before the script, or on its outputs after it (§9.1).",
+                          "enum": [
+                            "before",
+                            "after"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "command",
+                        "phase"
+                      ],
+                      "type": "object"
+                    },
+                    "default": {},
+                    "description": "One command per declared check, by its name.",
+                    "type": "object"
+                  },
+                  "command": {
+                    "items": {
+                      "maxLength": 1024,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-length-unit": "utf16"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "command"
+                ],
+                "type": "object"
+              },
+              "statusHistory": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "format": "int64",
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "draft",
+                        "provisional",
+                        "verified",
+                        "retired"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "checks",
+              "description",
+              "inputs",
+              "neededTools",
+              "outputs",
+              "provenance",
+              "statusHistory"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "provisional",
+              "verified",
+              "retired"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "format": "uint64",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chumId",
+          "contentHash",
+          "createdAt",
+          "meta",
+          "name",
+          "status",
+          "version"
+        ],
+        "title": "SkillVersion",
+        "type": "object"
+      },
+      "summary": "Check the latest draft in its active lesson and publish it for attended use if all fixtures pass."
     },
     "skill.retire": {
       "params": {

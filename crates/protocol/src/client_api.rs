@@ -579,6 +579,28 @@ record!(SkillRef, SkillRefWire, |_:&SkillRef| Ok(()), {
     name:SkillName,
     version:SkillVersionNumber,
 });
+record!(SkillFixtureAttestParams, SkillFixtureAttestParamsWire, |_:&SkillFixtureAttestParams| Ok(()), {
+    skill:SkillRef,
+    case:Text<1,128>,
+    /// The source label in fixture.json. This call attests that the case is from that real run.
+    source:Text<1,200>,
+});
+record!(SkillFixtureReport, SkillFixtureReportWire, |_:&SkillFixtureReport| Ok(()), {
+    passed:bool,
+    cases:Vec<SkillFixtureResult>,
+});
+record!(SkillFixtureResult, SkillFixtureResultWire, |_:&SkillFixtureResult| Ok(()), {
+    case:String,
+    source:String,
+    passed:bool,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="bool")]
+    expected_matched:Option<bool>,
+    checks:std::collections::BTreeMap<String,String>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="String")]
+    reason:Option<String>,
+});
 record!(SkillReadiness, SkillReadinessWire, |_:&SkillReadiness| Ok(()), {
     /// Whether the version passes the readiness gate once the user confirms it (§9.2, D-14).
     ready:bool,
@@ -798,6 +820,12 @@ client_methods! {
     SkillListMethod = "skill.list" (SkillListParams) -> SkillList;
     /// One skill version with its instructions and what its readiness gate still misses.
     SkillInspect = "skill.inspect" (SkillRef) -> SkillDetail;
+    /// Run a published version's fixture cases in a confined maintenance session.
+    SkillCheck = "skill.check" (SkillRef) -> SkillFixtureReport;
+    /// Check the latest draft in its active lesson and publish it for attended use if all fixtures pass.
+    SkillPublish = "skill.publish" (SkillRef) -> SkillVersion;
+    /// Attest that a fixture is based on its named real run. The attestation covers its exact files.
+    SkillFixtureAttest = "skill.fixture.attest" (SkillFixtureAttestParams) -> Done;
     /// The user's confirmation: the version becomes `verified` if it passes the readiness gate.
     SkillConfirm = "skill.confirm" (SkillRef) -> SkillVersion;
     /// Retire a skill version; running tasks keep their pinned version.

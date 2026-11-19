@@ -59,6 +59,7 @@ async fn confirming_verifies_a_skill_only_when_its_readiness_gate_passes() {
         user_confirmed: false,
     })));
     let t = library_methods(LibraryDeps {
+        lifecycle: None,
         tx: Arc::new(s.db.clone()),
         chums: s.repos.chums.clone(),
         skills: s.repos.skills.clone(),

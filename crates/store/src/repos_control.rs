@@ -237,7 +237,8 @@ impl AuditLog for SqliteAuditLog {
         };
         many(
             &self.0,
-            &format!("SELECT data FROM audit_log{filter} ORDER BY at,id"),
+            // IDs are random. At equal clock times, keep the append order.
+            &format!("SELECT data FROM audit_log{filter} ORDER BY at,rowid"),
             params_from_iter(args),
         )
     }

@@ -7,7 +7,7 @@ use openchums_core::*;
 use openchums_protocol::*;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
 };
 
 #[derive(Clone)]
@@ -108,6 +108,7 @@ pub struct SessionManager {
     d: SessionManagerDeps,
     capabilities: Mutex<Option<(i64, EngineCapabilities)>>,
     live: Mutex<HashMap<SessionId, Live>>,
+    starting: Mutex<HashMap<SessionId, Weak<tokio::sync::Mutex<()>>>>,
 }
 
 fn err(code: ErrorCode, message: impl Into<String>) -> ErrorEnvelope {
@@ -128,6 +129,7 @@ impl SessionManager {
         Arc::new(Self {
             d,
             live: Mutex::new(HashMap::new()),
+            starting: Mutex::default(),
             capabilities: Mutex::new(None),
         })
     }
@@ -522,6 +524,22 @@ impl SessionManager {
     /// Make sure an `active` session has a running engine session, rebuilding it from the store if this
     /// process has none (after a restart, a failed start or a dropped engine) (INV-07).
     pub async fn ensure_live(&self, id: &SessionId) -> PortResult<()> {
+        if self.is_live(id) {
+            return Ok(());
+        }
+        // A turn and client-initiated fixture check can race to rebuild the same cold session.
+        let start_slot = {
+            let mut starting = self.starting.lock().expect("starting sessions");
+            starting.retain(|_, slot| slot.strong_count() > 0);
+            if let Some(slot) = starting.get(id).and_then(Weak::upgrade) {
+                slot
+            } else {
+                let slot = Arc::new(tokio::sync::Mutex::new(()));
+                starting.insert(id.clone(), Arc::downgrade(&slot));
+                slot
+            }
+        };
+        let _starting = start_slot.lock().await;
         if self.is_live(id) {
             return Ok(());
         }

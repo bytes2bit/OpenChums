@@ -98,6 +98,7 @@ impl Rig {
         let session = GatewaySession {
             session_id: SessionId::new("ses_000001").unwrap(),
             chum_id: chum.id,
+            kind: openchums_protocol::SessionKind::Task,
             task_id: Some(task.id),
         };
         Self {

@@ -21,6 +21,7 @@ fn session(n: u8) -> GatewaySession {
     GatewaySession {
         session_id: SessionId::new(format!("ses_00000{n}")).unwrap(),
         chum_id: ChumId::new(format!("chum_00000{n}")).unwrap(),
+        kind: openchums_protocol::SessionKind::Conversation,
         task_id: None,
     }
 }

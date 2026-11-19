@@ -7,9 +7,9 @@ use crate::{NewSession, SessionManager, WorkerGate, WorkerRequest};
 use openchums_core::*;
 use openchums_protocol::*;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 pub struct SkillRunnerDeps {
@@ -28,6 +28,19 @@ pub struct SkillRunnerDeps {
 
 pub struct SkillRunner {
     d: SkillRunnerDeps,
+    running: Mutex<HashSet<SessionId>>,
+}
+
+/// A session's sandbox is shared by its runs, so only one run may stage or execute at a time.
+struct RunSlot<'a> {
+    running: &'a Mutex<HashSet<SessionId>>,
+    session: &'a SessionId,
+}
+
+impl Drop for RunSlot<'_> {
+    fn drop(&mut self) {
+        self.running.lock().expect("running skills").remove(self.session);
+    }
 }
 
 /// The largest output a run stores as an artifact.
@@ -81,7 +94,8 @@ fn intact(workspace: &Path, plan: &SkillRunPlan) -> bool {
     let skill_dir = host_path(workspace, &plan.skill_dir);
     plan.files.iter().all(|(path, hash)| {
         std::fs::symlink_metadata(host_path(&skill_dir, path)).is_ok_and(|m| m.is_file())
-            && std::fs::read(host_path(&skill_dir, path)).is_ok_and(|b| &sha256_hex(b) == hash)
+            && read_inside(workspace, &format!("{}/{path}", plan.skill_dir), u64::MAX)
+                .is_ok_and(|b| &sha256_hex(b) == hash)
     })
 }
 
@@ -165,10 +179,27 @@ impl FixtureReport {
 
 impl SkillRunner {
     pub fn new(d: SkillRunnerDeps) -> Arc<Self> {
-        Arc::new(Self { d })
+        Arc::new(Self {
+            d,
+            running: Mutex::default(),
+        })
+    }
+
+    fn reserve<'a>(&'a self, session: &'a SessionId) -> Option<RunSlot<'a>> {
+        self.running
+            .lock()
+            .expect("running skills")
+            .insert(session.clone())
+            .then(|| RunSlot {
+                running: &self.running,
+                session,
+            })
     }
 
     pub async fn run(&self, session_id: &SessionId, request: SkillRunRequest) -> PortResult<SkillRunOutcome> {
+        let Some(_slot) = self.reserve(session_id) else {
+            return Ok(refused("A skill is already running in this session."));
+        };
         let run = match self.prepare(session_id, &request)? {
             Ok(run) => run,
             Err(outcome) => return Ok(outcome),
@@ -276,6 +307,9 @@ impl SkillRunner {
         session: &SessionId,
         pin: SkillPin,
     ) -> PortResult<Result<Vec<FixtureCaseOutcome>, String>> {
+        let Some(_slot) = self.reserve(session) else {
+            return Ok(Err("A skill is already running in this session.".into()));
+        };
         let root = active_lesson(self.d.sessions.as_ref(), session)?;
         let Some(skill) = self
             .d
@@ -293,6 +327,7 @@ impl SkillRunner {
             Ok(c) => c,
             Err(e) => return Ok(Err(e.message().to_owned())),
         };
+        self.d.manager.ensure_live(session).await?;
         self.check_cases(session, &skill, &files, &cases).await
     }
 
@@ -667,8 +702,20 @@ impl SkillRunner {
         extra: &[(String, Vec<u8>)],
     ) -> Result<(), String> {
         let cannot = |_| "The skill could not be staged in the task workspace.".to_owned();
+        let workspace_root = workspace.canonicalize().map_err(cannot)?;
+        let runs = workspace.join(SKILL_RUNS_DIR);
+        match std::fs::create_dir(&runs) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(cannot(e)),
+        }
+        // A preceding worker can change the workspace. Never stage through a redirected directory.
+        if runs.canonicalize().map_err(cannot)? != workspace_root.join(SKILL_RUNS_DIR) {
+            return Err("The skill runs directory is redirected.".into());
+        }
+        std::fs::create_dir(host_path(workspace, &plan.run_dir)).map_err(cannot)?;
         let skill_dir = host_path(workspace, &plan.skill_dir);
-        std::fs::create_dir_all(&skill_dir).map_err(cannot)?;
+        std::fs::create_dir(&skill_dir).map_err(cannot)?;
         std::fs::create_dir_all(host_path(workspace, &format!("{}/out", plan.run_dir))).map_err(cannot)?;
         for (path, _) in &plan.files {
             let bytes = self
@@ -706,6 +753,8 @@ impl SkillRunner {
             run.skill.name,
             run.skill.version.get()
         );
+        let mut hashes = inputs;
+        hashes.push(run.plan.script_hash.clone());
         self.d.tx.transaction(&mut || {
             let task = self
                 .d
@@ -729,11 +778,8 @@ impl SkillRunner {
             if transition.effects.contains(&TaskTransitionEffect::ReleaseLeases) {
                 self.d.leases.release(&task.id)?;
             }
-            Ok(())
+            self.record(run, "skill.run_failed", Some(&reason), hashes.clone())
         })?;
-        let mut hashes = inputs;
-        hashes.push(run.plan.script_hash.clone());
-        self.record(run, "skill.run_failed", Some(&reason), hashes)?;
         Ok(SkillRunOutcome::Failed { reason: summary })
     }
 
@@ -741,6 +787,8 @@ impl SkillRunner {
         let mut refs = BTreeMap::new();
         refs.insert("session".to_owned(), bounded(run.session.id.as_str()));
         refs.insert("task".to_owned(), bounded(run.task.id.as_str()));
+        refs.insert("chum".to_owned(), bounded(run.task.chum_id.as_str()));
+        refs.insert("contentHash".to_owned(), bounded(run.skill.content_hash.as_str()));
         refs.insert(
             "skill".to_owned(),
             bounded(&format!("{}@{}", run.plan.pin.name, run.plan.pin.version.get())),

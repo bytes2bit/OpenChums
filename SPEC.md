@@ -436,6 +436,8 @@ skills/<name>/<version>/
 
 **Readiness gate** `[DEFAULT]` (D-14). A version becomes `verified` when all of these hold: every declared check passes on at least 3 fixture cases from distinct real runs; the user explicitly confirms; no run of this version has failed since its content last changed. One successful attempt never suffices. A case counts only when its outputs also equal its expected files (ADR-0054).
 
+`[DEFAULT]` (ADR-0064): the user calls `skill.publish` on the latest draft in its active lesson. The runtime runs its fixture checks in that lesson and closes it on successful publication. `skill.check` runs a published version's fixtures in a confined maintenance session. `skill.fixture.attest` binds the user's real-run assertion to exact fixture bytes and their source label. Unchanged cases retain this provenance across revisions and must pass again for the new version. A failed fixture or pinned run remains in that version's readiness history. Only `skill.confirm` makes a ready version verified.
+
 ### 9.3 Entering learning `[DEFAULT]` (D-15)
 
 - Explicit request ("learn this", "let me teach you") enters learning immediately.

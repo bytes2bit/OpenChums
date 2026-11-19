@@ -33,7 +33,8 @@ pub const USAGE: &str = "usage: openchums [--home DIR] [--url URL] <command> …
          | grants revoke ID
   connectors | connectors install DIR [--untrusted] | configure ID KEY=VALUE… | enable ID [--allow-untrusted]
              | disable ID | remove ID | update ID DIR [--hash H] | classify ID TOOL EFFECT|none
-  skills [--chum C] | skills show|confirm|retire NAME VERSION [--chum C]
+  skills [--chum C] | skills show|check|publish|confirm|retire NAME VERSION [--chum C]
+  skills attest NAME VERSION CASE SOURCE [--chum C]
   usage [--chum C] [--task ID]
   signin                                sign in to ChatGPT: open the link anywhere and enter the code
   signout                               sign out of ChatGPT and delete the stored credentials
@@ -898,6 +899,40 @@ async fn skills(ctx: &mut Ctx<'_>, line: &Line) -> Result<(), CliError> {
                 ))?;
             }
             ctx.say(d.instructions.to_string())
+        }
+        "check" => {
+            let report = c.call::<SkillCheck>(r).await?;
+            for case in &report.cases {
+                ctx.say(format!(
+                    "{}: {}",
+                    case.case,
+                    case.reason.as_deref().unwrap_or("passed")
+                ))?;
+            }
+            if !report.passed {
+                return Err(failed("Some fixture cases failed."));
+            }
+            Ok(())
+        }
+        "attest" => {
+            c.call::<SkillFixtureAttest>(SkillFixtureAttestParams {
+                skill: r,
+                case: parse(json!(line.word(3, "a fixture case")?), "the fixture case")?,
+                source: parse(
+                    json!(line.word(4, "the real run's source label")?),
+                    "the source label",
+                )?,
+            })
+            .await?;
+            ctx.say("Recorded your attestation for that fixture.")
+        }
+        "publish" => {
+            let s = c.call::<SkillPublish>(r).await?;
+            ctx.say(format!(
+                "{}@{} is provisional and can run while you are present.",
+                s.name,
+                s.version.get()
+            ))
         }
         "confirm" => {
             let s = c.call::<SkillConfirm>(r).await?;

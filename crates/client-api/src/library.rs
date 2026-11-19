@@ -15,6 +15,12 @@ pub trait SkillEvidence: Send + Sync {
     fn evidence(&self, skill: &SkillVersion) -> PortResult<ReadinessEvidence>;
 }
 
+pub trait SkillLifecycle: Send + Sync {
+    fn check(&self, skill: SkillRef) -> BoxFuture<'_, PortResult<SkillFixtureReport>>;
+    fn publish(&self, client: &ClientId, skill: SkillRef) -> BoxFuture<'_, PortResult<SkillVersion>>;
+    fn attest(&self, client: &ClientId, p: &SkillFixtureAttestParams) -> PortResult<Done>;
+}
+
 /// Records the user's correction as their own message and supersedes the memory with it.
 pub trait MemoryCorrection: Send + Sync {
     fn correct(&self, client: &ClientId, p: &MemoryCorrectParams) -> PortResult<MemoryRecord>;
@@ -30,6 +36,7 @@ pub struct LibraryDeps {
     pub ids: Arc<dyn IdGen>,
     pub clock: Arc<dyn Clock>,
     pub evidence: Arc<dyn SkillEvidence>,
+    pub lifecycle: Option<Arc<dyn SkillLifecycle>>,
     pub corrections: Arc<dyn MemoryCorrection>,
 }
 
@@ -71,18 +78,29 @@ impl LibraryDeps {
         })
     }
 
+    fn lifecycle(&self) -> PortResult<&dyn SkillLifecycle> {
+        self.lifecycle.as_deref().ok_or_else(|| {
+            ErrorEnvelope::new(
+                ErrorCode::Unavailable,
+                "The skill lifecycle service is unavailable.",
+            )
+            .expect("plain message")
+        })
+    }
+
     fn set_status(&self, caller: &Caller, r: &SkillRef, to: SkillStatus) -> PortResult<SkillVersion> {
-        let skill = self.skill(r)?;
-        let evidence = if to == SkillStatus::Verified {
-            let mut e = self.evidence.evidence(&skill)?;
-            e.user_confirmed = true;
-            Some(e)
-        } else {
-            None
-        };
-        let next = transition_skill(&skill, to, self.clock.now(), evidence.as_ref())?;
-        let version = r.version.get().to_string();
+        let mut updated = None;
         self.tx.transaction(&mut || {
+            let skill = self.skill(r)?;
+            let evidence = if to == SkillStatus::Verified {
+                let mut e = self.evidence.evidence(&skill)?;
+                e.user_confirmed = true;
+                Some(e)
+            } else {
+                None
+            };
+            let next = transition_skill(&skill, to, self.clock.now(), evidence.as_ref())?;
+            let version = r.version.get().to_string();
             self.skills.update_status(&next)?;
             audit(
                 self.audit.as_ref(),
@@ -99,9 +117,11 @@ impl LibraryDeps {
                     ("skill", r.name.as_str()),
                     ("version", &version),
                 ],
-            )
+            )?;
+            updated = Some(next);
+            Ok(())
         })?;
-        Ok(next)
+        Ok(updated.expect("status updated in the transaction"))
     }
 
     fn delete_memory(&self, caller: &Caller, id: &MemoryId) -> PortResult<Done> {
@@ -144,6 +164,21 @@ pub fn library_methods(d: LibraryDeps) -> MethodTable {
     t.add::<SkillInspect, _, _>(move |_, p| {
         let x = x.clone();
         async move { x.detail(&p) }
+    });
+    let x = d.clone();
+    t.add::<SkillCheck, _, _>(move |_, p| {
+        let x = x.clone();
+        async move { x.lifecycle()?.check(p).await }
+    });
+    let x = d.clone();
+    t.add::<SkillPublish, _, _>(move |caller, p| {
+        let x = x.clone();
+        async move { x.lifecycle()?.publish(&caller.client_id, p).await }
+    });
+    let x = d.clone();
+    t.add::<SkillFixtureAttest, _, _>(move |caller, p| {
+        let x = x.clone();
+        async move { x.lifecycle()?.attest(&caller.client_id, &p) }
     });
     let x = d.clone();
     t.add::<SkillConfirm, _, _>(move |caller, p| {

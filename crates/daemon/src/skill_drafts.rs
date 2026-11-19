@@ -209,6 +209,17 @@ impl DraftAuthor {
         mut meta: SkillMeta,
         package: &BTreeMap<String, Vec<u8>>,
     ) -> PortResult<SkillVersion> {
+        let content_hash = skill_content_hash(&meta, package)?;
+        if let Some(latest) = versions
+            .iter()
+            .filter(|s| s.name == name)
+            .max_by_key(|s| s.version)
+            && latest.status == SkillStatus::Draft
+            && latest.content_hash == content_hash
+            && latest.meta.provenance.first() == meta.provenance.first()
+        {
+            return Ok(latest.clone());
+        }
         let next = versions
             .iter()
             .filter(|s| s.name == name)
@@ -226,7 +237,7 @@ impl DraftAuthor {
             chum_id,
             name,
             version: PositiveInt::new(next).map_err(|_| invalid("The skill has too many versions."))?,
-            content_hash: skill_content_hash(&meta, package)?,
+            content_hash,
             status: SkillStatus::Draft,
             meta,
             created_at: now,

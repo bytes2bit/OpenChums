@@ -7,6 +7,7 @@ use crate::{
     logging::Logger,
     publish::publishing,
     skill_drafts::DraftAuthor,
+    skill_lifecycle::SkillLibrary,
 };
 use openchums_client_api::*;
 use openchums_connector_host::*;
@@ -550,12 +551,12 @@ impl Daemon {
                 let mut tools = openchums_gateway::runtime_tools();
                 tools.extend(listed_here.iter().flat_map(|c| c.tools.clone()));
                 tools.extend(listed.tools());
-                let learning = gateway_sessions
-                    .get(&session.session_id)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|s| s.kind == SessionKind::Learning);
-                if learning {
+                if session.kind == SessionKind::Learning {
+                    match gateway_sessions.get(&session.session_id) {
+                        Ok(Some(s)) if s.state != SessionState::Active => return vec![],
+                        Err(_) => return vec![],
+                        _ => {}
+                    }
                     tools.retain(|tool| {
                         matches!(tool.effect, Some(EffectClass::Read | EffectClass::Internal))
                             && (tool.effect == Some(EffectClass::Read)
@@ -836,6 +837,14 @@ impl Daemon {
                     host: connector_host.clone(),
                     runtime: connectors.clone(),
                 }),
+                Arc::new(SkillLibrary {
+                    db: db.clone(),
+                    repos: repos.clone(),
+                    clock: clock.clone(),
+                    ids: ids.clone(),
+                    runner: skill_runner.clone(),
+                    conversations: conversations.clone(),
+                }),
             ),
         })
         .await
@@ -984,6 +993,7 @@ impl SessionHost for GatewaySessionHost {
         let opened = self.gateway.open_session(GatewaySession {
             session_id: session.id.clone(),
             chum_id: session.chum_id.clone(),
+            kind: session.kind,
             task_id: session.task_id.clone(),
         })?;
         let invalid = |_| {
@@ -1456,6 +1466,7 @@ fn client_methods_table(
     conversations: Arc<Conversations>,
     repos: &Repositories,
     connectors: Arc<dyn ConnectorControl>,
+    skills: Arc<SkillLibrary>,
 ) -> MethodTable {
     let library = LibraryDeps {
         tx: work.tx.clone(),
@@ -1465,10 +1476,8 @@ fn client_methods_table(
         audit: work.audit.clone(),
         ids: work.ids.clone(),
         clock: work.clock.clone(),
-        evidence: Arc::new(TaskSkillEvidence {
-            tasks: work.tasks.clone(),
-            audit: work.audit.clone(),
-        }),
+        evidence: skills.clone(),
+        lifecycle: Some(skills),
         corrections: Arc::new(ConversationHandle(conversations.clone())),
     };
     let grants = repos.grants.clone();
@@ -1498,38 +1507,6 @@ fn client_methods_table(
 impl MemoryCorrection for ConversationHandle {
     fn correct(&self, client: &ClientId, p: &MemoryCorrectParams) -> PortResult<MemoryRecord> {
         self.0.correct_memory(client, p)
-    }
-}
-
-/// Readiness evidence from the store: the outcomes of tasks pinned to the version and the fixture
-/// results the skill runner recorded for exactly this version (ADR-0054).
-struct TaskSkillEvidence {
-    tasks: Arc<dyn TaskRepository>,
-    audit: Arc<dyn AuditLog>,
-}
-impl SkillEvidence for TaskSkillEvidence {
-    fn evidence(&self, skill: &SkillVersion) -> PortResult<ReadinessEvidence> {
-        let runs = self
-            .tasks
-            .list_by_state(TERMINAL_TASK_STATES, Some(&skill.chum_id))?
-            .into_iter()
-            .filter(|t| {
-                t.skill_pin
-                    .as_ref()
-                    .is_some_and(|p| p.name == skill.name && p.version.get() == skill.version.get())
-            })
-            .map(|t| {
-                serde_json::to_value(t.state)
-                    .ok()
-                    .and_then(|v| v.as_str().map(str::to_owned))
-                    .unwrap_or_default()
-            })
-            .collect();
-        Ok(ReadinessEvidence {
-            fixture_results: recorded_fixture_results_in(&*self.audit, skill)?,
-            run_outcomes: runs,
-            user_confirmed: false,
-        })
     }
 }
 

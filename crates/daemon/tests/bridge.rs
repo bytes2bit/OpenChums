@@ -519,17 +519,19 @@ async fn s_101_the_example_skill_passes_its_fixtures_in_the_bridges_sandbox_and_
         "{refused}"
     );
 
-    let report = l
-        .daemon
-        .skill_runner
-        .as_ref()
-        .unwrap()
-        .check_fixtures(&chum, name, 1)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(report.passed(), "{report:?}");
-    assert_eq!(report.cases.len(), 3);
+    let report = c.call("skill.check", r.clone()).await;
+    assert_eq!(report["passed"], true, "{report}");
+    assert_eq!(report["cases"].as_array().unwrap().len(), 3);
+    let detail = c.call("skill.inspect", r.clone()).await;
+    assert_eq!(detail["readiness"]["ready"], false, "{detail}");
+    // These synthetic cases stand in for three user-attested real runs.
+    for case in report["cases"].as_array().unwrap() {
+        c.call(
+            "skill.fixture.attest",
+            json!({"skill":r,"case":case["case"],"source":case["source"]}),
+        )
+        .await;
+    }
     let allowed: Vec<_> = l
         .daemon
         .repos

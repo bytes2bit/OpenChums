@@ -1113,6 +1113,7 @@ impl ActionPipeline {
         GatewaySession {
             session_id: a.session_id.clone(),
             chum_id: a.chum_id.clone(),
+            kind: openchums_protocol::SessionKind::Task,
             task_id: Some(a.task_id.clone()),
         }
     }

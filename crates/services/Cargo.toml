@@ -10,6 +10,7 @@ openchums-protocol = { path = "../protocol" }
 openchums-core = { path = "../core" }
 openchums-util = { path = "../util" }
 serde_json.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

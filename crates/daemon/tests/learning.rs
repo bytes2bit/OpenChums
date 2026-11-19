@@ -357,3 +357,164 @@ async fn s_112_corrections_are_scoped_by_runtime_and_keep_existing_pins() {
     c.close().await;
     local.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn d_14_publication_and_verification_check_exact_fixtures_and_retain_failures() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let fail = Arc::new(AtomicBool::new(true));
+    let failing_worker = fail.clone();
+    let mut capabilities = fake_capabilities();
+    capabilities.sandbox.workers_enforced = true;
+    let engine = FakeEngine::new(FakeEngineOptions {
+        capabilities: Some(capabilities),
+        script: Arc::new(|input, _| {
+            let mut steps = vec![];
+            if input.text.contains("teach you") {
+                let mut draft = draft();
+                for (case, source) in [
+                    ("second", "worked-example"),
+                    ("third", "next-run"),
+                    ("fourth", "later-run"),
+                ] {
+                    let files = draft["files"].as_object_mut().unwrap();
+                    files.insert(
+                        format!("fixtures/{case}/fixture.json"),
+                        json!(json!({"source":source}).to_string()),
+                    );
+                    files.insert(format!("fixtures/{case}/inputs/quantity"), json!("12\n"));
+                    files.insert(format!("fixtures/{case}/expected/report"), json!("12\n"));
+                }
+                steps.push(call("chum.skill.draft", draft));
+            }
+            steps.push(FakeStep::Say("The report draft is ready for your review.".into()));
+            steps
+        }),
+        invoke_tool: Some(mcp_tool_invoker()),
+        worker: Some(Arc::new(move |spec, command| {
+            let result = worker(spec, command);
+            if let [name, _, output] = command
+                && name == "report-fixture"
+                && failing_worker.load(Ordering::SeqCst)
+            {
+                std::fs::write(
+                    std::path::Path::new(spec.workspace_dir.as_str()).join(output),
+                    "wrong\n",
+                )
+                .unwrap();
+            }
+            result
+        })),
+        ..Default::default()
+    });
+    let local = local_daemon(|o| o.engine = Some(Arc::new(engine))).await;
+    let c = local.sdk().await;
+    let chum = create(&c, "Ledger").await;
+    let sent = send(&c, &chum, "Let me teach you the quantity report.").await;
+    let r = SkillRef {
+        chum_id: chum.clone(),
+        name: SkillName::new("quantity-report").unwrap(),
+        version: PositiveInt::new(1).unwrap(),
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while c.call::<SkillInspect>(r.clone()).await.is_err() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let failed_publish = c.call::<SkillPublish>(r.clone()).await.unwrap_err();
+    assert!(
+        failed_publish.to_string().contains("fixtures must pass"),
+        "{failed_publish}"
+    );
+    let detail = c.call::<SkillInspect>(r.clone()).await.unwrap();
+    assert_eq!(detail.skill.status, SkillStatus::Draft);
+    assert_eq!(
+        local.daemon.repos.sessions.get_foreground(&chum).unwrap(),
+        Some(sent.session_id.clone())
+    );
+    fail.store(false, Ordering::SeqCst);
+    assert_eq!(
+        c.call::<SkillPublish>(r.clone()).await.unwrap().status,
+        SkillStatus::Provisional
+    );
+    assert_eq!(
+        local
+            .daemon
+            .repos
+            .sessions
+            .get(&sent.session_id)
+            .unwrap()
+            .unwrap()
+            .state,
+        SessionState::Closed
+    );
+
+    let mismatched = c
+        .call::<SkillFixtureAttest>(SkillFixtureAttestParams {
+            skill: r.clone(),
+            case: Text::new("first").unwrap(),
+            source: Text::new("invented-source").unwrap(),
+        })
+        .await;
+    assert!(mismatched.is_err());
+    for (case, source) in [
+        ("first", "worked-example"),
+        ("second", "worked-example"),
+        ("third", "next-run"),
+    ] {
+        c.call::<SkillFixtureAttest>(SkillFixtureAttestParams {
+            skill: r.clone(),
+            case: Text::new(case).unwrap(),
+            source: Text::new(source).unwrap(),
+        })
+        .await
+        .unwrap();
+    }
+    let duplicate = c.call::<SkillConfirm>(r.clone()).await.unwrap_err();
+    assert!(duplicate.to_string().contains("(have 2)"), "{duplicate}");
+    c.call::<SkillFixtureAttest>(SkillFixtureAttestParams {
+        skill: r.clone(),
+        case: Text::new("fourth").unwrap(),
+        source: Text::new("later-run").unwrap(),
+    })
+    .await
+    .unwrap();
+    let still_failed = c.call::<SkillConfirm>(r.clone()).await.unwrap_err();
+    assert!(
+        still_failed
+            .to_string()
+            .contains("a run of this version has failed"),
+        "{still_failed}"
+    );
+    assert!(!still_failed.to_string().contains("(have "), "{still_failed}");
+
+    let pin = SkillPin {
+        name: r.name.clone(),
+        version: r.version,
+    };
+    correct(
+        &c,
+        &chum,
+        CorrectionTarget::Skill { skill: pin },
+        "From now on, describe quantities as items.",
+        None,
+    )
+    .await;
+    let revised = SkillRef {
+        version: PositiveInt::new(2).unwrap(),
+        ..r
+    };
+    let published = c.call::<SkillPublish>(revised.clone()).await.unwrap();
+    assert_eq!(published.status, SkillStatus::Provisional);
+    let detail = c.call::<SkillInspect>(revised.clone()).await.unwrap();
+    assert!(detail.readiness.ready, "{detail:?}");
+    assert_eq!(detail.readiness.missing, ["the user has not confirmed"]);
+    assert_eq!(
+        c.call::<SkillConfirm>(revised).await.unwrap().status,
+        SkillStatus::Verified
+    );
+    c.close().await;
+    local.stop().await;
+}

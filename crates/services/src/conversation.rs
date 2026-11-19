@@ -1006,6 +1006,20 @@ impl Conversations {
         })
     }
 
+    /// Closes the lesson and records its publication notice inside the caller's transaction.
+    pub fn finish_published_lesson(&self, id: &SessionId, skill: &SkillVersion) -> PortResult<()> {
+        let session = self.session(id)?;
+        self.set_state(&session, SessionState::Closed)?;
+        self.d.sessions.set_foreground(&session.chum_id, None)?;
+        self.append(&session.chum_id, id, MessageRole::System,
+            &format!("Published {}@{} as provisional. It can run while you are present. Verify it to enable unattended runs.", skill.name, skill.version.get()), None)?;
+        Ok(())
+    }
+
+    pub async fn detach_finished_lesson(&self, id: &SessionId) {
+        self.detach(id).await;
+    }
+
     /// Stop a parked session's engine session unless a turn of it is still running (that turn's loop
     /// stops it when the turn ends).
     async fn detach(&self, id: &SessionId) {

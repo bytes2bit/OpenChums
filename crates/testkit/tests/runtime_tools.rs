@@ -204,6 +204,7 @@ async fn inv_09_only_owner_session_can_update_task() {
     let c = runtime_tool_client(
         f.runtime_deps(),
         GatewaySession {
+            kind: openchums_protocol::SessionKind::Conversation,
             task_id: None,
             ..f.session()
         },

@@ -36,6 +36,7 @@ async fn inv_01_e1_fake_engine_reaches_read_tool_only_through_gateway() {
     let session = GatewaySession {
         session_id: SessionId::new("ses_000001").unwrap(),
         chum_id: ChumId::new("chum_000001").unwrap(),
+        kind: openchums_protocol::SessionKind::Task,
         task_id: Some(TaskId::new("task_000001").unwrap()),
     };
     let opened = gateway.open_session(session.clone()).unwrap();

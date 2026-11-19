@@ -1207,6 +1207,7 @@ dependencies = [
  "openchums-protocol",
  "openchums-util",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

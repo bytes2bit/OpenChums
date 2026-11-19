@@ -32,6 +32,7 @@ use tower::ServiceExt;
 pub struct GatewaySession {
     pub session_id: SessionId,
     pub chum_id: ChumId,
+    pub kind: openchums_protocol::SessionKind,
     pub task_id: Option<TaskId>,
 }
 #[derive(Clone, Debug)]

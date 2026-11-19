@@ -173,6 +173,7 @@ impl Fixture {
         GatewaySession {
             session_id: ses(),
             chum_id: self.chum.id.clone(),
+            kind: openchums_protocol::SessionKind::Task,
             task_id: Some(self.task.id.clone()),
         }
     }

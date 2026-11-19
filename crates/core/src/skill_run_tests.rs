@@ -380,3 +380,22 @@ fn recorded_fixture_results_are_the_latest_per_case_for_exactly_this_version() {
     assert!(!results[1].expected_matched);
     assert_eq!(recorded_fixture_results(&entries, &other).len(), 1);
 }
+
+#[test]
+fn s_102i_only_a_pinned_skill_with_a_script_holds_external_actions_until_it_has_run() {
+    let with_script = skill(spec());
+    let mut instructions_only = skill(spec());
+    instructions_only.meta.run = None;
+    let mut pinned: Task = serde_json::from_value(json!({"id": "task_000001", "chumId": "chum_000001",
+        "idempotencyKey": "k", "title": "Report", "state": "running", "leases": [], "budget": {},
+        "routePolicy": {}, "createdAt": 1, "updatedAt": 1,
+        "skillPin": {"name": "quantity-report", "version": 2}}))
+    .unwrap();
+    assert!(awaits_skill_run(&pinned, Some(&with_script), false));
+    assert!(!awaits_skill_run(&pinned, Some(&with_script), true));
+    assert!(!awaits_skill_run(&pinned, Some(&instructions_only), false));
+    // A version the Chum does not have cannot run; its actions ask the user under no grant (SC-24).
+    assert!(!awaits_skill_run(&pinned, None, false));
+    pinned.skill_pin = None;
+    assert!(!awaits_skill_run(&pinned, None, false));
+}

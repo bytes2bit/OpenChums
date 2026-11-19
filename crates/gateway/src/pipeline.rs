@@ -13,6 +13,9 @@ pub trait PipelineControl: Send + Sync {
     fn runtime_paused(&self) -> bool;
     fn chum(&self, id: &ChumId) -> PortResult<Option<Chum>>;
     fn skill_status(&self, id: Option<&TaskId>) -> Option<SkillStatus>;
+    /// Whether the task must still run its pinned skill before it proposes an external action
+    /// ([`awaits_skill_run`], S-102i).
+    fn awaits_skill_run(&self, id: &TaskId) -> PortResult<bool>;
     fn deny_rules(&self, id: &ChumId) -> Vec<DenyRule>;
     fn scope(&self, id: &ChumId, namespace: &str) -> AuthorizedScope;
 }
@@ -136,6 +139,18 @@ impl ActionPipeline {
                 "External actions run inside a task. Nothing was done; ask the user to make this a task.",
                 true,
                 Some(json!({"status":"refused"})),
+            ));
+        }
+        // A skill-pinned task acts on what its skill produced, so it proposes no external action before
+        // the skill has run successfully (S-102i, ADR-0055).
+        if is_external_effect(effect)
+            && let Some(task) = &call.session.task_id
+            && self.d.control.awaits_skill_run(task)?
+        {
+            return Ok(text(
+                "Nothing was done: this task's pinned skill has not run successfully yet. Run it with chum.skill.run first, then propose actions from its outputs.",
+                true,
+                Some(json!({"status":"refused","reason":"skill_not_run"})),
             ));
         }
         // An identical action whose outcome is unknown is not repeated until it is settled: by the

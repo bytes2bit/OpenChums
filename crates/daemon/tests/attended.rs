@@ -275,6 +275,21 @@ fn connectors(
     ];
 }
 
+/// Stores the example skill as version 1 of `chum`'s skill. Without `script`, its run spec is left out:
+/// tests about approvals pin it so the task may propose actions without running it first, which only
+/// skills that declare a script require (S-102i).
+fn put_skill(l: &Local, chum: &ChumId, script: bool) {
+    let (mut meta, pkg) = load_skill_package(&repository_skills_dir().join(SKILL));
+    if !script {
+        meta.run = None;
+    }
+    let skill: SkillVersion = serde_json::from_value(json!({"chumId": chum, "name": SKILL, "version": 1,
+        "contentHash": openchums_store::skill_content_hash(&meta, &pkg).unwrap(), "status": "provisional",
+        "meta": meta, "createdAt": l.clock.now()}))
+    .unwrap();
+    l.daemon.repos.skills.put(&skill, &pkg).unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn s_102c_the_resumed_task_sends_the_draft_the_connector_created_across_a_restart() {
     let seen: Seen = Arc::default();
@@ -306,12 +321,7 @@ async fn s_102c_the_resumed_task_sends_the_draft_the_connector_created_across_a_
         .await
         .unwrap()
         .id;
-    let (meta, pkg) = load_skill_package(&repository_skills_dir().join(SKILL));
-    let skill: SkillVersion = serde_json::from_value(json!({"chumId": chum, "name": SKILL, "version": 1,
-        "contentHash": openchums_store::skill_content_hash(&meta, &pkg).unwrap(), "status": "provisional",
-        "meta": meta, "createdAt": l.clock.now()}))
-    .unwrap();
-    l.daemon.repos.skills.put(&skill, &pkg).unwrap();
+    put_skill(&l, &chum, false);
     c.call::<ConversationSend>(ConversationSendParams {
         chum_id: chum.clone(),
         text: Text::new("Please do today's report and send it to boss@example.test.").unwrap(),
@@ -502,12 +512,7 @@ async fn s_102e_a_task_that_says_it_waits_before_proposing_still_resumes_on_the_
         .await
         .unwrap()
         .id;
-    let (meta, pkg) = load_skill_package(&repository_skills_dir().join(SKILL));
-    let skill: SkillVersion = serde_json::from_value(json!({"chumId": chum, "name": SKILL, "version": 1,
-        "contentHash": openchums_store::skill_content_hash(&meta, &pkg).unwrap(), "status": "provisional",
-        "meta": meta, "createdAt": l.clock.now()}))
-    .unwrap();
-    l.daemon.repos.skills.put(&skill, &pkg).unwrap();
+    put_skill(&l, &chum, false);
     c.call::<ConversationSend>(ConversationSendParams {
         chum_id: chum.clone(),
         text: Text::new("Please save today's report.").unwrap(),
@@ -621,12 +626,7 @@ async fn s_102h_an_approval_given_while_the_turn_runs_resumes_the_task_with_the_
         .await
         .unwrap()
         .id;
-    let (meta, pkg) = load_skill_package(&repository_skills_dir().join(SKILL));
-    let skill: SkillVersion = serde_json::from_value(json!({"chumId": chum, "name": SKILL, "version": 1,
-        "contentHash": openchums_store::skill_content_hash(&meta, &pkg).unwrap(), "status": "provisional",
-        "meta": meta, "createdAt": l.clock.now()}))
-    .unwrap();
-    l.daemon.repos.skills.put(&skill, &pkg).unwrap();
+    put_skill(&l, &chum, false);
     c.call::<ConversationSend>(ConversationSendParams {
         chum_id: chum.clone(),
         text: Text::new("Please save today's report.").unwrap(),
@@ -670,6 +670,105 @@ async fn s_102h_an_approval_given_while_the_turn_runs_resumes_the_task_with_the_
         && t.contains("files.create")
         && t.contains("succeeded")));
     assert_eq!(files.effects().len(), 1);
+    c.close().await;
+    l.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn s_102i_a_skill_pinned_task_proposes_no_external_action_before_its_skill_has_run() {
+    // What each tool call returned to the task, as the model reads it.
+    let results: Arc<Mutex<Vec<(String, serde_json::Value)>>> = Arc::default();
+    let r = results.clone();
+    let invoke: ToolInvoker = Arc::new(move |spec, tool, args| {
+        let r = r.clone();
+        Box::pin(async move {
+            let out = mcp_tool_invoker()(spec, tool.clone(), args).await;
+            r.lock().unwrap().push((tool, out.result.clone()));
+            out
+        })
+    });
+    let engine = Arc::new(FakeEngine::new(FakeEngineOptions {
+        script: Arc::new(move |_: &TurnInput, ctx: &FakeTurnContext| {
+            if ctx.spec.kind == SessionKind::Conversation {
+                return vec![
+                    call(
+                        "chum.task.start",
+                        json!({"skill": SKILL, "title": "Daily quantity report", "request": "Save the report."}),
+                    ),
+                    FakeStep::Say("Started.".into()),
+                ];
+            }
+            // The model skips the skill and writes the totals itself.
+            vec![
+                call(
+                    "files.create",
+                    json!({"path": "/srv/reports/quantity-2026-11-17.csv", "content": REPORT}),
+                ),
+                call(
+                    "chum.task.update",
+                    json!({"status": "failed", "summary": "The save was refused."}),
+                ),
+                FakeStep::Say("The save was refused.".into()),
+            ]
+        }),
+        invoke_tool: Some(invoke),
+        ..Default::default()
+    }));
+    let mail = Arc::new(FakeConnector::new());
+    let files = Arc::new(FakeConnector::new());
+    let (e, m, f) = (engine.clone(), mail.clone(), files.clone());
+    let l = local_daemon(move |o| {
+        o.engine = Some(e);
+        connectors(o, &m, &f);
+    })
+    .await;
+    let c = l.sdk().await;
+    let chum = c
+        .call::<ChumCreate>(ChumCreateParams {
+            name: Text::new("Ledger").unwrap(),
+            timezone: TimeZone::new("Europe/Paris").unwrap(),
+            locale: Locale::new("en-GB").unwrap(),
+            appearance: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    // The example skill as shipped: it declares a script.
+    put_skill(&l, &chum, true);
+    c.call::<ConversationSend>(ConversationSendParams {
+        chum_id: chum.clone(),
+        text: Text::new("Please save today's report.").unwrap(),
+        task_id: None,
+    })
+    .await
+    .unwrap();
+    let repos = l.daemon.repos.clone();
+    until("the task to stop", || {
+        repos
+            .tasks
+            .list_by_state(&[TaskState::Failed], Some(&chum))
+            .unwrap()
+            .into_iter()
+            .next()
+    })
+    .await;
+    // Nothing was proposed or done, and the task was told to run its skill first.
+    assert!(
+        repos
+            .actions
+            .list_by_state(&ALL_ACTION_STATES, Some(&chum))
+            .unwrap()
+            .is_empty()
+    );
+    assert!(files.calls().is_empty());
+    let refused = results
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(t, _)| t == "files.create")
+        .map(|(_, v)| v.to_string())
+        .expect("the save was answered");
+    assert!(refused.contains("skill_not_run"), "{refused}");
     c.close().await;
     l.stop().await;
 }

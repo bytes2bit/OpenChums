@@ -28,6 +28,10 @@ impl PipelineControl for Control {
     fn skill_status(&self, _: Option<&TaskId>) -> Option<SkillStatus> {
         self.state.lock().unwrap().skill
     }
+    /// These pipelines run no skills; the gate is covered by the daemon's tests.
+    fn awaits_skill_run(&self, _: &TaskId) -> PortResult<bool> {
+        Ok(false)
+    }
     fn deny_rules(&self, _: &ChumId) -> Vec<DenyRule> {
         self.state.lock().unwrap().deny_rules.clone()
     }

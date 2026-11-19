@@ -183,6 +183,30 @@ impl PipelineControl for DaemonControl {
             .ok()?
             .map(|s| s.status)
     }
+    /// A task pinned to a skill with a script that has no successful run of it in the audit log yet
+    /// (S-102i). An unknown task is held (fail closed).
+    fn awaits_skill_run(&self, id: &TaskId) -> PortResult<bool> {
+        let Some(task) = self.repos.tasks.get(id)? else {
+            return Ok(true);
+        };
+        let Some(pin) = &task.skill_pin else {
+            return Ok(false);
+        };
+        let pinned = self
+            .repos
+            .skills
+            .get(&task.chum_id, pin.name.as_str(), pin.version.get())?;
+        let succeeded = self
+            .repos
+            .audit
+            .list(Some(&AuditFilter {
+                what: Some("skill.ran".into()),
+                since: Some(task.created_at),
+            }))?
+            .iter()
+            .any(|e| e.refs.get("task").is_some_and(|t| t.as_str() == id.as_str()));
+        Ok(awaits_skill_run(&task, pinned.as_ref(), succeeded))
+    }
     /// No deny rules are configured until the Client API manages them (M2).
     fn deny_rules(&self, _: &ChumId) -> Vec<DenyRule> {
         vec![]

@@ -76,6 +76,15 @@ pub fn skill_script_hash(files: &[(String, Sha256)]) -> Sha256 {
     hash_canonical(&json!(scripts))
 }
 
+/// Whether a task must run its pinned skill before it proposes an external action (S-102i, ADR-0055):
+/// it is pinned to a version of its Chum's skill that declares a script, and no run of that skill has
+/// succeeded for the task yet. Work without a pin, skills made of instructions only and a pin to a
+/// version the Chum does not have (which cannot run, and whose actions no grant covers, so they ask the
+/// user) are not held.
+pub fn awaits_skill_run(task: &Task, pinned: Option<&SkillVersion>, succeeded: bool) -> bool {
+    task.skill_pin.is_some() && !succeeded && pinned.is_some_and(|s| s.meta.run.is_some())
+}
+
 /// Plans one run of `skill` with `inputs` bound to workspace files, in the folder named by `run_id`.
 pub fn plan_skill_run(
     skill: &SkillVersion,

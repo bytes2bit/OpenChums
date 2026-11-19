@@ -20,3 +20,7 @@
 - A pinned task follows its skill's own instructions without the model asking for them. Skills remain portable `SKILL.md` files (§9.1).
 - A skill's instructions carry no authority (§9.6). Every action still goes through the gateway and its policy.
 - The runtime does not yet refuse a pinned task's external actions before a successful run of its skill. The approval card and its payload remain the user's check. A refusal rule can be added if a live run shows the instructions are not enough.
+
+## Revision: the refusal rule (S-102i, 2026-11-19)
+
+The refusal rule now exists. The gateway refuses a pinned task's external actions until a run of its skill has succeeded, when the pinned version declares a script. See the ADR-0055 revision.

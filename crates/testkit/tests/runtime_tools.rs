@@ -293,3 +293,44 @@ async fn internal_runtime_tools_pass_pipeline_without_action_or_approval() {
             .is_empty()
     );
 }
+#[tokio::test]
+async fn s_105b_waiting_while_actions_await_approval_waits_for_those_decisions() {
+    let f = Fixture::new();
+    let action = |state: &str| {
+        parse::<Action>(
+            json!({"id":f.sc.ids.next::<ActionId>().unwrap(),"chumId":f.chum.id,"taskId":f.task.id,
+            "sessionId":ses(),"tool":"files.create","effectClass":"external.reversible","payloadHash":"b".repeat(64),
+            "idempotencyKey":format!("openchums-{state}"),"state":state,"tainted":false,
+            "createdAt":f.sc.clock.now(),"updatedAt":f.sc.clock.now()}),
+        )
+    };
+    // An action already decided does not hold the task.
+    f.sc.repos.actions.insert(&action("succeeded")).unwrap();
+    f.sc.repos.actions.insert(&action("awaiting_approval")).unwrap();
+    let r = run(
+        f.runtime_client().as_ref(),
+        "chum.task.update",
+        json!({"status":"waiting_input","summary":"Waiting for your approval to save the report."}),
+    )
+    .await;
+    assert!(!r.is_error);
+    assert_eq!(r.structured_content.unwrap()["state"], "waiting_approval");
+    let t = f.sc.repos.tasks.get(&f.task.id).unwrap().unwrap();
+    assert_eq!(t.state, TaskState::WaitingApproval);
+    assert!(t.outcome.is_none());
+}
+#[tokio::test]
+async fn s_105b_waiting_with_no_pending_action_still_waits_for_input() {
+    let f = Fixture::new();
+    let r = run(
+        f.runtime_client().as_ref(),
+        "chum.task.update",
+        json!({"status":"waiting_input","summary":"Which folder?"}),
+    )
+    .await;
+    assert!(!r.is_error);
+    assert_eq!(
+        f.sc.repos.tasks.get(&f.task.id).unwrap().unwrap().state,
+        TaskState::WaitingInput
+    );
+}

@@ -44,3 +44,7 @@ In a live run, the Chum summarized the request in `chum.task.start` and left out
 - The task brief shows the words after the scope, attributed to their messages, as the source for paths, dates, names and recipients.
 
 The words are the user's own, so they carry no taint. A tainted conversation still starts a tainted task. Tasks stored without `userWords` render as before.
+
+## Revision: waiting for approvals (S-102d, 2026-11-19)
+
+In the first live run after S-102c, the task presented the report and proposed the save and the draft. Then it reported `chum.task.update` with `waiting_input` to say it was waiting for the user. A `waiting_input` task resumes only when the user answers its question, and approvals are not answers, so the task would never have continued. Now, when a task reports `waiting_input` while any of its own actions are `proposed` or `awaiting_approval`, the runtime records `waiting_approval` and tells the session to end its turn. As at the end of any turn with pending approvals (ADR-0024, ADR-0029), the task resumes once those actions are decided. With no pending action, `waiting_input` is unchanged.

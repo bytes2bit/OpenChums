@@ -508,32 +508,39 @@ impl RuntimeClient {
                         return Ok(fail(format!("No artifact {h} in your store.")));
                     }
                 }
-                if a.status == UpdateStatus::Succeeded {
-                    let pending = self
-                        .d
-                        .actions
-                        .list_by_state(
-                            &[
-                                ActionState::Proposed,
-                                ActionState::AwaitingApproval,
-                                ActionState::Approved,
-                                ActionState::Executing,
-                                ActionState::InDoubt,
-                            ],
-                            Some(&self.s.chum_id),
-                        )?
-                        .iter()
-                        .filter(|a| a.task_id == task.id)
-                        .count();
-                    if pending > 0 {
-                        return Ok(fail(format!(
-                            "{pending} action(s) of this task are not finished; it cannot succeed yet."
-                        )));
-                    }
+                let unfinished: Vec<Action> = self
+                    .d
+                    .actions
+                    .list_by_state(
+                        &[
+                            ActionState::Proposed,
+                            ActionState::AwaitingApproval,
+                            ActionState::Approved,
+                            ActionState::Executing,
+                            ActionState::InDoubt,
+                        ],
+                        Some(&self.s.chum_id),
+                    )?
+                    .into_iter()
+                    .filter(|a| a.task_id == task.id)
+                    .collect();
+                if a.status == UpdateStatus::Succeeded && !unfinished.is_empty() {
+                    return Ok(fail(format!(
+                        "{} action(s) of this task are not finished; it cannot succeed yet.",
+                        unfinished.len()
+                    )));
                 }
+                // A task that waits while its own actions wait for the user's decision waits for those
+                // decisions: they resume it (§6.1, §10.4). As `waiting_input` it would wait for an answer
+                // that the approvals never give (S-105b).
+                let awaiting = unfinished
+                    .iter()
+                    .filter(|a| matches!(a.state, ActionState::Proposed | ActionState::AwaitingApproval))
+                    .count();
                 let state = match a.status {
                     UpdateStatus::Succeeded => TaskState::Succeeded,
                     UpdateStatus::Failed => TaskState::Failed,
+                    UpdateStatus::WaitingInput if awaiting > 0 => TaskState::WaitingApproval,
                     UpdateStatus::WaitingInput => TaskState::WaitingInput,
                 };
                 let transition = match transition_task(
@@ -548,7 +555,7 @@ impl RuntimeClient {
                     Err(e) => return Ok(fail(e.message())),
                 };
                 let mut next = transition.task;
-                if state != TaskState::WaitingInput {
+                if !matches!(state, TaskState::WaitingInput | TaskState::WaitingApproval) {
                     next.outcome = Some(decode(json!({"summary":a.summary,"artifacts":artifacts}))?);
                 }
                 self.d.tx.transaction(&mut || {
@@ -558,14 +565,18 @@ impl RuntimeClient {
                     }
                     Ok(())
                 })?;
-                Ok(text(
+                let said = if state == TaskState::WaitingApproval {
+                    format!(
+                        "Task is now waiting_approval: {awaiting} action(s) wait for the user's decision. \
+                         The task continues once they are decided; end your turn now."
+                    )
+                } else {
                     format!(
                         "Task is now {}.",
                         serde_json::to_value(state).unwrap().as_str().unwrap()
-                    ),
-                    false,
-                    Some(json!({"taskId":task.id,"state":state})),
-                ))
+                    )
+                };
+                Ok(text(said, false, Some(json!({"taskId":task.id,"state":state}))))
             }
             _ => Ok(fail(format!("Unknown runtime tool {name}."))),
         }

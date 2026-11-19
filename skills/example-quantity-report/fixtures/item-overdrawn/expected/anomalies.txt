@@ -1,0 +1,1 @@
+pallets: 2 more out than in (in 4, out 6)

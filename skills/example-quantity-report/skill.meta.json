@@ -1,0 +1,29 @@
+{
+  "description": "Daily quantity report: totals each item's quantities in and out for one day, with anomalies.",
+  "inputs": [
+    {"name": "movements", "description": "The day's goods movements, CSV with the columns date,item,in,out."},
+    {"name": "period", "description": "The day the report covers, one line YYYY-MM-DD."}
+  ],
+  "outputs": [
+    {"name": "report.csv", "description": "Each item's totals in, out and net for the day, then a TOTAL line."},
+    {"name": "anomalies.txt", "description": "Items that went out more than came in, or a note that there is nothing unusual."}
+  ],
+  "checks": [
+    {"name": "columns", "description": "the movements file has the columns date,item,in,out"},
+    {"name": "values", "description": "every movement names an item and whole quantities of zero or more"},
+    {"name": "period", "description": "every movement is dated the report's day"},
+    {"name": "totals", "description": "the report's totals reconcile with the movements"}
+  ],
+  "neededTools": ["files.stage", "files.create", "mail.draft.create", "mail.send"],
+  "statusHistory": [],
+  "provenance": [],
+  "run": {
+    "command": ["sh", "{skill}/scripts/report.sh", "{input:movements}", "{input:period}", "{output:report.csv}", "{output:anomalies.txt}"],
+    "checks": {
+      "columns": {"phase": "before", "command": ["sh", "{skill}/scripts/check-columns.sh", "{input:movements}"]},
+      "values": {"phase": "before", "command": ["sh", "{skill}/scripts/check-values.sh", "{input:movements}"]},
+      "period": {"phase": "before", "command": ["sh", "{skill}/scripts/check-period.sh", "{input:movements}", "{input:period}"]},
+      "totals": {"phase": "after", "command": ["sh", "{skill}/scripts/check-totals.sh", "{input:movements}", "{input:period}", "{output:report.csv}"]}
+    }
+  }
+}

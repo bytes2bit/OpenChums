@@ -491,3 +491,67 @@ async fn inv_12_skills_run_in_the_bridges_sandbox_and_a_failing_check_stops_the_
     c.close().await;
     l.stop().await;
 }
+
+/// S-101: the example skill's real scripts pass every check on all three fixture cases inside the
+/// bridge's sandbox (bubblewrap), each step allowed by the policy table's fixture row; the recorded
+/// results let the user verify the version with `skill.confirm`, which refused before (D-14).
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn s_101_the_example_skill_passes_its_fixtures_in_the_bridges_sandbox_and_can_then_be_verified() {
+    let responses = SyntheticResponses::start(Arc::new(|_: &Value| Reply::Events(answer("ok")))).await;
+    let l = local_daemon(|o| o.engine = Some(bridge_engine(&o.home, &responses))).await;
+    let mut c = l.client().await;
+    let chum = c
+        .call(
+            "chum.create",
+            json!({"name": "Ledger", "timezone": "Europe/Paris", "locale": "en-GB"}),
+        )
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let chum = ChumId::new(chum).unwrap();
+    let name = "example-quantity-report";
+    let (meta, files) =
+        openchums_testkit::load_skill_package(&openchums_testkit::repository_skills_dir().join(name));
+    let skill: SkillVersion = serde_json::from_value(json!({"chumId": chum, "name": name, "version": 1,
+        "contentHash": openchums_store::skill_content_hash(&meta, &files).unwrap(), "status": "provisional",
+        "meta": meta, "createdAt": l.clock.now()}))
+    .unwrap();
+    l.daemon.repos.skills.put(&skill, &files).unwrap();
+    let r = json!({"chumId": chum, "name": name, "version": 1});
+    let refused = c.fail("skill.confirm", r.clone()).await;
+    assert!(
+        refused["data"]["message"].as_str().unwrap().contains("(have 0)"),
+        "{refused}"
+    );
+
+    let report = l
+        .daemon
+        .skill_runner
+        .as_ref()
+        .unwrap()
+        .check_fixtures(&chum, name, 1)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(report.passed(), "{report:?}");
+    assert_eq!(report.cases.len(), 3);
+    let allowed: Vec<_> = l
+        .daemon
+        .repos
+        .audit
+        .list(None)
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.what.as_str() == "worker.allowed")
+        .collect();
+    assert_eq!(allowed.len(), 15);
+    assert!(allowed.iter().all(|e| e.refs["rule"].as_str() == "fixture-step"));
+
+    let detail = c.call("skill.inspect", r.clone()).await;
+    assert_eq!(detail["readiness"]["ready"], true, "{detail}");
+    let verified = c.call("skill.confirm", r).await;
+    assert_eq!(verified["status"], "verified");
+    l.stop().await;
+}

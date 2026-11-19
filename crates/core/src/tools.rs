@@ -286,6 +286,7 @@ mod tests {
             skills: vec![],
             skill_pins: vec![],
             task: None,
+            pinned_skill: None,
             now: "2026-11-17".into(),
             memories: vec![],
             dialogue: vec![],

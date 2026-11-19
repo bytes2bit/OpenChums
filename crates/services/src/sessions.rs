@@ -338,6 +338,16 @@ impl SessionManager {
         let responsibilities = self.d.responsibilities.list_by_chum(&chum.id)?;
         let skills = self.d.skills.list(&chum.id, None)?;
         let dialogue = self.lineage_messages(session)?;
+        // A task follows its pinned skill: load that version's instructions (S-102f).
+        let pinned_skill_text = match task.and_then(|t| t.skill_pin.as_ref()) {
+            Some(pin) => self
+                .d
+                .skills
+                .read_file(&chum.id, pin.name.as_str(), pin.version.get(), "SKILL.md")
+                .ok()
+                .map(|b| String::from_utf8_lossy(&b).into_owned()),
+            None => None,
+        };
         let now = self.d.clock.now();
         let memories = if retrieve {
             let query = memory_query(task, handoff, &pending_user_messages(&dialogue));
@@ -361,6 +371,7 @@ impl SessionManager {
                 skills: &skills,
                 memories: &memories,
                 dialogue: &dialogue,
+                pinned_skill_text: pinned_skill_text.as_deref(),
                 now,
             },
             self.d.budgets,

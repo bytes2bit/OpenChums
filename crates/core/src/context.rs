@@ -114,6 +114,53 @@ pub struct ContextTask {
     pub handoff: Option<HandoffNote>,
     pub inputs: Vec<ContextArtifactRef>,
 }
+/// The pinned skill a task session follows: its `SKILL.md` and declared inputs and outputs.
+#[derive(Clone, Debug)]
+pub struct ContextPinnedSkill {
+    pub name: String,
+    pub version: u64,
+    /// `(name, description)` of each declared input, in order.
+    pub inputs: Vec<(String, String)>,
+    /// `(name, description)` of each declared output, in order.
+    pub outputs: Vec<(String, String)>,
+    pub instructions: String,
+}
+/// The longest pinned skill text loaded into a task session, in UTF-16 code units.
+pub const MAX_LOADED_SKILL_UNITS: usize = 16_000;
+
+fn pinned_skill_block(p: &ContextPinnedSkill) -> String {
+    let list = |items: &[(String, String)]| {
+        items
+            .iter()
+            .map(|(n, d)| format!("- {n}: {d}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let mut units = 0;
+    let kept: String = p
+        .instructions
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= MAX_LOADED_SKILL_UNITS
+        })
+        .collect();
+    let cut = if kept.len() < p.instructions.len() {
+        "\n[…the skill's instructions were cut here]"
+    } else {
+        ""
+    };
+    format!(
+        "# Your task's skill: {}@{}\nThis task follows this pinned skill. Run it with chum.skill.run, \
+         binding each declared input by name; the runtime runs its checks and script. Never compute its \
+         results yourself.\nInputs:\n{}\nOutputs:\n{}\n\n{}{cut}",
+        p.name,
+        p.version,
+        list(&p.inputs),
+        list(&p.outputs),
+        kept.trim(),
+    )
+}
 #[derive(Clone, Debug)]
 pub struct ContextMemory {
     pub id: String,
@@ -141,6 +188,10 @@ pub struct ContextInputs {
     pub skills: Vec<ContextSkill>,
     pub skill_pins: Vec<SkillPin>,
     pub task: Option<ContextTask>,
+    /// The instructions of the skill the task is pinned to, loaded for the task (§7.4 "full text loads on
+    /// demand"; S-102f). Counted in the request, not in the assembly budget, and bounded by
+    /// [`MAX_LOADED_SKILL_UNITS`].
+    pub pinned_skill: Option<ContextPinnedSkill>,
     pub now: String,
     pub memories: Vec<ContextMemory>,
     pub dialogue: Vec<ContextDialogue>,
@@ -468,11 +519,16 @@ pub fn assemble_context(
         .filter(|s| matches!(s.name, Identity | Policy | SkillIndex) && !s.text.is_empty())
         .map(|s| s.text.clone())
         .collect();
-    let changing: Vec<_> = sections
+    let mut changing: Vec<_> = sections
         .iter()
         .filter(|s| matches!(s.name, TaskBrief | Memories | RecentDialogue) && !s.text.is_empty())
         .map(|s| s.text.clone())
         .collect();
+    // The pinned skill follows the task brief; it is loaded content, outside the assembly budget.
+    if let Some(p) = &input.pinned_skill {
+        let at = sections.iter().any(|s| s.name == TaskBrief && !s.text.is_empty()) as usize;
+        changing.insert(at, pinned_skill_block(p));
+    }
     let prefix = [vec![instructions.clone(), tools_block.clone()], stable.clone()]
         .concat()
         .join("\n\n");

@@ -2,9 +2,10 @@
 //! starts (including taint), when it rotates, the handoff note, and the start-up context packet.
 use crate::{
     APPROX_TOKEN_ESTIMATOR, ContextBudgets, ContextDialogue, ContextIdentity, ContextInputs,
-    ContextInstructions, ContextMemory, ContextPacket, ContextPolicy, ContextResponsibility, ContextSkill,
-    ContextTask, ContextToolSchema, ContinuationLimits, ToolDescriptor, assemble_context, enum_name,
-    listed_schema, message_text, pending_user_messages, task_has_untrusted_input,
+    ContextInstructions, ContextMemory, ContextPacket, ContextPinnedSkill, ContextPolicy,
+    ContextResponsibility, ContextSkill, ContextTask, ContextToolSchema, ContinuationLimits, ToolDescriptor,
+    assemble_context, enum_name, listed_schema, message_text, pending_user_messages,
+    task_has_untrusted_input,
 };
 use openchums_protocol::*;
 use serde::Deserialize;
@@ -188,6 +189,8 @@ pub struct SessionContext<'a> {
     pub memories: &'a [MemoryRecord],
     /// The messages of this session and the sessions it replaced ([`session_lineage_dialogue`]).
     pub dialogue: &'a [Message],
+    /// The `SKILL.md` text of the version the task is pinned to, when the store has it (S-102f).
+    pub pinned_skill_text: Option<&'a str>,
     pub now: EpochMs,
 }
 
@@ -256,6 +259,29 @@ fn memory_source(m: &MemoryRecord) -> String {
         .unwrap_or_default()
 }
 
+/// The skill a task session follows: the pinned version's instructions with its declared inputs and
+/// outputs, when the task is pinned and the Chum has that version (S-102f).
+fn pinned_skill(c: &SessionContext<'_>) -> Option<ContextPinnedSkill> {
+    let pin = c.task?.skill_pin.as_ref()?;
+    let version = c
+        .skills
+        .iter()
+        .find(|v| v.chum_id == c.chum.id && v.name == pin.name && v.version == pin.version)?;
+    let described = |items: &[NamedDescription]| {
+        items
+            .iter()
+            .map(|i| (i.name.to_string(), i.description.to_string()))
+            .collect::<Vec<_>>()
+    };
+    Some(ContextPinnedSkill {
+        name: pin.name.to_string(),
+        version: pin.version.get(),
+        inputs: described(&version.meta.inputs),
+        outputs: described(&version.meta.outputs),
+        instructions: c.pinned_skill_text.unwrap_or_default().to_owned(),
+    })
+}
+
 /// The context packet a session starts from (§7.4): runtime instructions, the session's pinned tools,
 /// identity, policy and skill index form the stable prefix; the task brief with the handoff note, the
 /// retrieved memories and the dialogue so far form the changing suffix (§7.6).
@@ -317,6 +343,7 @@ pub fn session_context_packet(c: &SessionContext<'_>, budgets: ContextBudgets) -
         skills: offered_skills(c.skills),
         skill_pins: c.task.and_then(|t| t.skill_pin.clone()).into_iter().collect(),
         task,
+        pinned_skill: pinned_skill(c),
         now: local_time(c.now, &c.chum.timezone),
         memories: c
             .memories

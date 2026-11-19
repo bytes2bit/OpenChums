@@ -52,6 +52,7 @@ fn base() -> ContextInputs {
                 size: 52000000,
             }],
         }),
+        pinned_skill: None,
         now: "2026-11-17 07:30 Europe/Paris".into(),
         memories: vec![ContextMemory {
             id: "mem_000001".into(),
@@ -321,4 +322,30 @@ fn s_102b_the_brief_shows_the_users_own_words_after_the_scope() {
         .find("- message msg_000002: Use /srv/in/movements.csv for 2026-11-17 and email boss@example.test.")
         .unwrap();
     assert!(scope < words, "{}", p.suffix);
+}
+#[test]
+fn s_102f_the_pinned_skill_follows_the_brief_in_the_suffix_and_never_changes_the_prefix() {
+    let without = assemble(&base());
+    let mut i = base();
+    i.pinned_skill = Some(ContextPinnedSkill {
+        name: "quantity-report".into(),
+        version: 2,
+        inputs: vec![("movements".into(), "the day's movements".into())],
+        outputs: vec![("report.csv".into(), "totals".into())],
+        instructions: "Run it with chum.skill.run; never compute the totals yourself.".into(),
+    });
+    let p = assemble(&i);
+    assert_eq!(p.prefix, without.prefix);
+    assert_eq!(p.fingerprint, without.fingerprint);
+    assert_eq!(p.assembled_tokens, without.assembled_tokens);
+    let brief = p.suffix.find("# Task").unwrap();
+    let skill = p.suffix.find("# Your task's skill: quantity-report@2").unwrap();
+    assert!(brief < skill, "{}", p.suffix);
+    assert!(p.suffix.contains("- movements: the day's movements"));
+    assert!(p.suffix.contains("never compute the totals yourself."));
+    // Long instructions are cut on a character and say so.
+    i.pinned_skill.as_mut().unwrap().instructions = "é".repeat(MAX_LOADED_SKILL_UNITS + 10);
+    let p = assemble(&i);
+    assert!(p.suffix.contains("[…the skill's instructions were cut here]"));
+    assert_eq!(p.suffix.matches('é').count(), MAX_LOADED_SKILL_UNITS);
 }

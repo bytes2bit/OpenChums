@@ -162,6 +162,15 @@ async fn s_102b_a_task_carries_the_users_exact_words_and_not_a_message_sent_duri
         assert!(brief.contains(exact), "{exact} missing from:\n{brief}");
     }
     assert!(!brief.contains(LATER), "{brief}");
+    // S-102f: the task follows its pinned skill, whose instructions and inputs it reads.
+    for loaded in [
+        "# Your task's skill: example-quantity-report@1",
+        "- movements: ",
+        "- period: ",
+        "The runtime runs the checks and the script",
+    ] {
+        assert!(brief.contains(loaded), "{loaded} missing from:\n{brief}");
+    }
     // The later message reached the conversation in a turn of its own.
     until("the later message's turn", || {
         seen.lock()

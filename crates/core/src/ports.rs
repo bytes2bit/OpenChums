@@ -313,6 +313,16 @@ pub trait SkillRuns: Send + Sync {
         request: crate::SkillRunRequest,
     ) -> BoxFuture<'_, PortResult<crate::SkillRunOutcome>>;
 }
+/// Starts an attended skill task for the calling session (`chum.task.start`, ADR-0055). The composition
+/// root implements it over the store and the coordinator.
+pub trait TaskStarts: Send + Sync {
+    /// The started task, or the plain-language reason none was started.
+    fn start(
+        &self,
+        session: &SessionId,
+        request: crate::TaskStartRequest,
+    ) -> PortResult<Result<Task, String>>;
+}
 pub trait ConnectorClient: Send + Sync {
     fn call_tool(&self, call: ConnectorToolCall) -> BoxFuture<'_, PortResult<ToolCallResult>>;
     fn reconcile(&self, call: ConnectorToolCall) -> BoxFuture<'_, PortResult<ReconcileOutcome>>;

@@ -200,7 +200,7 @@ Self-hosting concerns the daemon and store. Initial inference still runs on Open
 For each session the runtime serves a loopback MCP endpoint with a bearer token scoped to that session and revoked at close.
 
 - The tool list is the intersection of: tools enabled for the Chum, tools the task's skill declares it needs, and tools policy does not deny. Installing a connector MUST NOT add its tools to every session.
-- Tools are namespaced `connector.tool`. Runtime-provided tools use the `chum.` namespace: `chum.memory.search`, `chum.memory.propose`, `chum.task.update`, `chum.artifact.put`, `chum.artifact.get`, `chum.ask_user`, `chum.skill.run` (ADR-0053).
+- Tools are namespaced `connector.tool`. Runtime-provided tools use the `chum.` namespace: `chum.memory.search`, `chum.memory.propose`, `chum.task.update`, `chum.artifact.put`, `chum.artifact.get`, `chum.ask_user`, `chum.skill.run` (ADR-0053), `chum.task.start` (ADR-0055).
 - There is no tool for approving an action, creating a grant or reading a credential (INV-04, INV-05).
 - Every call runs the action pipeline in §10.
 - Discovery and tool schemas are deterministically ordered and pinned for a session's capability version (§7.6). Policy is checked on every call; revocations take effect immediately even when a cached prompt describes an older scope.
@@ -693,6 +693,8 @@ The reference user is the owner's father, a warehouse supervisor who processes s
 
 Preparing, publishing and emailing are three distinct actions.
 
+`[DEFAULT]` (ADR-0055): when the user asks in a conversation, the Chum starts the work with `chum.task.start`, which queues an attended task pinned to the newest version of the skill that may run while the user watches; a tainted conversation starts a tainted task. Files the task stages and values it stores are artifacts, which `chum.skill.run` takes as inputs. What the task says before its actions wait for approval is stored as its message, so the user reads the result and its anomalies before deciding.
+
 ### 14.2 Morning briefing
 
 On first contact of the day the Chum surfaces: important new mail, today's calendar, unfinished work and missing inputs, expected arrivals from established routines, and a checklist. Expected items are phrased as expectations; arrived items cite the source (INV-11).
@@ -862,6 +864,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — the attended report flow (2026-11-19, S-102)
+
+§4.4 adds the runtime tool `chum.task.start`. §14.1 says how a conversation starts the attended skill task, how staged files reach the skill, and where the result is presented. See ADR-0055.
 
 ### v0.6 clarification — fixture runs (2026-11-19, S-101a)
 

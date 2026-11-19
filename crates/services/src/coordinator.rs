@@ -546,8 +546,10 @@ impl Coordinator {
                 }
             };
             // A question to the user, or a reply to delivered answers, is kept with the session's messages,
-            // so the user sees it and the answers are never delivered twice.
-            if !pending.is_empty() || next.state == TaskState::WaitingInput {
+            // so the user sees it and the answers are never delivered twice. So is what the session said
+            // before its actions wait for the user: the result those approvals are about (ADR-0055).
+            let presents = next.state == TaskState::WaitingApproval && !turn.result.text.trim().is_empty();
+            if !pending.is_empty() || next.state == TaskState::WaitingInput || presents {
                 self.reply(&task.chum_id, &session, &turn.result.text, now)?;
             }
             self.d.tasks.update(&next)?;

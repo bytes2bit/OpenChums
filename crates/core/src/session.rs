@@ -263,7 +263,8 @@ pub fn session_context_packet(c: &SessionContext<'_>, budgets: ContextBudgets) -
     let task = c.task.map(|t| ContextTask {
         objective: t.title.to_string(),
         state: enum_name(&t.state),
-        scope: None,
+        // The user's request for a task started from a conversation (ADR-0055).
+        scope: crate::task_request(t).map(str::to_owned),
         blockers: t.blocked.iter().map(|b| b.message.to_string()).collect(),
         budget: None,
         handoff: c.handoff.cloned(),

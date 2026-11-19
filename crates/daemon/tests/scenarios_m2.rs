@@ -925,7 +925,9 @@ async fn sc_11_the_user_moves_from_phone_to_laptop_and_finds_the_same_conversati
     }
     phone.close().await;
 
-    // On the laptop: the same conversation, task and pending approval.
+    // On the laptop: the same conversation, task and pending approval. Once the task waits, what its
+    // session said about the approval is part of the conversation too (ADR-0055).
+    w.until(&t, TaskState::WaitingApproval).await;
     let history = laptop
         .call::<ConversationHistoryMethod>(serde_json::from_value(json!({"chumId": w.chum})).unwrap())
         .await
@@ -935,11 +937,11 @@ async fn sc_11_the_user_moves_from_phone_to_laptop_and_finds_the_same_conversati
         texts,
         [
             "Please send the Q3 figures to my boss.",
-            "Re: Please send the Q3 figures to my boss."
+            "Re: Please send the Q3 figures to my boss.",
+            "I asked to send them."
         ]
     );
     assert_eq!(history.messages[0].client_id, sent.message.client_id);
-    w.until(&t, TaskState::WaitingApproval).await;
     let tasks = laptop
         .call::<TaskListMethod>(TaskListParams {
             chum_id: Some(w.chum.clone()),

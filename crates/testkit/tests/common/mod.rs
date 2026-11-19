@@ -238,6 +238,7 @@ impl Fixture {
             }),
             notifier: None,
             skill_runs: None,
+            task_starts: None,
         }
     }
     pub fn runtime_client(&self) -> Arc<dyn ConnectorClient> {

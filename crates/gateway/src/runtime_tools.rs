@@ -1,4 +1,4 @@
-//! Seven session-scoped runtime tools. No secret, grant or policy repositories are reachable here.
+//! Eight session-scoped runtime tools. No secret, grant or policy repositories are reachable here.
 use crate::{
     GatewaySession, TaintSource, TaintTracker,
     pipeline::{decode, fault, text},
@@ -29,6 +29,8 @@ pub struct RuntimeToolsDeps {
     pub notifier: Option<Arc<dyn Notifier>>,
     /// Runs the session's pinned skill (`chum.skill.run`, ADR-0053); `None` where no engine runs.
     pub skill_runs: Option<Arc<dyn SkillRuns>>,
+    /// Starts attended skill tasks (`chum.task.start`, ADR-0055); `None` where no coordinator runs.
+    pub task_starts: Option<Arc<dyn TaskStarts>>,
 }
 fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
@@ -94,9 +96,31 @@ struct UpdateArgs {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SkillRunArgs {
-    /// Each declared input of the pinned skill, bound to a file path relative to your workspace.
+    /// Each declared input of the pinned skill, bound to a file path relative to your workspace or to
+    /// one of your artifacts as {"artifact": "<sha256>"}.
     #[schemars(length(max = 32))]
-    inputs: std::collections::BTreeMap<String, Text<1, 512>>,
+    inputs: std::collections::BTreeMap<String, SkillInputArg>,
+}
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum SkillInputArg {
+    Path(Text<1, 512>),
+    Artifact(ArtifactInputArg),
+}
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ArtifactInputArg {
+    artifact: Sha256,
+}
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TaskStartArgs {
+    /// The name of one of your skills.
+    skill: Text<1, 128>,
+    /// A short title for the task.
+    title: Title,
+    /// What the user asked for, in a sentence or two.
+    request: Text<1, 2000>,
 }
 fn schema<T: JsonSchema>() -> Value {
     let mut v = serde_json::to_value(schema_for!(T)).expect("argument schema");
@@ -139,6 +163,12 @@ pub fn runtime_tools() -> Vec<ToolDescriptor> {
             "chum.skill.run",
             "Run your task's pinned skill on files in your workspace: its checks on the inputs, its script, then its checks on the outputs. Outputs are stored as artifacts. A failing step stops the task.",
             schema::<SkillRunArgs>(),
+            EffectClass::Internal,
+        ),
+        (
+            "chum.task.start",
+            "Start a task that runs one of your skills for work the user just asked for. The task runs in its own session on the skill's newest version that may run while the user watches; its result and every action it proposes reach the user.",
+            schema::<TaskStartArgs>(),
             EffectClass::Internal,
         ),
         (
@@ -388,13 +418,17 @@ impl RuntimeClient {
                 let Some(runs) = &self.d.skill_runs else {
                     return Ok(fail("Skills cannot run here: no engine runs workers."));
                 };
-                let request = SkillRunRequest {
-                    inputs: a
-                        .inputs
-                        .into_iter()
-                        .map(|(k, v)| (k, v.as_str().to_owned()))
-                        .collect(),
-                };
+                let mut request = SkillRunRequest::default();
+                for (name, input) in a.inputs {
+                    match input {
+                        SkillInputArg::Path(p) => {
+                            request.inputs.insert(name, p.as_str().to_owned());
+                        }
+                        SkillInputArg::Artifact(a) => {
+                            request.artifacts.insert(name, a.artifact);
+                        }
+                    }
+                }
                 Ok(match runs.run(&self.s.session_id, request).await? {
                     SkillRunOutcome::Succeeded {
                         run_dir,
@@ -422,6 +456,34 @@ impl RuntimeClient {
                         Some(json!({"taskStopped": true, "reason": reason})),
                     ),
                     SkillRunOutcome::Refused { reason } => fail(reason),
+                })
+            }
+            "chum.task.start" => {
+                let a = parse!(TaskStartArgs);
+                let Some(starts) = &self.d.task_starts else {
+                    return Ok(fail("Tasks cannot be started here."));
+                };
+                let request = TaskStartRequest {
+                    skill: a.skill.to_string(),
+                    title: a.title.to_string(),
+                    request: a.request.to_string(),
+                };
+                Ok(match starts.start(&self.s.session_id, request)? {
+                    Ok(task) => {
+                        let pin = task.skill_pin.as_ref().expect("an attended task is pinned");
+                        text(
+                            format!(
+                                "Started task {} ({}) with {}@{}. It runs in its own session; its result and any approval requests reach the user.",
+                                task.id,
+                                task.title,
+                                pin.name,
+                                pin.version.get()
+                            ),
+                            false,
+                            Some(json!({"taskId": task.id, "skill": pin})),
+                        )
+                    }
+                    Err(why) => fail(why),
                 })
             }
             "chum.task.update" => {

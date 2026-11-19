@@ -198,6 +198,7 @@ mod on_this_host {
                     ("movements".to_owned(), "in/movements.csv".to_owned()),
                     ("period".to_owned(), "in/period".to_owned()),
                 ]),
+                ..Default::default()
             };
             self.runner.run(&s.id, request).await.unwrap()
         }

@@ -435,6 +435,23 @@ impl Daemon {
         };
         let messages = repos.messages.clone();
         let skill_runs = Arc::new(LateSkillRuns::default());
+        // A conversation starts attended skill tasks; the coordinator, composed later, runs them (ADR-0055).
+        let coordinator_slot: Arc<std::sync::OnceLock<std::sync::Weak<Coordinator>>> = Arc::default();
+        let slot = coordinator_slot.clone();
+        let task_starts: Arc<dyn TaskStarts> = TaskStarter::new(TaskStarterDeps {
+            tx: Arc::new(db.clone()),
+            sessions: repos.sessions.clone(),
+            tasks: repos.tasks.clone(),
+            skills: repos.skills.clone(),
+            audit: repos.audit.clone(),
+            ids: ids.clone(),
+            clock: clock.clone(),
+            wake: Arc::new(move || {
+                if let Some(c) = slot.get().and_then(std::sync::Weak::upgrade) {
+                    let _ = c.tick();
+                }
+            }),
+        });
         let runtime_tools = RuntimeToolsDeps {
             clock: clock.clone(),
             ids: ids.clone(),
@@ -458,6 +475,7 @@ impl Daemon {
             }),
             notifier: None,
             skill_runs: Some(skill_runs.clone()),
+            task_starts: Some(task_starts),
         };
         let live = connectors.clone();
         let served = in_process.clone();
@@ -599,6 +617,7 @@ impl Daemon {
                 Arc::new(move || control.runtime_paused())
             }),
         });
+        let _ = coordinator_slot.set(Arc::downgrade(&coordinator));
 
         // Schedule and deadline triggers become tasks in plain code (§6.2, INV-15).
         let scheduler_log = log.clone();

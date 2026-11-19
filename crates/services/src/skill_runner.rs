@@ -143,6 +143,10 @@ struct Run {
     plan: SkillRunPlan,
     workspace: PathBuf,
     record_id: AuditId,
+    /// Artifact inputs, written into the run's folder before anything runs (ADR-0055).
+    staged: Vec<(String, Vec<u8>)>,
+    /// Whether an artifact input is tainted, which taints the outputs (§10.5).
+    inputs_tainted: bool,
 }
 
 /// The fixture cases of one version, checked (ADR-0054).
@@ -169,13 +173,13 @@ impl SkillRunner {
             Ok(run) => run,
             Err(outcome) => return Ok(outcome),
         };
+        if let Err(e) = self.stage(&run.session.chum_id, &run.workspace, &run.plan, &run.staged) {
+            return Ok(refused(e));
+        }
         let input_hashes = match self.hash_inputs(&run) {
             Ok(h) => h,
             Err(outcome) => return Ok(outcome),
         };
-        if let Err(e) = self.stage(&run.session.chum_id, &run.workspace, &run.plan, &[]) {
-            return Ok(refused(e));
-        }
         let refusal = may_run(&run.skill, &session_run_mode(run.session.kind, Some(&run.task)))
             .err()
             .map(|e| e.message().to_owned());
@@ -199,7 +203,7 @@ impl SkillRunner {
         };
         let mut outputs = vec![];
         // Outputs are stored only once every one of them exists.
-        let tainted = self.d.sessions.get(&run.session.id)?.is_some_and(|s| s.tainted);
+        let tainted = run.inputs_tainted || self.d.sessions.get(&run.session.id)?.is_some_and(|s| s.tainted);
         let provenance = skill_run_provenance(&run.plan, &input_hashes, Some(&run.task.id), tainted);
         for (name, bytes) in written {
             let artifact = self.d.artifacts.put(
@@ -534,7 +538,32 @@ impl SkillRunner {
             .next()
             .map_err(|_| internal("A run id could not be generated."))?;
         let run_id = format!("run_{}", &record_id.as_str()["audit_".len()..]);
-        let plan = match plan_skill_run(&skill, &files, &request.inputs, &run_id) {
+        // Artifact inputs become files in the run's folder (ADR-0055).
+        let run_dir = format!("{SKILL_RUNS_DIR}/{run_id}");
+        let mut paths = request.inputs.clone();
+        let mut staged = vec![];
+        let mut inputs_tainted = false;
+        for (name, sha) in &request.artifacts {
+            if paths.contains_key(name) {
+                return Ok(Err(refused(format!(
+                    "The input \"{name}\" is bound to both a file and an artifact."
+                ))));
+            }
+            let Some(path) = run_input_path(&run_dir, name) else {
+                return Ok(Err(refused(format!(
+                    "The input \"{name}\" cannot be placed as a file."
+                ))));
+            };
+            let Some(found) = self.d.artifacts.get(&session.chum_id, sha)? else {
+                return Ok(Err(refused(format!(
+                    "No artifact {sha} in your store for the input \"{name}\"."
+                ))));
+            };
+            inputs_tainted |= found.artifact.provenance.tainted;
+            staged.push((path.clone(), found.bytes));
+            paths.insert(name.clone(), path);
+        }
+        let plan = match plan_skill_run(&skill, &files, &paths, &run_id) {
             Ok(p) => p,
             Err(e) => return Ok(Err(refused(e.message()))),
         };
@@ -545,6 +574,8 @@ impl SkillRunner {
             plan,
             workspace,
             record_id,
+            staged,
+            inputs_tainted,
         }))
     }
 

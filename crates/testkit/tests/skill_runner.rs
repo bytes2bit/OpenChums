@@ -303,6 +303,7 @@ impl Rig {
     fn request(path: &str) -> SkillRunRequest {
         SkillRunRequest {
             inputs: BTreeMap::from([("stock".to_owned(), path.to_owned())]),
+            ..Default::default()
         }
     }
 
@@ -443,6 +444,7 @@ async fn the_chum_is_told_the_task_stopped_and_why() {
         is_user_message: Arc::new(|_, _| false),
         notifier: None,
         skill_runs: Some(r.runner.clone()),
+        task_starts: None,
     };
     let client = runtime_tool_client(
         deps,
@@ -835,4 +837,65 @@ async fn a_version_without_complete_fixtures_is_not_checked() {
         "The skill quantity-report@2 was not found."
     );
     assert!(r.ran().is_empty());
+}
+
+#[tokio::test]
+async fn s_102_an_artifact_input_is_written_into_the_run_and_its_taint_reaches_the_outputs() {
+    let r = Rig::new();
+    r.skill("provisional");
+    let s = r.session(false).await;
+    // A file staged from the user's folder is a tainted artifact, not a workspace file (ADR-0021).
+    let staged =
+        r.sc.repos
+            .artifacts
+            .put(
+                &r.chum.id,
+                INPUT.as_bytes(),
+                &ArtifactMetadata {
+                    media_type: MediaType::new("text/csv").unwrap(),
+                    provenance: serde_json::from_value(json!({"inputs": [], "tainted": true})).unwrap(),
+                    created_at: r.sc.clock.now(),
+                },
+            )
+            .unwrap();
+    let request = SkillRunRequest {
+        artifacts: BTreeMap::from([("stock".to_owned(), staged.sha256.clone())]),
+        ..Default::default()
+    };
+    let SkillRunOutcome::Succeeded { run_dir, outputs, .. } = r.runner.run(&s.id, request).await.unwrap()
+    else {
+        panic!("the run did not succeed")
+    };
+    let placed = r.workspace(&s).join(&run_dir).join("in/stock");
+    assert_eq!(std::fs::read_to_string(placed).unwrap(), INPUT);
+    let stored =
+        r.sc.repos
+            .artifacts
+            .get(&r.chum.id, &outputs[0].1)
+            .unwrap()
+            .unwrap();
+    assert_eq!(
+        stored.artifact.provenance.inputs,
+        std::slice::from_ref(&staged.sha256)
+    );
+    assert!(stored.artifact.provenance.tainted);
+    // An unknown artifact, or one input bound twice, runs nothing.
+    let missing = SkillRunRequest {
+        artifacts: BTreeMap::from([("stock".to_owned(), sha256_hex("nothing"))]),
+        ..Default::default()
+    };
+    let SkillRunOutcome::Refused { reason } = r.runner.run(&s.id, missing).await.unwrap() else {
+        panic!("not refused")
+    };
+    assert!(reason.starts_with("No artifact"), "{reason}");
+    let twice = SkillRunRequest {
+        inputs: BTreeMap::from([("stock".to_owned(), "in/stock.csv".to_owned())]),
+        artifacts: BTreeMap::from([("stock".to_owned(), staged.sha256)]),
+    };
+    assert_eq!(
+        r.runner.run(&s.id, twice).await.unwrap(),
+        SkillRunOutcome::Refused {
+            reason: "The input \"stock\" is bound to both a file and an artifact.".into()
+        }
+    );
 }

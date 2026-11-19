@@ -297,10 +297,12 @@ pub fn skill_run_provenance(
     }
 }
 
-/// A run the model asks for: each declared input bound to a workspace-relative file.
+/// A run the model asks for: each declared input bound to a workspace-relative file or to one of the
+/// Chum's artifacts, which the runner writes into the run's folder first (ADR-0055).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SkillRunRequest {
     pub inputs: BTreeMap<String, String>,
+    pub artifacts: BTreeMap<String, Sha256>,
 }
 
 /// How a run ended.

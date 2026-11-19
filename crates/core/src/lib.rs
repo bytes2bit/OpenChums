@@ -69,6 +69,8 @@ pub use worker_policy::*;
 
 mod skill_run;
 pub use skill_run::*;
+mod attended;
+pub use attended::*;
 
 mod tools;
 pub use tools::*;

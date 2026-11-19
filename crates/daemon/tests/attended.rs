@@ -772,3 +772,83 @@ async fn s_102i_a_skill_pinned_task_proposes_no_external_action_before_its_skill
     c.close().await;
     l.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn s_102k_the_user_reads_in_history_how_the_task_from_the_conversation_ended() {
+    const REASON: &str =
+        "The check \"period\" failed: line 2 is dated 2026-11-17, but the report is for 2026-11-18.";
+    let engine = Arc::new(FakeEngine::new(FakeEngineOptions {
+        script: Arc::new(move |_: &TurnInput, ctx: &FakeTurnContext| {
+            if ctx.spec.kind == SessionKind::Conversation {
+                return vec![
+                    call(
+                        "chum.task.start",
+                        json!({"skill": SKILL, "title": "Daily quantity report", "request": "Do the report."}),
+                    ),
+                    FakeStep::Say("Started.".into()),
+                ];
+            }
+            vec![
+                call("chum.task.update", json!({"status": "failed", "summary": REASON})),
+                FakeStep::Say(String::new()),
+            ]
+        }),
+        invoke_tool: Some(mcp_tool_invoker()),
+        ..Default::default()
+    }));
+    let e = engine.clone();
+    let l = local_daemon(move |o| o.engine = Some(e)).await;
+    let c = l.sdk().await;
+    let chum = c
+        .call::<ChumCreate>(ChumCreateParams {
+            name: Text::new("Ledger").unwrap(),
+            timezone: TimeZone::new("Europe/Paris").unwrap(),
+            locale: Locale::new("en-GB").unwrap(),
+            appearance: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    put_skill(&l, &chum, false);
+    let sent = c
+        .call::<ConversationSend>(ConversationSendParams {
+            chum_id: chum.clone(),
+            text: Text::new("Please do the report for 2026-11-18.").unwrap(),
+            task_id: None,
+        })
+        .await
+        .unwrap();
+    let repos = l.daemon.repos.clone();
+    let expected = format!("The task \"Daily quantity report\" stopped: {REASON}");
+    let note = until("the outcome note", || {
+        repos
+            .messages
+            .list_by_chum(&chum, None, None)
+            .unwrap()
+            .into_iter()
+            .find(|m| m.role == MessageRole::System && message_text(m) == expected)
+    })
+    .await;
+    // One note, in the task's own session, so its text stays out of the conversation's context.
+    let task = repos
+        .tasks
+        .list_by_state(&[TaskState::Failed], Some(&chum))
+        .unwrap()
+        .remove(0);
+    assert_ne!(note.session_id, sent.session_id);
+    assert_eq!(
+        repos.sessions.get(&note.session_id).unwrap().unwrap().task_id,
+        Some(task.id.clone())
+    );
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let notes = repos
+        .messages
+        .list_by_chum(&chum, None, None)
+        .unwrap()
+        .into_iter()
+        .filter(|m| message_text(m).starts_with("The task "))
+        .count();
+    assert_eq!(notes, 1);
+    c.close().await;
+    l.stop().await;
+}

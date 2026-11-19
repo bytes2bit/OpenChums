@@ -201,3 +201,53 @@ fn s_102b_carried_words_are_bounded_newest_first_and_cut_on_a_character() {
     assert_eq!(words[0].text, "message 3");
     assert_eq!(words[7].text.encode_utf16().count(), MAX_TASK_USER_WORD_UNITS);
 }
+
+#[test]
+fn s_102k_a_conversation_task_that_ends_gets_one_note_with_its_outcome() {
+    let started = plan(&session(None, false), &[version(1, "verified")]).unwrap();
+    let mut running = started.clone();
+    running.state = TaskState::Running;
+    let ended = |state: TaskState, summary: Option<&str>| {
+        let mut t = running.clone();
+        t.state = state;
+        t.outcome = summary.map(|s| TaskOutcome {
+            summary: s.into(),
+            artifacts: vec![],
+        });
+        t
+    };
+    let failed = ended(
+        TaskState::Failed,
+        Some("The check \"period\" failed: line 2 is dated 2026-11-17, but the report is for 2026-11-18."),
+    );
+    assert_eq!(
+        task_outcome_note(&running, &failed).as_deref(),
+        Some(
+            "The task \"Today's quantity report\" stopped: The check \"period\" failed: line 2 is dated \
+             2026-11-17, but the report is for 2026-11-18."
+        )
+    );
+    assert_eq!(
+        task_outcome_note(&running, &ended(TaskState::Succeeded, Some(" Sent. "))).as_deref(),
+        Some("The task \"Today's quantity report\" is done: Sent.")
+    );
+    assert_eq!(
+        task_outcome_note(&running, &ended(TaskState::Succeeded, None)).as_deref(),
+        Some("The task \"Today's quantity report\" is done.")
+    );
+    assert_eq!(
+        task_outcome_note(&running, &ended(TaskState::Cancelled, None)).as_deref(),
+        Some("The task \"Today's quantity report\" was cancelled.")
+    );
+    // Not while it still works, not twice, and not for work no conversation started.
+    assert_eq!(
+        task_outcome_note(&running, &ended(TaskState::WaitingApproval, None)),
+        None
+    );
+    assert_eq!(task_outcome_note(&failed, &failed), None);
+    let mut scheduled = running.clone();
+    scheduled.input = None;
+    let mut scheduled_failed = failed.clone();
+    scheduled_failed.input = None;
+    assert_eq!(task_outcome_note(&scheduled, &scheduled_failed), None);
+}

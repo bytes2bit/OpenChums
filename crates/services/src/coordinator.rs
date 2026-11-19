@@ -580,6 +580,10 @@ impl Coordinator {
             } else if !pending.is_empty() || next.state == TaskState::WaitingInput || presents {
                 self.reply(&task.chum_id, &session, &turn.result.text, now)?;
             }
+            // A task a conversation started tells the user how it ended, in shared history (S-102k).
+            if let Some(note) = task_outcome_note(&task, &next) {
+                self.post(&task.chum_id, &session, MessageRole::System, &note, now)?;
+            }
             self.d.tasks.update(&next)?;
             self.d.leases.release(id)?;
             finished = Some(next);
@@ -681,11 +685,21 @@ impl Coordinator {
     /// Store the session's reply as a Chum message, or a marker when the turn said nothing.
     fn reply(&self, chum: &ChumId, session: &SessionId, text: &str, now: EpochMs) -> PortResult<()> {
         let text = text.trim();
-        let (role, body) = if text.is_empty() {
-            (MessageRole::System, ANSWER_DELIVERED_NOTE)
+        if text.is_empty() {
+            self.post(chum, session, MessageRole::System, ANSWER_DELIVERED_NOTE, now)
         } else {
-            (MessageRole::Chum, text)
-        };
+            self.post(chum, session, MessageRole::Chum, text, now)
+        }
+    }
+
+    fn post(
+        &self,
+        chum: &ChumId,
+        session: &SessionId,
+        role: MessageRole,
+        body: &str,
+        now: EpochMs,
+    ) -> PortResult<()> {
         self.d.messages.append(&Message {
             id: self
                 .d

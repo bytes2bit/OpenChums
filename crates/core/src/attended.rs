@@ -79,6 +79,30 @@ fn carried_user_words(session: &Session, messages: &[Message]) -> Vec<serde_json
         .collect()
 }
 
+/// What the runtime tells the user when an attended task that a conversation started ends (S-102k): the
+/// task's title and its outcome, as a note of its own in shared history. Written by the runtime from the
+/// stored outcome, with no model call (INV-15). `None` unless `after` ends the task `before` was still
+/// working on, and the task came from a conversation.
+pub fn task_outcome_note(before: &Task, after: &Task) -> Option<String> {
+    if TERMINAL_TASK_STATES.contains(&before.state) || !TERMINAL_TASK_STATES.contains(&after.state) {
+        return None;
+    }
+    after.input.as_ref()?.get(TASK_FROM_SESSION_KEY)?;
+    let title = after.title.as_str();
+    let summary = after
+        .outcome
+        .as_ref()
+        .map(|o| o.summary.trim())
+        .filter(|s| !s.is_empty());
+    Some(match (after.state, summary) {
+        (TaskState::Succeeded, Some(s)) => format!("The task \"{title}\" is done: {s}"),
+        (TaskState::Succeeded, None) => format!("The task \"{title}\" is done."),
+        (TaskState::Failed, Some(s)) => format!("The task \"{title}\" stopped: {s}"),
+        (TaskState::Failed, None) => format!("The task \"{title}\" stopped."),
+        _ => format!("The task \"{title}\" was cancelled."),
+    })
+}
+
 /// The request a task carries in its input, if any.
 pub fn task_request(task: &Task) -> Option<&str> {
     task.input

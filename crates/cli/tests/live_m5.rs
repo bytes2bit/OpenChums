@@ -595,6 +595,15 @@ impl Live<'_> {
         .await
         .ok_or("the task did not finish after the send")?;
         ev["finalTaskState"] = json!(finished.state);
+        ev["outcomeNoteInHistory"] = json!(
+            poll(Duration::from_secs(60), || {
+                self.history(chum)
+                    .into_iter()
+                    .find(|(role, t)| *role == MessageRole::System && t.starts_with("The task "))
+                    .map(|(_, t)| t)
+            })
+            .await
+        );
         let actions: Vec<_> = self
             .actions(chum)
             .into_iter()
@@ -684,13 +693,24 @@ impl Live<'_> {
         ev["cliTaskShow"] = json!(shown.trim());
         let visible = shown.contains("line 2 is dated 2026-11-17, but the report is for 2026-11-18");
         ev["reasonVisibleInCli"] = json!(visible);
-        ev["reasonInHistory"] = json!(
-            self.history(chum)
-                .iter()
-                .any(|(_, t)| t.contains("2026-11-17") && t.contains("2026-11-18"))
-        );
         if !visible {
             return Err("the CLI does not show the period check's reason".into());
+        }
+        // The runtime's note tells the user in shared history too (S-102k).
+        let in_history = poll(Duration::from_secs(60), || {
+            self.history(chum)
+                .iter()
+                .any(|(role, t)| {
+                    *role == MessageRole::System
+                        && t.contains("line 2 is dated 2026-11-17, but the report is for 2026-11-18")
+                })
+                .then_some(())
+        })
+        .await
+        .is_some();
+        ev["reasonInHistory"] = json!(in_history);
+        if !in_history {
+            return Err("the period check's reason is not in the conversation history".into());
         }
         // Only input artifacts: nothing the skill produced, nothing published.
         let layout = openchums_store::chum_layout(&self.d.home, chum);

@@ -326,13 +326,14 @@ pub fn session_context_packet(c: &SessionContext<'_>, budgets: ContextBudgets) -
         session_kind: c.session.kind,
         instructions: if c.session.kind == SessionKind::Learning {
             ContextInstructions {
-                version: format!("{SESSION_INSTRUCTIONS_VERSION}/learning-1"),
+                version: format!("{SESSION_INSTRUCTIONS_VERSION}/learning-2"),
                 text: format!(
                     "{SESSION_INSTRUCTIONS}\n\n{}",
                     concat!(
                         "You are in a learning session. Acknowledge when the lesson starts. Establish the goal, ",
                         "scope and expected results of one routine. Ask targeted questions and work through ",
                         "representative examples with the user. Use lesson messages to understand future work. ",
+                        "Save the routine with chum.skill.draft. Try it on its examples with chum.skill.preview. ",
                         "Start an existing skill task only when the user asks to run it.",
                     )
                 ),

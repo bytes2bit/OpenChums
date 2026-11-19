@@ -241,6 +241,11 @@ impl SkillRunner {
         let Some(skill) = self.d.skills.get(chum, name, version)? else {
             return Ok(Err(format!("The skill {name}@{version} was not found.")));
         };
+        if matches!(skill.status, SkillStatus::Draft | SkillStatus::Retired) {
+            return Ok(Err(
+                "A draft can run only inside its learning session; retired skills cannot run.".into(),
+            ));
+        }
         let files = self.d.skills.files(chum, name, version)?;
         let cases = match fixture_cases(&skill, &files) {
             Ok(c) => c,
@@ -264,6 +269,31 @@ impl SkillRunner {
             },
             cases,
         }))
+    }
+
+    pub async fn try_draft(
+        &self,
+        session: &SessionId,
+        pin: SkillPin,
+    ) -> PortResult<Result<Vec<FixtureCaseOutcome>, String>> {
+        let root = active_lesson(self.d.sessions.as_ref(), session)?;
+        let Some(skill) = self
+            .d
+            .skills
+            .get(&root.chum_id, pin.name.as_str(), pin.version.get())?
+            .filter(|s| lesson_owns_draft(&root, s))
+        else {
+            return Ok(Err("This draft does not belong to this lesson.".into()));
+        };
+        let files = self
+            .d
+            .skills
+            .files(&root.chum_id, pin.name.as_str(), pin.version.get())?;
+        let cases = match fixture_cases(&skill, &files) {
+            Ok(c) => c,
+            Err(e) => return Ok(Err(e.message().to_owned())),
+        };
+        self.check_cases(session, &skill, &files, &cases).await
     }
 
     async fn check_cases(
@@ -416,6 +446,27 @@ impl SkillRunner {
     /// Runs the plan's steps in order, each once the worker gate allowed it (ADR-0052): checks before the
     /// script, the script, checks after it. The outputs must exist after the script and be unchanged
     /// after the last check.
+    fn fixture_still_allowed(&self, session: &SessionId, skill: &SkillVersion) -> PortResult<bool> {
+        let Some(current) = self
+            .d
+            .skills
+            .get(&skill.chum_id, skill.name.as_str(), skill.version.get())?
+        else {
+            return Ok(false);
+        };
+        if current.content_hash != skill.content_hash || current.status == SkillStatus::Retired {
+            return Ok(false);
+        }
+        if skill.status == SkillStatus::Draft {
+            return Ok(active_lesson(self.d.sessions.as_ref(), session)
+                .is_ok_and(|root| lesson_owns_draft(&root, &current)));
+        }
+        Ok(matches!(
+            current.status,
+            SkillStatus::Provisional | SkillStatus::Verified
+        ))
+    }
+
     async fn steps(&self, x: &Exec<'_>) -> PortResult<Steps> {
         let confined = self.d.manager.workers_confined().await?;
         let mut passed = vec![];
@@ -429,6 +480,11 @@ impl SkillRunner {
             })
         };
         for step in &x.plan.steps {
+            if x.origin == WorkerOrigin::FixtureStep && !self.fixture_still_allowed(x.session, x.skill)? {
+                return Ok(Steps::Refused(
+                    "This fixture run no longer has an active session for its version.".into(),
+                ));
+            }
             let request = WorkerRequest {
                 session_id: x.session.clone(),
                 origin: x.origin,

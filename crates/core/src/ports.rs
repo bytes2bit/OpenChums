@@ -304,9 +304,22 @@ pub enum ReconcileOutcome {
     NotFound,
     Unknown,
 }
+/// Saves a version owned by the calling learning session.
+pub trait SkillDrafts: Send + Sync {
+    fn save(&self, session: &SessionId, request: crate::DraftSkillRequest) -> PortResult<SkillVersion>;
+}
+
 /// Runs the calling session's pinned skill (`chum.skill.run`, ADR-0053). The composition root
 /// implements it over the session manager and the worker gate.
 pub trait SkillRuns: Send + Sync {
+    fn try_draft(
+        &self,
+        _session: &SessionId,
+        _pin: SkillPin,
+    ) -> BoxFuture<'_, PortResult<Result<Vec<crate::FixtureCaseOutcome>, String>>> {
+        Box::pin(async { Ok(Err("Draft checks are unavailable.".into())) })
+    }
+
     fn run(
         &self,
         session: &SessionId,

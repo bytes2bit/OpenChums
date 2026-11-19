@@ -6,6 +6,7 @@ use crate::{
     ids::RandomIds,
     logging::Logger,
     publish::publishing,
+    skill_drafts::DraftAuthor,
 };
 use openchums_client_api::*;
 use openchums_connector_host::*;
@@ -502,6 +503,11 @@ impl Daemon {
             }),
             notifier: None,
             skill_runs: Some(skill_runs.clone()),
+            skill_drafts: Some(Arc::new(DraftAuthor {
+                db: db.clone(),
+                repos: repos.clone(),
+                clock: clock.clone(),
+            })),
             task_starts: Some(task_starts),
         };
         let live = connectors.clone();
@@ -537,11 +543,28 @@ impl Daemon {
         let listed_here = in_process.clone();
         let gateway_tasks = repos.tasks.clone();
         let dispatched = pipeline.clone();
+        let gateway_sessions = repos.sessions.clone();
         let gateway = Gateway::start(GatewayOptions::new(
             Arc::new(move |session| {
                 let mut tools = openchums_gateway::runtime_tools();
                 tools.extend(listed_here.iter().flat_map(|c| c.tools.clone()));
                 tools.extend(listed.tools());
+                let learning = gateway_sessions
+                    .get(&session.session_id)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|s| s.kind == SessionKind::Learning);
+                if learning {
+                    tools.retain(|tool| {
+                        matches!(tool.effect, Some(EffectClass::Read | EffectClass::Internal))
+                            && (tool.effect == Some(EffectClass::Read)
+                                || tool.name.as_str().starts_with("chum."))
+                    });
+                } else {
+                    tools.retain(|tool| {
+                        !matches!(tool.name.as_str(), "chum.skill.draft" | "chum.skill.preview")
+                    });
+                }
                 if let Some(id) = &session.task_id {
                     match gateway_tasks.get(id) {
                         Ok(Some(task)) if is_briefing(&task) => {
@@ -901,6 +924,21 @@ fn routing_for(models: &crate::config::ModelsSection) -> RoutingConfig {
 struct LateSkillRuns(std::sync::OnceLock<std::sync::Weak<SkillRunner>>);
 
 impl SkillRuns for LateSkillRuns {
+    fn try_draft(
+        &self,
+        session: &SessionId,
+        pin: SkillPin,
+    ) -> BoxFuture<'_, PortResult<Result<Vec<FixtureCaseOutcome>, String>>> {
+        let runner = self.0.get().and_then(std::sync::Weak::upgrade);
+        let session = session.clone();
+        Box::pin(async move {
+            match runner {
+                Some(runner) => runner.try_draft(&session, pin).await,
+                None => Ok(Err("Draft checks are unavailable.".into())),
+            }
+        })
+    }
+
     fn run(
         &self,
         session: &SessionId,

@@ -452,6 +452,8 @@ skills/<name>/<version>/
 6. Run checks on fixtures; publish as `provisional`; record what is still unverified.
 7. Close the session. The archive keeps the transcript; only the skill and a short description enter future contexts.
 
+`[DEFAULT]` (ADR-0062): `chum.skill.draft` saves an immutable snapshot with runtime-owned lesson provenance. `chum.skill.preview` runs its fixtures in the active lesson’s sandbox. The owner is the learning session lineage so rotation preserves access. Other sessions, including maintenance, cannot run a draft. Learning sessions expose read-only connector tools.
+
 Supplementary methods: matching input/output examples; importing an existing script; a narrated demonstration through a device connector, which MUST capture purpose and variable inputs, not a click sequence.
 
 ### 9.5 Corrections `[DEFAULT]` (D-16)

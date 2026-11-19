@@ -330,8 +330,7 @@ pub enum SkillRunOutcome {
 }
 
 /// The run mode of a session (§9.2): a conversation, or a task the user asked for, is attended; a
-/// task from a trigger is not. Learning sessions do not yet record their skill, so they run as
-/// attended sessions and a draft runs nowhere (ADR-0052).
+/// task from a trigger is not. The lesson-owned draft preview has its own entry and checks (ADR-0062).
 pub fn session_run_mode(kind: SessionKind, task: Option<&Task>) -> RunMode {
     match (kind, task) {
         (SessionKind::Task | SessionKind::Maintenance, Some(t)) if t.trigger_id.is_some() => {

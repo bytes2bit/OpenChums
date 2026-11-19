@@ -241,6 +241,7 @@ impl Fixture {
                     .any(|m| m.id.as_str() == id && m.role == MessageRole::User)
             }),
             notifier: None,
+            skill_drafts: None,
             skill_runs: None,
             task_starts: None,
         }

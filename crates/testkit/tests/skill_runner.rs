@@ -443,6 +443,7 @@ async fn the_chum_is_told_the_task_stopped_and_why() {
         },
         is_user_message: Arc::new(|_, _| false),
         notifier: None,
+        skill_drafts: None,
         skill_runs: Some(r.runner.clone()),
         task_starts: None,
     };
@@ -667,8 +668,8 @@ const CASES: [(&str, &str, &str, &str); 3] = [
 #[tokio::test]
 async fn s_101a_each_fixture_case_runs_in_its_own_folder_and_is_recorded_as_readiness_evidence() {
     let r = Rig::new();
-    // A draft can be checked on its fixtures: the learning flow does that before publishing (§9.4).
-    let skill = r.skill_with_fixtures("draft", &CASES);
+    // This case exercises the disposable maintenance session for a published version.
+    let skill = r.skill_with_fixtures("provisional", &CASES);
     let report = r
         .runner
         .check_fixtures(&r.chum.id, "quantity-report", 1)

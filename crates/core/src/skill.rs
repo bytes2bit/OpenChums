@@ -1,4 +1,5 @@
 //! Skill readiness, lifecycle and task pinning (§9.2, D-14, INV-10).
+use crate::{PortResult, SessionRepository};
 use openchums_protocol::*;
 use std::collections::{BTreeMap, BTreeSet};
 /// One fixture case run against a version (§9.1, D-14, ADR-0054): each declared check's status
@@ -122,6 +123,50 @@ pub fn transition_skill(
     });
     Ok(next)
 }
+/// The model proposes content only. The runtime supplies version, state and ownership.
+pub struct DraftSkillRequest {
+    pub name: SkillName,
+    pub instructions: Text<1, 64000>,
+    pub meta: SkillMeta,
+    pub files: BTreeMap<String, String>,
+}
+
+/// The root identifies a lesson across engine rebuilds and session rotations.
+pub fn active_lesson(sessions: &dyn SessionRepository, id: &SessionId) -> PortResult<Session> {
+    let error = || {
+        ErrorEnvelope::new(
+            ErrorCode::FailedPrecondition,
+            "Drafts can be edited or tried only in their active learning session.",
+        )
+        .expect("plain message")
+    };
+    let mut session = sessions
+        .get(id)?
+        .filter(|s| s.kind == SessionKind::Learning && s.state == SessionState::Active)
+        .ok_or_else(error)?;
+    if sessions.get_foreground(&session.chum_id)?.as_ref() != Some(id) {
+        return Err(error());
+    }
+    while let Some(previous) = &session.previous_session_id {
+        let parent = sessions
+            .get(previous)?
+            .filter(|p| p.kind == SessionKind::Learning && p.chum_id == session.chum_id)
+            .ok_or_else(error)?;
+        session = parent;
+    }
+    Ok(session)
+}
+
+pub fn lesson_owns_draft(root: &Session, skill: &SkillVersion) -> bool {
+    skill.chum_id == root.chum_id
+        && skill.status == SkillStatus::Draft
+        && skill
+            .meta
+            .provenance
+            .first()
+            .is_some_and(|p| p.kind == ProvenanceKind::Session && p.r#ref.as_str() == root.id.as_str())
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum RunMode {
     Learning { learning_skill: String },

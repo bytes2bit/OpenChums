@@ -1,4 +1,4 @@
-//! Eight session-scoped runtime tools. No secret, grant or policy repositories are reachable here.
+//! Session-scoped runtime tools. No secret, grant or policy repositories are reachable here.
 use crate::{
     GatewaySession, TaintSource, TaintTracker,
     pipeline::{decode, fault, text},
@@ -29,6 +29,7 @@ pub struct RuntimeToolsDeps {
     pub notifier: Option<Arc<dyn Notifier>>,
     /// Runs the session's pinned skill (`chum.skill.run`, ADR-0053); `None` where no engine runs.
     pub skill_runs: Option<Arc<dyn SkillRuns>>,
+    pub skill_drafts: Option<Arc<dyn SkillDrafts>>,
     /// Starts attended skill tasks (`chum.task.start`, ADR-0055); `None` where no coordinator runs.
     pub task_starts: Option<Arc<dyn TaskStarts>>,
 }
@@ -122,6 +123,17 @@ struct TaskStartArgs {
     /// What the user asked for, in a sentence or two.
     request: Text<1, 2000>,
 }
+args!(DraftArgs {
+    name: SkillName,
+    description: Text<1,1000>,
+    instructions: Text<1,64000>,
+    inputs: Vec<NamedDescription>,
+    outputs: Vec<NamedDescription>,
+    checks: Vec<NamedDescription>,
+    needed_tools: Vec<ToolName>,
+    run: SkillRunSpec,
+    files: std::collections::BTreeMap<String, String>
+});
 fn schema<T: JsonSchema>() -> Value {
     let mut v = serde_json::to_value(schema_for!(T)).expect("argument schema");
     v.as_object_mut().unwrap().remove("$schema");
@@ -158,6 +170,18 @@ pub fn runtime_tools() -> Vec<ToolDescriptor> {
             "Search your memories. Results carry how each one is known.",
             schema::<SearchArgs>(),
             EffectClass::Read,
+        ),
+        (
+            "chum.skill.draft",
+            "Save a new immutable draft of this lesson's skill. Include instructions, declared inputs and outputs, check commands, and UTF-8 files under scripts/, templates/, or fixtures/. Fixture files use fixtures/<case>/inputs/<name>, expected/<name>, and fixture.json with a source label.",
+            schema::<DraftArgs>(),
+            EffectClass::Internal,
+        ),
+        (
+            "chum.skill.preview",
+            "Run a draft owned by this lesson on its fixture cases in this session's sandbox.",
+            schema::<SkillPin>(),
+            EffectClass::Internal,
         ),
         (
             "chum.skill.run",
@@ -409,6 +433,54 @@ impl RuntimeClient {
                     false,
                     Some(json!({"memories":items})),
                 ))
+            }
+            "chum.skill.draft" => {
+                let a = parse!(DraftArgs);
+                let Some(drafts) = &self.d.skill_drafts else {
+                    return Ok(fail("Drafts are unavailable."));
+                };
+                let draft = drafts.save(
+                    &self.s.session_id,
+                    DraftSkillRequest {
+                        name: a.name,
+                        instructions: a.instructions,
+                        files: a.files,
+                        meta: SkillMeta {
+                            description: a.description,
+                            inputs: a.inputs,
+                            outputs: a.outputs,
+                            checks: a.checks,
+                            needed_tools: a.needed_tools,
+                            run: Some(a.run),
+                            provenance: vec![],
+                            status_history: vec![],
+                        },
+                    },
+                )?;
+                Ok(text(
+                    format!("Saved draft {}@{}.", draft.name, draft.version.get()),
+                    false,
+                    Some(json!({"name": draft.name, "version": draft.version, "status": draft.status})),
+                ))
+            }
+            "chum.skill.preview" => {
+                let pin = parse!(SkillPin);
+                let Some(runs) = &self.d.skill_runs else {
+                    return Ok(fail("Draft checks are unavailable."));
+                };
+                Ok(match runs.try_draft(&self.s.session_id, pin).await? {
+                    Ok(cases) => {
+                        let passed = !cases.is_empty() && cases.iter().all(FixtureCaseOutcome::passed);
+                        text(
+                            format!("Checked {} fixture case(s) in this lesson.", cases.len()),
+                            !passed,
+                            Some(json!({"passed":passed,"cases":cases.iter().map(|c| json!({
+                                "case":c.case,"checks":c.checks,"expectedMatched":c.expected_matched,"reason":c.reason,
+                            })).collect::<Vec<_>>()})),
+                        )
+                    }
+                    Err(reason) => fail(reason),
+                })
             }
             "chum.skill.run" => {
                 let a = parse!(SkillRunArgs);

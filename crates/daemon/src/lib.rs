@@ -8,6 +8,7 @@ mod ids;
 mod logging;
 mod publish;
 mod runtime;
+mod skill_drafts;
 
 pub use config::*;
 pub use ids::*;

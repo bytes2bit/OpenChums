@@ -25,3 +25,7 @@ The worker receives an explicit environment with the Windows system directory an
 ## Revision (S-085d, 2026-11-18)
 
 The live run showed an approved worker report `WRITE_OK` for `/tmp`, with nothing on the host. The empty root and `/dev` were private writable tmpfs mounts, so a write outside the workspace succeeded inside the sandbox and vanished with it. Both are now remounted read-only after the layout is built, so such writes fail and the workspace is the only writable path. Device nodes such as `/dev/null` still work. There is no writable `/tmp`, so a tool that needs scratch space must use the workspace. `sc_06_a_worker_writes_only_inside_its_workspace` now requires each outside write to fail inside the sandbox, not only to be absent on the host.
+
+## Revision (S-100a, 2026-11-19)
+
+The runtime no longer declines every run unconditionally. A policy table in `core` decides each request, and every decision is audited with the matching row and the run hash ([ADR-0052](0052-worker-run-policy-table.md)). Today the table allows only intact steps of a task's pinned skill that may run in the session's mode. It still declines every command the model composes.

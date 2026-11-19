@@ -35,6 +35,9 @@ pub struct SessionManagerDeps {
     pub budgets: ContextBudgets,
     /// An opaque identifier of this installation; it scopes cache keys (§7.6 rule 4).
     pub installation_id: String,
+    /// Answers worker runs the model asks for by the policy table (ADR-0052). `None` declines every
+    /// run, as when no table is composed.
+    pub workers: Option<Arc<crate::WorkerGate>>,
 }
 
 /// A session to create.
@@ -577,6 +580,12 @@ impl SessionManager {
             model: None,
             cache_key: sent.then(|| Text::new(key.to_string()).expect("a cache key fits")),
         };
+        let mut handlers = handlers;
+        if handlers.on_approval.is_none()
+            && let Some(gate) = &self.d.workers
+        {
+            handlers.on_approval = Some(gate.approval_handler(id.clone(), caps.sandbox.workers_enforced));
+        }
         let result = match run_turn_with_handlers(engine.as_ref(), input, handlers).await {
             Ok(r) => r,
             Err(e) => {

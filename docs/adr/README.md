@@ -57,3 +57,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0049](0049-usage-metering.md) Metering usage without double counting | §15.2, E4, D-35 / S-092 | Default |
 | [0050](0050-maintenance-and-retention.md) Maintenance work and transcript retention | D-18, §8.2, §15.4, INV-15 / S-093 | Default |
 | [0051](0051-cache-keys-and-continuations.md) Cache keys, continuation records and boundaries | D-35, §7.6, INV-17, SC-29, SC-30 / S-096 | Default |
+| [0052](0052-worker-run-policy-table.md) Worker-run policy table | E3, §10.1, §15.2, INV-02, INV-03, INV-04 / S-100a | Shape (owner); rows default |

@@ -109,6 +109,7 @@ impl Rig {
             },
             budgets: DEFAULT_CONTEXT_BUDGETS,
             installation_id: "inst-test".into(),
+            workers: None,
         })
     }
     fn task(&self, chum: &Chum, input: serde_json::Value) -> Task {

@@ -721,7 +721,7 @@ v0.2 did not address this, and it gates the reference deployment. The reference 
 
 ### 15.2 Budgets
 
-Configurable limits for concurrent sessions, full request/context size, input/output and reasoning tokens where available, tokens per task/day per Chum, specialist calls, polling frequency, retries, storage and archive size. Count all models, routing, learning and maintenance against their configured budgets. A Chum that hits a local limit reports `budget_exhausted`; provider subscription limits report `subscription_limited` and honor retry/reset guidance. It never raises its own limits.
+Configurable limits for concurrent sessions, full request/context size, input/output and reasoning tokens where available, tokens per task/day per Chum, specialist calls, polling frequency, retries, storage and archive size. Count all models, routing, learning and maintenance against their configured budgets. `[DEFAULT]` (ADR-0052): a task may start at most 50 sandboxed worker runs. A Chum that hits a local limit reports `budget_exhausted`; provider subscription limits report `subscription_limited` and honor retry/reset guidance. It never raises its own limits.
 
 Usage is metered per turn (E4) by model, effort, task, routine and category (`execution`, `learning`, `maintenance`, `routing`), with cache-read/write tokens, uncached input, output, reasoning and provider quota information wherever exposed. Fields may overlap (for example, reasoning within output); normalize provider semantics and do not double-count. Raw provider counters, estimates and unavailable metrics remain distinct. `[DEFAULT]` (ADR-0049): cache reads and writes are parts of the provider's input and reasoning of its output; records store uncached input, both cache parts, output and reasoning, the model the provider served and the quota windows it reported; `runtime.usage` groups usage by category, model and effort and computes no price.
 
@@ -858,6 +858,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — worker-run policy (2026-11-19, S-100a)
+
+§15.2 gains a per-task limit on worker runs. ADR-0052 answers every worker run with an ordered table of rows over the run's effect, pause state, budget and pinned skill, and audits each decision with its row and run hash.
 
 ### v0.6 clarification — cache keys and continuations (2026-11-18, S-096)
 

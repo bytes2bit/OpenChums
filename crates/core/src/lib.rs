@@ -64,6 +64,9 @@ pub use memory::*;
 mod skill;
 pub use skill::*;
 
+mod worker_policy;
+pub use worker_policy::*;
+
 mod tools;
 pub use tools::*;
 

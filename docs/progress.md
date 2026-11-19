@@ -148,6 +148,7 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-097 | b4dd67c | 2026-11-18 | Linux live replay passed. Of 59,184 total input tokens, 11,904 were cached (A2, B3, D3). All eleven keyed requests completed. Scoped keys now reach the subscription transport, including follow-up requests and rebuilt sessions. Missing per-request metrics remain unavailable. |
 | S-085i | fe4e799 | 2026-11-19 | Windows native port and E2/SC-06 on NTFS. The complete gate passed. The signed-in release bridge rotated credentials, completed six model/effort trials and recorded all four expected worker results after one approval. [Host](evidence/s-085-windows-host.json) · [Live run](evidence/s-085-windows.json) |
 | S-097b | b982472 | 2026-11-19 | Windows SC-12, SC-13, SC-24, SC-29 and SC-30 passed offline. The subscription replay returned 14 correct answers over seven sessions. All eleven keyed requests completed. B3 and D3 each reused 3,968 cached tokens, as did the D1 delegation. Across all 14 turns, 11,904 of 59,184 input tokens were cached. [Windows replay](evidence/s-097-windows.json) |
+| S-100a | (this) | 2026-11-19 | Worker-run policy table (ADR-0052; SPEC §15.2 edit): `core::WORKER_POLICY` is an ordered table of rows over the run's origin, effect, pause state, remaining runs and pinned skill, each deciding allow, ask or deny. `services::WorkerGate` gathers the facts from the store, evaluates the table and audits every decision with its row, reason and run hash before anything runs. The session manager answers the engine's worker approvals through it. Intact steps of a runnable pinned skill are allowed, up to 50 runs per task. Commands the model composes stay declined, now with a recorded row. Tests: every row reached, INV-02 over all fact combinations, INV-03 run hash, INV-04 allowing facts, and the decline over the fake engine (`crates/testkit/tests/workers.rs`). 2 mutations killed. |
 
 ## Blocked
 
@@ -241,6 +242,7 @@ S-085 owner steps (Linux reference host, from the repository root):
 | 0046 | S-085f | The secret store needs no passphrase: probed keychain, else a file with a generated owner-only key. |
 | 0047 | S-090 | Sessions start from a prefix of instructions, tool names, identity, policy and skills (versioned) and a suffix read at the first turn: task brief, memories, lineage dialogue. |
 | 0048 | S-091 | Memories are retrieved at the first turn by task title, handoff goal/questions and waiting user messages; in scope, active, at most 12, marked used. |
+| 0052 | S-100a | Worker runs are decided by an ordered policy table in `core` (paused, outside the workspace, budget, skill changed, skill not runnable, skill step, model command, default); each decision is audited with its row and run hash. |
 
 ## Notes for the next session
 - The Linux M4 verification is on local `m4`, branched from `main` at `0b3be74`. After both Windows milestones passed, the owner authorized pushing the Windows verification branch to the private GitHub remote.
@@ -248,7 +250,7 @@ S-085 owner steps (Linux reference host, from the repository root):
   - S-090 (done, ADR-0047): a rebuilt session starts from its lineage's dialogue; tool calls inside earlier turns are not replayed.
   - S-092 (done, ADR-0049): served model, quota windows and reasoning are recorded and shown.
   - S-096 (done, ADR-0051): keys and continuation records exist; S-097 confirmed key acceptance and measured reuse both with and without it. Earlier live prompts (~284 tokens) were below OpenAI's 1,024-token caching threshold, so their 0 cached tokens say nothing about reuse.
-  - S-100: decide when the runtime approves a worker run (it declines every one today, ADR-0040); workers have no writable `/tmp`.
+  - S-100a (done, ADR-0052): worker runs are decided by a policy table. Only intact, runnable steps of the task's pinned skill are allowed. Single-run user approval and an owner auto-approve mode would each add one fact and one row. Single-run approval first needs the bridge to send the exact command, not its summary. Workers have no writable `/tmp`.
   - Escalation inside a running task (validation failures, user requests) and the specialist brief, with skills (M5).
   - Tasks blocked with `auth_required` stay blocked after the user signs in again (ADR-0042); they need a resume rule.
   - The Windows daemon and pinned PSEC bridge passed native and live verification on build 26200.9711. See the Windows verification record above.

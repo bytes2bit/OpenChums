@@ -508,6 +508,19 @@ impl Daemon {
         // The installation's identifier (created with the secret store) scopes cache keys (ADR-0051).
         let installation_id = installation_id(&home)?;
         let health_engine = engine.clone();
+        // Worker runs are answered by the policy table and audited (ADR-0052).
+        let workers = WorkerGate::new(WorkerGateDeps {
+            chums: repos.chums.clone(),
+            sessions: repos.sessions.clone(),
+            audit: repos.audit.clone(),
+            ids: ids.clone(),
+            clock: clock.clone(),
+            runtime_paused: Some({
+                let control = control.clone();
+                Arc::new(move || control.runtime_paused())
+            }),
+            runs_per_task: Some(DEFAULT_WORKER_RUNS_PER_TASK),
+        });
         let sessions = engine.map(|engine| {
             SessionManager::new(SessionManagerDeps {
                 tx: Arc::new(db.clone()),
@@ -530,6 +543,7 @@ impl Daemon {
                 limits: DEFAULT_CONTINUATION_LIMITS,
                 budgets: DEFAULT_CONTEXT_BUDGETS,
                 installation_id: installation_id.clone(),
+                workers: Some(workers.clone()),
             })
         });
 

@@ -33,3 +33,7 @@ M5 on a platform now needs both of the following on one revision:
   - **Wrong period** (the same bytes, `2026-11-18`): the task fails at the period check, and the date mismatch is shown to the user. Only input artifacts remain, and no save, draft or send action exists.
 
 A guided retry may help diagnose a failure, but only the ordinary request counts. The live run is opt-in and never part of `cargo xtask check`. Evidence records the revision, platform, model and effort, provider usage, task outcomes, checks, artifact matches and approvals, without credentials.
+
+## Linux result (S-105c, 2026-11-19)
+
+Linux passed both live cases and the offline gate at `d49c6db` with a clean tree. The evidence is in `docs/evidence/s-105-linux.json`. Earlier live runs found five further gaps, fixed in S-102d to S-102h: waiting for approvals (ADR-0055), loading the pinned skill (ADR-0059), asking for approval by calling the tool (ADR-0047), and decisions made while a turn runs (ADR-0058). Native Windows M5 keeps its own checklist.

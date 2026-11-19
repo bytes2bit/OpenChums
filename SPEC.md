@@ -871,6 +871,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 
 ## 19. Revision history
 
+### v0.6 clarification — asking for approval (2026-11-19, S-102g)
+
+§7.4 runtime instructions, `session-instructions/3`: a session takes an external action by calling its tool, which becomes the approval card. It never asks for permission in text. See the ADR-0047 revision.
+
 ### v0.6 clarification — loading the pinned skill (2026-11-19, S-102f)
 
 §7.4: a task pinned to a skill loads that version's instructions into its changing context. See ADR-0059.

@@ -19,3 +19,7 @@ Until S-090 a session's start-up packet held the runtime instructions, the Chum'
 ## Consequences
 
 A rebuilt session continues the dialogue it had, within the dialogue budget; tool calls inside earlier turns are not replayed, only what was said, and task progress still comes from the task record, its actions and the handoff note (ADR-0025). Prefix versions now exist for every session, which S-096 uses for cache keys. Adding a skill or connector creates a new prefix version for sessions started or rebuilt afterwards, which is a measured cold start, never a reason to keep stale authority (§7.6 rule 5). Memories join the packet through retrieval in S-091.
+
+## Revision: how approvals are asked for (S-102g, 2026-11-19)
+
+`session-instructions/3` replaces "external actions may wait for the user's approval" with an explicit rule. To take an external action, the session calls its tool. The runtime shows the call to the user as an approval card and runs it once they approve. The session never asks for that permission in its reply, and never says an action waits for approval unless it called the tool. In the fifth S-105b live run, the task ran the skill and then told the user that the save, draft and send were "waiting for your approval" without calling any of those tools, so no card existed. The version change is a recorded prefix boundary (§7.6).

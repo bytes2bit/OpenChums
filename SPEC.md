@@ -873,6 +873,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 
 ## 19. Revision history
 
+### v0.6 clarification — a conversation leaves a skill's work to its task (2026-11-19, S-102m)
+
+§7.4 runtime instructions, `session-instructions/4`: when a skill covers the user's request, the session starts a task for it and does not compute, state or act on the skill's results itself. See the ADR-0047 revision.
+
 ### v0.6 clarification — the task's outcome in history (2026-11-19, S-102k)
 
 §14.1: when an attended task that a conversation started ends, the runtime stores one note with its title and outcome in shared history. See the ADR-0055 revision.

@@ -334,3 +334,32 @@ async fn s_105b_waiting_with_no_pending_action_still_waits_for_input() {
         TaskState::WaitingInput
     );
 }
+
+struct Starts(Task);
+impl TaskStarts for Starts {
+    fn start(&self, _: &SessionId, _: TaskStartRequest) -> PortResult<Result<Task, String>> {
+        Ok(Ok(self.0.clone()))
+    }
+}
+
+#[tokio::test]
+async fn s_102m_a_started_task_is_left_its_work() {
+    let f = Fixture::new();
+    let mut task = f.task.clone();
+    task.skill_pin = Some(serde_json::from_value(json!({"name": "quantity-report", "version": 1})).unwrap());
+    let mut deps = f.runtime_deps();
+    deps.task_starts = Some(Arc::new(Starts(task)));
+    let c = runtime_tool_client(deps, f.session());
+    let r = run(
+        c.as_ref(),
+        "chum.task.start",
+        json!({"skill": "quantity-report", "title": "Report", "request": "Do the report."}),
+    )
+    .await;
+    assert!(!r.is_error, "{}", text_of(&r));
+    assert!(
+        text_of(&r).contains("Leave this work to the task: do not compute or state its results"),
+        "{}",
+        text_of(&r)
+    );
+}

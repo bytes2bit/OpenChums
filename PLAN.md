@@ -239,6 +239,7 @@ Source inspection/extraction feasibility may run earlier as a bounded spike, but
 | S-102j | Actions take artifacts by reference. | A `{{artifact:<sha256>}}` argument reaches the card, the payload hash and the connector as the artifact's exact text; an unknown or binary artifact refuses the call. | §10.4, §10.5, INV-03, INV-12, ADR-0060 |
 | S-102k | The user reads how a task from the conversation ended. | A failed task's reason, or a finished task's summary, is one runtime note in shared history, in the task's session. | §14.1, INV-15, ADR-0055 |
 | S-102l | A turn's message keeps what the model said before each tool call. | One `message` per turn holds every sample's text, in order. | §7.3, ADR-0038 |
+| S-102m | A conversation leaves a skill's work to the task it starts. | `session-instructions/4` and the `chum.task.start` reply say so. | §7.4, §14.1, ADR-0047 |
 | S-105b | The opt-in live acceptance runner `crates/cli/tests/live_m5.rs`. | Inert without `OPENCHUMS_LIVE_ENGINE=1`. It checks every card's payload before approving it and writes credential-free evidence. | §16, ADR-0057 |
 | S-105c | Run the live acceptance on the ChatGPT subscription at a clean revision and record the evidence. | The valid request presents the report and passes three separate approvals. The wrong period fails at the period check with no publication. `cargo xtask check` passes on the same revision. | §14.1, §16, ADR-0057 |
 

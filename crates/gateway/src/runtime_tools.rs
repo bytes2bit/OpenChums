@@ -479,7 +479,7 @@ impl RuntimeClient {
                         let pin = task.skill_pin.as_ref().expect("an attended task is pinned");
                         text(
                             format!(
-                                "Started task {} ({}) with {}@{}. It runs in its own session; its result and any approval requests reach the user.",
+                                "Started task {} ({}) with {}@{}. It runs in its own session; its result and any approval requests reach the user. Leave this work to the task: do not compute or state its results, or take its actions, yourself. Tell the user the task will show the result and ask before each action.",
                                 task.id,
                                 task.title,
                                 pin.name,

@@ -147,7 +147,7 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-097a | caa4a99 | 2026-11-18 | Opt-in live cache replay `crates/testkit/tests/live_replay.rs` (inert unless `OPENCHUMS_LIVE_ENGINE=1`): a deterministic ~3,000-token handbook prefix (above the 1,024-token caching threshold) and 14 checkable questions over 7 bridge sessions: cold and warm turns without a key (A1–A3) and with one (B1–B3), an effort raise (C1), Terra and Sol delegation and the return to the base (D1–D3), same prefix and key with fresh history (E1, H1), a changed prefix (F1) and a changed tool surface (G1, `plain-mcp-server` gains `PLAIN_EXTRA_TOOL=1`). Evidence written before failures are asserted, paths from the repository root, credential names checked absent. Run and results recorded in S-097. |
 | S-097 | b4dd67c | 2026-11-18 | Linux live replay passed. Of 59,184 total input tokens, 11,904 were cached (A2, B3, D3). All eleven keyed requests completed. Scoped keys now reach the subscription transport, including follow-up requests and rebuilt sessions. Missing per-request metrics remain unavailable. |
 | S-085i | fe4e799 | 2026-11-19 | Windows native port and E2/SC-06 on NTFS. The complete gate passed. The signed-in release bridge rotated credentials, completed six model/effort trials and recorded all four expected worker results after one approval. [Host](evidence/s-085-windows-host.json) · [Live run](evidence/s-085-windows.json) |
-| S-097b | (this) | 2026-11-19 | Windows SC-12, SC-13, SC-24, SC-29 and SC-30 passed offline. The subscription replay returned 14 correct answers over seven sessions. All eleven keyed requests completed. B3 and D3 each reused 3,968 cached tokens, as did the D1 delegation. Across all 14 turns, 11,904 of 59,184 input tokens were cached. [Windows replay](evidence/s-097-windows.json) |
+| S-097b | b982472 | 2026-11-19 | Windows SC-12, SC-13, SC-24, SC-29 and SC-30 passed offline. The subscription replay returned 14 correct answers over seven sessions. All eleven keyed requests completed. B3 and D3 each reused 3,968 cached tokens, as did the D1 delegation. Across all 14 turns, 11,904 of 59,184 input tokens were cached. [Windows replay](evidence/s-097-windows.json) |
 
 ## Blocked
 
@@ -243,7 +243,7 @@ S-085 owner steps (Linux reference host, from the repository root):
 | 0048 | S-091 | Memories are retrieved at the first turn by task title, handoff goal/questions and waiting user messages; in scope, active, at most 12, marked used. |
 
 ## Notes for the next session
-- The Linux M4 verification is on local `m4`, branched from `main` at `0b3be74`. The owner conditioned pushing on clearing all milestone blockers.
+- The Linux M4 verification is on local `m4`, branched from `main` at `0b3be74`. After both Windows milestones passed, the owner authorized pushing the Windows verification branch to the private GitHub remote.
 - M3 obligations for M4 and later:
   - S-090 (done, ADR-0047): a rebuilt session starts from its lineage's dialogue; tool calls inside earlier turns are not replayed.
   - S-092 (done, ADR-0049): served model, quota windows and reasoning are recorded and shown.

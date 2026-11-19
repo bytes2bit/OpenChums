@@ -3,7 +3,7 @@
 OpenChums is a self-hosted runtime for persistent personal AI assistants called **Chums**.
 The contract is [SPEC.md](SPEC.md); the build order is [PLAN.md](PLAN.md); agents start at [AGENTS.md](AGENTS.md).
 
-M2 is complete. The daemon, gateway, Client API and CLI pass the M2 scenarios with the fake engine. On the local `m3` branch the headless bridge negotiates capabilities while signed out, and the harness can parse Responses events and query a subscription model catalog. Production inference and live verification are pending. Windows is the primary target and Linux is fully supported by the project. See [current progress](docs/progress.md) for build evidence and remaining platform work.
+M3 and M4 passed on native Windows and Linux. Both platforms exercised ChatGPT subscription sign-in and refresh, approved sandboxed workers, and the live cache replay. The Windows gate passed on Windows 11 25H2 x64. [Milestone results and reproduction commands](docs/progress.md)
 
 ## Extraction scope
 
@@ -14,7 +14,7 @@ dependencies those paths need. It does **not** include the upstream CLI/TUI, GUI
 product features, and it never requires an installed `codex` executable. The OpenChums daemon, store,
 gateway, connectors and clients are OpenChums code.
 
-S-081 is importing Codex modules from `d32c2ba6`. The [source inventory](docs/upstream/README.md) tracks each import and local adaptation. The upstream licence and notice are in `harness/`.
+The harness uses selected Codex modules from `d32c2ba6`. The [source inventory](docs/upstream/README.md) tracks each import and local adaptation. The upstream licence and notice are in `harness/`.
 
 ## Licensing
 

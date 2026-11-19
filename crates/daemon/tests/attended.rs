@@ -4,9 +4,10 @@
 mod common;
 use common::*;
 use openchums_core::*;
+use openchums_daemon::InProcessConnector;
 use openchums_engine::*;
 use openchums_protocol::*;
-use openchums_testkit::{load_skill_package, repository_skills_dir};
+use openchums_testkit::{FakeConnector, load_skill_package, repository_skills_dir};
 use serde_json::json;
 use std::{
     sync::{Arc, Mutex},
@@ -30,7 +31,7 @@ fn call(tool: &str, args: serde_json::Value) -> FakeStep {
 }
 
 async fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
-    for _ in 0..1000 {
+    for _ in 0..2000 {
         if let Some(v) = f() {
             return v;
         }
@@ -170,6 +171,264 @@ async fn s_102b_a_task_carries_the_users_exact_words_and_not_a_message_sent_duri
             .then_some(())
     })
     .await;
+    c.close().await;
+    l.stop().await;
+}
+
+const BOSS: &str = "boss@example.test";
+const REPORT: &str = "period,item,in,out,net\n2026-11-17,TOTAL,204,176,28\n";
+
+fn tool(name: &str, effect: &str, dest: &str) -> ToolDescriptor {
+    serde_json::from_value(
+        json!({"name": name, "description": name, "inputSchema": {"type": "object"},
+        "effect": effect, "destinationParams": [dest]}),
+    )
+    .unwrap()
+}
+
+/// The scripted model: the conversation starts the task; the task proposes the draft and the save;
+/// once both are decided it sends the draft whose ID the draft's result gave it; then it reports.
+fn report_engine(seen: Seen) -> Arc<FakeEngine> {
+    Arc::new(FakeEngine::new(FakeEngineOptions {
+        script: Arc::new(move |input: &TurnInput, ctx: &FakeTurnContext| {
+            seen.lock().unwrap().push((ctx.spec.kind, input.text.clone()));
+            if ctx.spec.kind == SessionKind::Conversation {
+                return vec![
+                    call(
+                        "chum.task.start",
+                        json!({"skill": SKILL, "title": "Daily quantity report", "request": "Send the report."}),
+                    ),
+                    FakeStep::Say("Started.".into()),
+                ];
+            }
+            if input.text.contains("mail.send") {
+                return vec![
+                    call(
+                        "chum.task.update",
+                        json!({"status": "succeeded", "summary": "Sent."}),
+                    ),
+                    FakeStep::Say("Sent.".into()),
+                ];
+            }
+            if input.text.contains("What became of your actions") {
+                // Only the draft's result, read after the approval, names the draft.
+                let Some(id) = input
+                    .text
+                    .split("The draft ID is ")
+                    .nth(1)
+                    .and_then(|rest| rest.split('.').next())
+                else {
+                    return vec![FakeStep::Say("I do not know the draft's ID.".into())];
+                };
+                return vec![
+                    call("mail.send", json!({"to": BOSS, "draftId": id})),
+                    FakeStep::Say("Sending waits for your approval.".into()),
+                ];
+            }
+            vec![
+                call(
+                    "mail.draft.create",
+                    json!({"to": BOSS, "subject": "Quantity report", "body": REPORT}),
+                ),
+                call(
+                    "files.create",
+                    json!({"path": "/srv/reports/quantity-2026-11-17.csv", "content": REPORT}),
+                ),
+                FakeStep::Say(format!(
+                    "The report:\n{REPORT}Each action waits for your approval."
+                )),
+            ]
+        }),
+        invoke_tool: Some(mcp_tool_invoker()),
+        ..Default::default()
+    }))
+}
+
+fn connectors(
+    o: &mut openchums_daemon::DaemonOptions,
+    mail: &Arc<FakeConnector>,
+    files: &Arc<FakeConnector>,
+) {
+    o.in_process_connectors = vec![
+        InProcessConnector {
+            namespace: "mail".into(),
+            tools: vec![
+                tool("mail.draft.create", "external.reversible", "to"),
+                tool("mail.send", "external.irreversible", "to"),
+            ],
+            client: mail.clone(),
+        },
+        InProcessConnector {
+            namespace: "files".into(),
+            tools: vec![tool("files.create", "external.reversible", "path")],
+            client: files.clone(),
+        },
+    ];
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn s_102c_the_resumed_task_sends_the_draft_the_connector_created_across_a_restart() {
+    let seen: Seen = Arc::default();
+    let engine = report_engine(seen.clone());
+    let mail = Arc::new(FakeConnector::new());
+    let files = Arc::new(FakeConnector::new());
+    // An ID only the mail connector knows; the model learns it from the draft's result alone.
+    let draft_id = format!(
+        "d-{}",
+        &sha256_hex(format!("{:?}", std::time::SystemTime::now())).as_str()[..16]
+    );
+    mail.set_reply(Some(format!(
+        "Created the draft. The draft ID is {draft_id}. Token sk-live-0123456789abcdefghijklmnop."
+    )));
+    let (e, m, f) = (engine.clone(), mail.clone(), files.clone());
+    let l = local_daemon(move |o| {
+        o.engine = Some(e);
+        connectors(o, &m, &f);
+    })
+    .await;
+    let c = l.sdk().await;
+    let chum = c
+        .call::<ChumCreate>(ChumCreateParams {
+            name: Text::new("Ledger").unwrap(),
+            timezone: TimeZone::new("Europe/Paris").unwrap(),
+            locale: Locale::new("en-GB").unwrap(),
+            appearance: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let (meta, pkg) = load_skill_package(&repository_skills_dir().join(SKILL));
+    let skill: SkillVersion = serde_json::from_value(json!({"chumId": chum, "name": SKILL, "version": 1,
+        "contentHash": openchums_store::skill_content_hash(&meta, &pkg).unwrap(), "status": "provisional",
+        "meta": meta, "createdAt": l.clock.now()}))
+    .unwrap();
+    l.daemon.repos.skills.put(&skill, &pkg).unwrap();
+    c.call::<ConversationSend>(ConversationSendParams {
+        chum_id: chum.clone(),
+        text: Text::new("Please do today's report and send it to boss@example.test.").unwrap(),
+        task_id: None,
+    })
+    .await
+    .unwrap();
+
+    let repos = l.daemon.repos.clone();
+    let waiting = |tool: &str| {
+        repos
+            .actions
+            .list_by_state(&[ActionState::AwaitingApproval], Some(&chum))
+            .unwrap()
+            .into_iter()
+            .find(|a| a.tool.as_str() == tool)
+    };
+    let draft = until("the draft to wait", || waiting("mail.draft.create")).await;
+    let save = until("the save to wait", || waiting("files.create")).await;
+    let approve = |a: Action| {
+        let c = &c;
+        async move {
+            c.call::<ActionApprove>(ActionApproveParams {
+                action_id: a.id.clone(),
+                payload_hash: a.payload_hash.clone(),
+            })
+            .await
+            .unwrap()
+        }
+    };
+    // 1. The draft is approved and created once; the task still waits for the save.
+    let created = approve(draft.clone()).await;
+    assert_eq!(created.state, ActionState::Succeeded);
+    assert_eq!(mail.effects().len(), 1);
+    // Its result is kept with it: redacted, tainted (mail output is untrusted) and bound to its task.
+    let kept = repos
+        .artifacts
+        .get(&chum, created.result_hash.as_ref().expect("the result is kept"))
+        .unwrap()
+        .unwrap();
+    let text = String::from_utf8(kept.bytes.clone()).unwrap();
+    assert!(text.contains(&draft_id), "{text}");
+    assert!(!text.contains("sk-live-0123456789abcdefghijklmnop"), "{text}");
+    assert!(kept.artifact.provenance.tainted);
+    assert_eq!(kept.artifact.provenance.task_id.as_ref(), Some(&draft.task_id));
+    assert_eq!(
+        kept.artifact.provenance.inputs,
+        std::slice::from_ref(&draft.payload_hash)
+    );
+    // No session has read it yet.
+    assert!(!seen.lock().unwrap().iter().any(|(_, t)| t.contains(&draft_id)));
+
+    // 2. A restart before the task resumes: the result survives in the store.
+    c.close().await;
+    let (e, m, f) = (engine.clone(), mail.clone(), files.clone());
+    let l = l
+        .restart(move |o| {
+            o.engine = Some(e);
+            connectors(o, &m, &f);
+        })
+        .await;
+    let c = l.sdk().await;
+    let repos = l.daemon.repos.clone();
+    let waiting = |tool: &str| {
+        repos
+            .actions
+            .list_by_state(&[ActionState::AwaitingApproval], Some(&chum))
+            .unwrap()
+            .into_iter()
+            .find(|a| a.tool.as_str() == tool)
+    };
+    let approve = |a: Action| {
+        let c = &c;
+        async move {
+            c.call::<ActionApprove>(ActionApproveParams {
+                action_id: a.id.clone(),
+                payload_hash: a.payload_hash.clone(),
+            })
+            .await
+            .unwrap()
+        }
+    };
+    approve(save).await;
+    // 3. The resumed task read the draft's result and asks to send exactly that draft.
+    let send = until("the send to wait", || waiting("mail.send")).await;
+    let card = c
+        .call::<ActionGet>(ActionRef {
+            action_id: send.id.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        card.preview["payload"]["draftId"],
+        json!(draft_id),
+        "{}",
+        card.preview
+    );
+    assert_eq!(send.effect_class, EffectClass::ExternalIrreversible);
+    // The session that read the untrusted result is tainted, and so is its send.
+    assert!(send.tainted);
+    let session = repos.sessions.get(&send.session_id).unwrap().unwrap();
+    assert!(session.tainted);
+    // Sending waited for its own approval: nothing was sent yet, and the draft ran only once.
+    let tools = |m: &FakeConnector| m.effects().iter().map(|e| e.tool.clone()).collect::<Vec<_>>();
+    assert_eq!(tools(&mail), ["draft.create"]);
+    approve(send).await;
+    let task = until("the task to succeed", || {
+        repos
+            .tasks
+            .list_by_state(&[TaskState::Succeeded], Some(&chum))
+            .unwrap()
+            .into_iter()
+            .next()
+    })
+    .await;
+    assert_eq!(task.id, draft.task_id);
+    assert_eq!(tools(&mail), ["draft.create", "send"]);
+    assert_eq!(mail.effects()[1].arguments["draftId"], json!(draft_id));
+    assert_eq!(tools(&files), ["create"]);
+    // The resumed turn's prompt carried the result without the credential-shaped token.
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .all(|(_, t)| !t.contains("sk-live-0123456789abcdefghijklmnop"))
+    );
     c.close().await;
     l.stop().await;
 }

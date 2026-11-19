@@ -540,6 +540,8 @@ The action record is written **before** execution and updated after (outbox patt
 
 `[DEFAULT]` (ADR-0033): the runtime reconciles `in_doubt` actions at boot, before any task runs again; `not_found` settles an action as not having happened. While an action is `in_doubt`, the gateway refuses an identical one (same payload hash); the user answers what no connector can settle with `action.resolve`.
 
+`[DEFAULT]` (ADR-0058): when an action's connector call completes, its redacted result is kept as an artifact of the Chum and named by the action (`resultHash`), tainted when the tool's output is untrusted. A task that resumes after its approvals reads each executed action's result, bounded, after its session has recorded any taint. Using a result, such as the ID of a draft just created, in another external action needs that action's own approval.
+
 ### 10.7 Controls
 
 The user can pause a Chum or the whole runtime, cancel a task, void a pending action, revoke a grant and disconnect a connector, from any client, at any time.
@@ -868,6 +870,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — action results after approval (2026-11-19, S-102c)
+
+§10.6: an executed action keeps its connector's redacted result, and the task that resumes reads it. `Action` gains `resultHash`. See ADR-0058.
 
 ### v0.6 clarification — the user's own words in attended tasks (2026-11-19, S-102b)
 

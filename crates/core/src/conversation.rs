@@ -390,14 +390,18 @@ pub fn pending_user_messages(messages: &[Message]) -> Vec<Message> {
 }
 
 /// The prompt that continues a task: the user's answers to its question (§6.1 `waiting_input`) and what
-/// became of its actions (§10.6), after the continue prompt.
-pub fn task_resume_prompt(pending: &[Message], actions: &[Action]) -> String {
+/// became of its actions (§10.6) with their connectors' results, after the continue prompt.
+pub fn task_resume_prompt(
+    pending: &[Message],
+    actions: &[Action],
+    results: &std::collections::BTreeMap<Sha256, String>,
+) -> String {
     let mut prompt = TASK_CONTINUE_PROMPT.to_owned();
     if !pending.is_empty() {
         let answer: Vec<String> = pending.iter().map(message_text).collect();
         prompt += &format!("\n\nThe user answered your question:\n{}", answer.join("\n"));
     }
-    if let Some(note) = crate::decided_actions_note(actions) {
+    if let Some(note) = crate::decided_actions_note(actions, results) {
         prompt += &format!("\n\n{note}");
     }
     prompt

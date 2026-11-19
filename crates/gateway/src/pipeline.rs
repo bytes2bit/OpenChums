@@ -906,7 +906,7 @@ impl ActionPipeline {
                 ));
             }
         };
-        let final_action = transition_action(
+        let mut final_action = transition_action(
             &executing,
             if r.is_error {
                 ActionState::Failed
@@ -923,6 +923,7 @@ impl ActionPipeline {
                 .into(),
             ),
         )?;
+        final_action.result_hash = self.keep_result(&a, t, &r);
         self.d.tx.transaction(&mut || {
             self.d.actions.update(&final_action, executing.state)?;
             self.audit_action(
@@ -936,6 +937,39 @@ impl ActionPipeline {
             )
         })?;
         Ok((r, true))
+    }
+    /// Keeps the connector's result with the action that ran (S-102c): an approval usually arrives after
+    /// the proposing turn ended, so nobody waits for the result, and the task that resumes reads it from
+    /// here. It is redacted (INV-05) and its embedded files are staged, as delivery would do. It is
+    /// tainted when the tool's output is untrusted or the session already is (ADR-0016); the task's
+    /// session records that taint when it reads the result. The effect already happened, so a result
+    /// that cannot be kept never changes the action's outcome: the action then has no result.
+    fn keep_result(&self, a: &Action, t: &ToolDescriptor, r: &ToolCallResult) -> Option<Sha256> {
+        let untrusted = output_taints_session(t);
+        let staged = self
+            .stage_blobs(&Self::session_of(a), redact_result(r.clone()), untrusted)
+            .ok()?;
+        let bytes = serde_json::to_vec(&staged).ok()?;
+        let tainted = untrusted || self.d.taint.is_tainted(&a.session_id).unwrap_or(true);
+        self.d
+            .artifacts
+            .put(
+                &a.chum_id,
+                &bytes,
+                &ArtifactMetadata {
+                    media_type: MediaType::new("application/json").expect("constant media type"),
+                    provenance: ArtifactProvenance {
+                        inputs: vec![a.payload_hash.clone()],
+                        skill: None,
+                        script_hash: None,
+                        task_id: Some(a.task_id.clone()),
+                        tainted,
+                    },
+                    created_at: self.d.clock.now(),
+                },
+            )
+            .ok()
+            .map(|stored| stored.sha256)
     }
     fn make_alert(&self, a: &Action, kind: &str, title: &str, body: &str) -> PortResult<Alert> {
         decode(

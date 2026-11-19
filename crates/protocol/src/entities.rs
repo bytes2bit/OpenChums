@@ -1026,6 +1026,12 @@ record!(Action, ActionWire, |_:&Action| Ok(()), {
     #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
     #[schemars(with="Text<0,4000>")]
     outcome:Option<Text<0,4000>>,
+    /// The connector's result once the action ran, stored as an artifact of the Chum (redacted, staged,
+    /// tainted when the tool's output is untrusted), so the task that resumes after the approval reads
+    /// it (S-102c).
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="Sha256")]
+    result_hash:Option<Sha256>,
     created_at:EpochMs,
     updated_at:EpochMs,
 });

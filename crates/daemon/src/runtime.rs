@@ -614,6 +614,8 @@ impl Daemon {
             usage: repos.usage.clone(),
             actions: repos.actions.clone(),
             messages: repos.messages.clone(),
+            artifacts: repos.artifacts.clone(),
+            audit: repos.audit.clone(),
             ids: ids.clone(),
             manager: sessions.clone(),
             clock: clock.clone(),

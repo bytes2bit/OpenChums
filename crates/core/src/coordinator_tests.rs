@@ -175,10 +175,13 @@ fn a_pending_approval_holds_the_task_instead_of_finishing_it() {
 #[test]
 fn decided_actions_are_reported_newest_first_and_bounded() {
     let mut a = crate::domain_test_helpers::action();
-    assert_eq!(decided_actions_note(std::slice::from_ref(&a)), None);
+    assert_eq!(
+        decided_actions_note(std::slice::from_ref(&a), &Default::default()),
+        None
+    );
     a.state = ActionState::Denied;
     a.outcome = Some(Text::new("denied by the user").unwrap());
-    let note = decided_actions_note(std::slice::from_ref(&a)).unwrap();
+    let note = decided_actions_note(std::slice::from_ref(&a), &Default::default()).unwrap();
     assert_eq!(
         note,
         "What became of your actions:\n- act_000001 mail.send \u{2192} boss@example.test: denied (denied by the user)"
@@ -191,7 +194,75 @@ fn decided_actions_are_reported_newest_first_and_bounded() {
             x
         })
         .collect();
-    let note = decided_actions_note(&many).unwrap();
+    let note = decided_actions_note(&many, &Default::default()).unwrap();
     assert_eq!(note.lines().count(), 1 + MAX_DECIDED_ACTIONS_IN_PROMPT);
     assert!(note.lines().nth(1).unwrap().contains("act_000029"));
+}
+
+#[test]
+fn s_102c_an_executed_action_shows_its_connectors_result_bounded_with_its_artifact() {
+    let mut a = crate::domain_test_helpers::action();
+    a.tool = ToolName::new("mail.draft.create").unwrap();
+    a.state = ActionState::Succeeded;
+    a.outcome = Some(Text::new("completed").unwrap());
+    let hash = Sha256::new("c".repeat(64)).unwrap();
+    a.result_hash = Some(hash.clone());
+    let results = std::collections::BTreeMap::from([(
+        hash.clone(),
+        "Created the draft. The draft ID is d-7f3a.".to_owned(),
+    )]);
+    let note = decided_actions_note(std::slice::from_ref(&a), &results).unwrap();
+    assert_eq!(
+        note,
+        "What became of your actions:\n- act_000001 mail.draft.create \u{2192} boss@example.test: succeeded (completed)\n  Result: Created the draft. The draft ID is d-7f3a."
+    );
+    // No stored result: the line is as before.
+    assert!(
+        !decided_actions_note(std::slice::from_ref(&a), &Default::default())
+            .unwrap()
+            .contains("Result")
+    );
+    // A long result is cut on a character and names the artifact holding all of it.
+    let long = std::collections::BTreeMap::from([(hash.clone(), "é".repeat(5000))]);
+    let note = decided_actions_note(std::slice::from_ref(&a), &long).unwrap();
+    let shown = note.split("Result: ").nth(1).unwrap();
+    assert_eq!(
+        shown.chars().filter(|c| *c == 'é').count(),
+        MAX_ACTION_RESULT_UNITS
+    );
+    assert!(
+        shown.ends_with(&format!("[…cut; the whole result is artifact {hash}]")),
+        "{shown}"
+    );
+}
+
+#[test]
+fn s_102c_a_stored_result_reads_like_the_bridge_shows_a_tool_result() {
+    let r = |content: Value, structured: Option<Value>| crate::ToolCallResult {
+        content: content.as_array().unwrap().clone(),
+        is_error: false,
+        structured_content: structured,
+    };
+    assert_eq!(
+        action_result_text(&r(json!([{"type":"text","text":"Draft d-1 created."}]), None)),
+        "Draft d-1 created."
+    );
+    assert_eq!(
+        action_result_text(&r(json!([]), Some(json!({"draftId":"d-1"})))),
+        r#"{"draftId":"d-1"}"#
+    );
+    assert_eq!(
+        action_result_text(&r(
+            json!([{"type":"text","text":"{\"draftId\": \"d-1\"}"}]),
+            Some(json!({"draftId":"d-1"}))
+        )),
+        r#"{"draftId":"d-1"}"#
+    );
+    assert_eq!(
+        action_result_text(&r(
+            json!([{"type":"text","text":"Created."}]),
+            Some(json!({"draftId":"d-1"}))
+        )),
+        "Created.\n{\"draftId\":\"d-1\"}"
+    );
 }

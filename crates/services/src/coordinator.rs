@@ -6,7 +6,7 @@ use openchums_core::*;
 use openchums_protocol::*;
 use openchums_util::{TimerHandle, Timers};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::{Arc, Mutex, Weak},
 };
 
@@ -52,6 +52,10 @@ pub struct CoordinatorDeps {
     pub actions: Arc<dyn ActionRepository>,
     /// The user's answers to a task's question arrive as messages in its session (§6.1 `waiting_input`).
     pub messages: Arc<dyn MessageRepository>,
+    /// Where an executed action's connector result is kept; the resumed task reads it (S-102c).
+    pub artifacts: Arc<dyn ArtifactStore>,
+    /// Records the first taint of a session that reads an untrusted action result (ADR-0016).
+    pub audit: Arc<dyn AuditLog>,
     pub ids: Arc<dyn IdGen>,
     /// None when no engine is configured: tasks then wait with `model_unavailable`.
     pub manager: Option<Arc<SessionManager>>,
@@ -512,7 +516,9 @@ impl Coordinator {
             vec![]
         };
         let prompt = if resumed {
-            task_resume_prompt(&pending, &self.task_actions(&task)?)
+            let actions = self.task_actions(&task)?;
+            let results = self.action_results(&task, &session, &actions)?;
+            task_resume_prompt(&pending, &actions, &results)
         } else {
             TASK_START_PROMPT.to_owned()
         };
@@ -582,6 +588,69 @@ impl Coordinator {
             state: finished.state,
         });
         Ok(())
+    }
+
+    /// The connector results of the task's executed actions, as the resumed `session` reads them
+    /// (S-102c). A tainted result is recorded as the session's taint before it is read; a result whose
+    /// taint cannot be recorded is left out (ADR-0016). Only this task's own actions of its own Chum count.
+    fn action_results(
+        &self,
+        task: &Task,
+        session: &SessionId,
+        actions: &[Action],
+    ) -> PortResult<BTreeMap<Sha256, String>> {
+        let mut results = BTreeMap::new();
+        for a in actions
+            .iter()
+            .filter(|a| a.task_id == task.id && a.chum_id == task.chum_id)
+        {
+            let Some(hash) = &a.result_hash else { continue };
+            let Some(stored) = self.d.artifacts.get(&task.chum_id, hash)? else {
+                continue;
+            };
+            let Ok(result) = serde_json::from_slice::<ToolCallResult>(&stored.bytes) else {
+                continue;
+            };
+            if stored.artifact.provenance.tainted && self.mark_tainted(session, hash).is_err() {
+                continue;
+            }
+            results.insert(hash.clone(), action_result_text(&result));
+        }
+        Ok(results)
+    }
+
+    /// Record that the session reads untrusted content; the first mark is audited (refs only).
+    fn mark_tainted(&self, session: &SessionId, artifact: &Sha256) -> PortResult<()> {
+        self.d.tx.transaction(&mut || {
+            if self.d.sessions.mark_tainted(session)? {
+                let refs = BTreeMap::from([
+                    (
+                        "sessionId".to_owned(),
+                        Text::new(session.as_str()).map_err(|_| internal("session ref"))?,
+                    ),
+                    (
+                        "artifact".to_owned(),
+                        Text::new(artifact.as_str()).map_err(|_| internal("artifact ref"))?,
+                    ),
+                ]);
+                self.d.audit.append(&AuditEntry {
+                    id: self
+                        .d
+                        .ids
+                        .next()
+                        .map_err(|_| internal("An audit id could not be generated."))?,
+                    at: self.d.clock.now(),
+                    actor: AuditActor {
+                        kind: AuditActorKind::Runtime,
+                        id: None,
+                    },
+                    what: AuditVerb::new("session.taint").map_err(|_| internal("audit verb"))?,
+                    refs,
+                    hashes: vec![],
+                })?;
+            }
+            Ok(())
+        })
     }
 
     fn task_actions(&self, task: &Task) -> PortResult<Vec<Action>> {

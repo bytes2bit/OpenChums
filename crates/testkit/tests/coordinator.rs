@@ -96,6 +96,8 @@ impl Rig {
             usage: self.sc.repos.usage.clone(),
             actions: self.sc.repos.actions.clone(),
             messages: self.sc.repos.messages.clone(),
+            artifacts: self.sc.repos.artifacts.clone(),
+            audit: self.sc.repos.audit.clone(),
             ids: self.sc.ids.clone(),
             manager: with_engine.then_some(manager),
             clock: self.sc.clock.clone(),

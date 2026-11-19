@@ -149,10 +149,53 @@ pub fn task_turn_verdict(task: &Task, result: &crate::TurnResult, awaiting_appro
 
 /// The most decided actions a resumed task is told about.
 pub const MAX_DECIDED_ACTIONS_IN_PROMPT: usize = 20;
+/// The most of one action's stored result a resumed task reads inline, in UTF-16 code units. The rest
+/// stays in the result artifact, which the note names.
+pub const MAX_ACTION_RESULT_UNITS: usize = 2000;
+
+/// An executed action's stored connector result (a [`crate::ToolCallResult`] as JSON) as the model
+/// reads it: the text blocks, and the structured result when it adds something, as the bridge shows
+/// a tool result (ADR-0038). Non-text blocks appear as their JSON.
+pub fn action_result_text(stored: &crate::ToolCallResult) -> String {
+    let text = stored
+        .content
+        .iter()
+        .map(|b| match b.get("text").and_then(serde_json::Value::as_str) {
+            Some(t) if b["type"] == "text" => t.to_owned(),
+            _ => b.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    match &stored.structured_content {
+        None => text,
+        Some(v) if text.is_empty() => v.to_string(),
+        Some(v) if serde_json::from_str::<serde_json::Value>(&text).is_ok_and(|t| t == *v) => v.to_string(),
+        Some(v) => format!("{text}\n{v}"),
+    }
+}
+
+/// `text` cut to [`MAX_ACTION_RESULT_UNITS`] on a character boundary; whether it was cut.
+fn bounded_result(text: &str) -> (String, bool) {
+    let mut units = 0;
+    let kept: String = text
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= MAX_ACTION_RESULT_UNITS
+        })
+        .collect();
+    let cut = kept.len() < text.len();
+    (kept, cut)
+}
 
 /// What became of a task's actions that are no longer waiting for the user, newest first, at most
-/// [`MAX_DECIDED_ACTIONS_IN_PROMPT`]; `None` when there are none.
-pub fn decided_actions_note(actions: &[Action]) -> Option<String> {
+/// [`MAX_DECIDED_ACTIONS_IN_PROMPT`]; `None` when there are none. An action that ran shows its
+/// connector's result from `results` (keyed by the action's result hash), so the task can use what
+/// the connector returned, such as the ID of a draft it created (S-102c).
+pub fn decided_actions_note(
+    actions: &[Action],
+    results: &std::collections::BTreeMap<Sha256, String>,
+) -> Option<String> {
     let mut decided: Vec<&Action> = actions
         .iter()
         .filter(|a| !matches!(a.state, ActionState::Proposed | ActionState::AwaitingApproval))
@@ -175,7 +218,20 @@ pub fn decided_actions_note(actions: &[Action]) -> Option<String> {
                     .unwrap_or_default(),
                 crate::enum_name(&a.state),
                 a.outcome.as_ref().map(|o| format!(" ({o})")).unwrap_or_default()
-            )
+            ) + &a
+                .result_hash
+                .as_ref()
+                .and_then(|h| Some((h, results.get(h)?)))
+                .map(|(h, text)| {
+                    let (shown, cut) = bounded_result(text);
+                    let more = if cut {
+                        format!(" […cut; the whole result is artifact {h}]")
+                    } else {
+                        String::new()
+                    };
+                    format!("\n  Result: {shown}{more}")
+                })
+                .unwrap_or_default()
         })
         .collect();
     Some(format!("What became of your actions:\n{}", lines.join("\n")))

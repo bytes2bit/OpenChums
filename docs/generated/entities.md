@@ -19,6 +19,7 @@ String length constraints retain UTF-16 code-unit bounds (`x-length-unit`); stan
 | `idempotencyKey` | string | yes |
 | `outcome` | string | no |
 | `payloadHash` | string (`^[0-9a-f]{64}$`) | yes |
+| `resultHash` | string (`^[0-9a-f]{64}$`) | no |
 | `sessionId` | string (`^ses_[0-9a-z]{6,48}$`) | yes |
 | `state` | `proposed` \| `awaiting_approval` \| `approved` \| `executing` \| `succeeded` \| `failed` \| `in_doubt` \| `denied` \| `expired` | yes |
 | `tainted` | boolean | yes |

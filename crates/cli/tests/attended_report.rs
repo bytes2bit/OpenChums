@@ -152,8 +152,17 @@ fn script(inbox: PathBuf, reports: PathBuf) -> FakeScript {
             ];
         }
         if input.text.contains("What became of your actions") {
+            // The draft's ID is the connector's own; the model learns it only from the draft's result,
+            // which reaches the task when it resumes after the approval (S-102c).
+            let draft_id = input
+                .text
+                .split("The draft ID is ")
+                .nth(1)
+                .and_then(|rest| rest.split('.').next())
+                .expect("the draft's result reached the resumed task")
+                .to_owned();
             return vec![
-                call("mail.send", json!({"to": BOSS, "draftId": "draft-1"})),
+                call("mail.send", json!({"to": BOSS, "draftId": draft_id})),
                 FakeStep::Say(format!(
                     "The report is saved and the draft is ready. Sending it to {BOSS} waits for your approval."
                 )),
@@ -239,6 +248,13 @@ async fn s_102_the_user_asks_for_the_report_in_chat_and_approves_each_action_sep
         calls: Mutex::default(),
     });
     let mail = Arc::new(FakeConnector::new());
+    // An opaque ID that only the mail connector issues, unknown to the scripted model until the draft
+    // exists.
+    let draft_id = format!(
+        "d-{}",
+        &sha256_hex(format!("{:?}", std::time::SystemTime::now())).as_str()[..16]
+    );
+    mail.set_reply(Some(format!("Created the draft. The draft ID is {draft_id}.")));
     let mut o = DaemonOptions::new(&home);
     o.secrets_passphrase = Some("attended-test-passphrase-not-real".into());
     o.builtin_connectors = Some(temp.path().join("no-builtins"));
@@ -395,6 +411,9 @@ async fn s_102_the_user_asks_for_the_report_in_chat_and_approves_each_action_sep
     .await;
     assert_eq!(send.effect_class, EffectClass::ExternalIrreversible);
     assert_eq!(send.destination.as_ref().map(|d| d.as_str()), Some(BOSS));
+    // The send names the draft the connector created, and needs its own approval bound to that payload.
+    let card = ok(&home, &["approve", send.id.as_str()]).await;
+    assert!(card.contains(&draft_id), "{card}");
     let sent: Vec<String> = mail.effects().iter().map(|c| c.tool.clone()).collect();
     assert_eq!(sent, ["draft.create"]);
     ok(&home, &["approve", send.id.as_str(), "--yes"]).await;
@@ -410,6 +429,7 @@ async fn s_102_the_user_asks_for_the_report_in_chat_and_approves_each_action_sep
         mail.effects()[0].arguments["body"],
         json!(text("expected/report.csv"))
     );
+    assert_eq!(mail.effects()[1].arguments["draftId"], json!(draft_id));
     // Three distinct actions, each approved by the user and executed once.
     let all = daemon
         .repos

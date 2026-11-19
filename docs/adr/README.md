@@ -63,3 +63,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0055](0055-attended-skill-tasks.md) Attended skill tasks from a conversation | §14.1, §9.2, §10.5, INV-04, INV-12 / S-102 | Default |
 | [0056](0056-first-contact-briefing.md) Morning briefing on first contact | §14.2, INV-11, INV-15 / S-103 | Default |
 | [0057](0057-synthetic-m5-acceptance.md) M5 acceptance with synthetic fixtures and both live report cases | D-21, D-22, §9.4, §14, §16, §17 / S-105, S-105a | Default |
+| [0058](0058-action-results-after-approval.md) Action results reach the task that resumes | §10.4–§10.6, §14.1, INV-03, INV-05, INV-08 / S-102c | Default |

@@ -88,6 +88,15 @@
           "pattern": "^[0-9a-f]{64}$",
           "type": "string"
         },
+        "resultHash": {
+          "allOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          ],
+          "description": "The connector's result once the action ran, stored as an artifact of the Chum (redacted, staged, tainted when the tool's output is untrusted), so the task that resumes after the approval reads it (S-102c)."
+        },
         "sessionId": {
           "pattern": "^ses_[0-9a-z]{6,48}$",
           "type": "string"

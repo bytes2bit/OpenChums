@@ -17,7 +17,6 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     ffi::OsString,
-    os::unix::fs::PermissionsExt,
     sync::{Arc, Mutex, Weak},
     time::Duration,
 };
@@ -384,8 +383,7 @@ impl ConnectorRuntime {
         let id = id.clone();
         let source = self.blocking(move |h| h.launch_inputs(&id)).await?;
         for dir in [source.state_dir.clone(), source.state_dir.join("tmp")] {
-            std::fs::create_dir_all(&dir)
-                .and_then(|_| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)))
+            openchums_util::private_fs::create_private_dir(&dir)
                 .map_err(|_| internal("The connector's state directory could not be prepared."))?;
         }
         // A stdio event source posts events with a credential that lives as long as this connection.

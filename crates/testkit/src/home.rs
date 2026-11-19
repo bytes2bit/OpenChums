@@ -12,20 +12,30 @@ impl TempHome {
         self.dir.as_ref().expect("temporary home alive").path()
     }
 }
-#[cfg(unix)]
+/// Write a fixture program that exits without serving an MCP handshake.
+pub fn write_exiting_connector(path: &Path) {
+    #[cfg(unix)]
+    {
+        fs::write(path, "#!/bin/sh\nexit 0\n").unwrap();
+        openchums_util::private_fs::set_mode(path, 0o700).unwrap();
+    }
+    #[cfg(windows)]
+    {
+        let root = std::env::var_os("SystemRoot").expect("Windows system directory");
+        fs::copy(Path::new(&root).join("System32/where.exe"), path).unwrap();
+    }
+}
+
 fn unlock(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    if path.is_dir() {
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
-        if let Ok(entries) = fs::read_dir(path) {
-            for entry in entries.flatten() {
-                unlock(&entry.path());
-            }
+    if fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !m.is_symlink())
+        && openchums_util::private_fs::set_mode(path, 0o700).is_ok()
+        && let Ok(entries) = fs::read_dir(path)
+    {
+        for entry in entries.flatten() {
+            unlock(&entry.path());
         }
     }
 }
-#[cfg(not(unix))]
-fn unlock(_: &Path) {}
 impl Drop for TempHome {
     fn drop(&mut self) {
         if let Some(dir) = self.dir.take() {

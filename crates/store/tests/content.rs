@@ -2,7 +2,9 @@ mod support;
 use openchums_core::*;
 use openchums_protocol::*;
 use openchums_store::*;
-use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+use std::{collections::BTreeMap, fs};
 use support::*;
 fn files() -> BTreeMap<String, Vec<u8>> {
     BTreeMap::from([
@@ -42,7 +44,17 @@ fn writes_skill_once_readonly_and_verifies_files() {
         v.content_hash
     );
     let d = chum_layout(&f.home, &id(A)).skills.join("quantity-report/1");
+    #[cfg(windows)]
+    for result in [
+        fs::write(d.join("SKILL.md"), "edited"),
+        fs::write(d.join("new"), "added"),
+        fs::remove_file(d.join("SKILL.md")),
+    ] {
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+    }
+    #[cfg(unix)]
     assert_eq!(fs::metadata(&d).unwrap().permissions().mode() & 0o777, 0o500);
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(d.join("SKILL.md")).unwrap().permissions().mode() & 0o777,
         0o400
@@ -90,7 +102,7 @@ fn skill_file_tampering_detected() {
     let p = chum_layout(&f.home, &id(A))
         .skills
         .join("quantity-report/1/scripts/report.py");
-    fs::set_permissions(&p, fs::Permissions::from_mode(0o600)).unwrap();
+    openchums_util::private_fs::set_mode(&p, 0o600).unwrap();
     fs::write(p, "evil").unwrap();
     assert!(
         s.read_file(&id(A), "quantity-report", 1, "scripts/report.py")
@@ -143,7 +155,7 @@ fn artifacts_deduplicate_preserve_provenance_and_verify_bytes() {
     assert_eq!(a.size.get(), bytes.len() as u64);
     assert_eq!(s.get(&id(A), &a.sha256).unwrap().unwrap().bytes, bytes);
     let p = chum_layout(&f.home, &id(A)).artifacts.join(a.sha256.as_str());
-    fs::set_permissions(&p, fs::Permissions::from_mode(0o600)).unwrap();
+    openchums_util::private_fs::set_mode(&p, 0o600).unwrap();
     fs::write(p, "sku,qty\nA,13\n").unwrap();
     assert!(
         s.get(&id(A), &a.sha256)

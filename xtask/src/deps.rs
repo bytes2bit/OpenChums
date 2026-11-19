@@ -17,7 +17,14 @@ pub fn check_packages(packages: &[Package]) -> Vec<String> {
     let mut errors = Vec::new();
     let protocol = ["serde", "serde_json", "schemars", "thiserror", "jiff", "url"];
     let core = ["serde", "serde_json", "sha2", "hex", "jiff", "thiserror"];
-    let util = ["serde", "serde_json", "thiserror", "regex", "jiff"];
+    let util = [
+        "serde",
+        "serde_json",
+        "thiserror",
+        "regex",
+        "jiff",
+        "windows-permissions",
+    ];
     for package in packages {
         for dep in &package.dependencies {
             let name = dep.name.as_str();

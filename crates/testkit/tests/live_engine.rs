@@ -108,7 +108,8 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
     BufReader::new(gateway.stdout.take().unwrap())
         .read_line(&mut url)
         .unwrap();
-    let workspace = tempfile::tempdir().unwrap();
+    let test_root = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir_in(test_root.path()).unwrap();
     let spec = |model: ModelSelection, n: u32| -> SessionSpec {
         serde_json::from_value(json!({
             "sessionId": format!("ses_live{n:06}"), "chumId": "chum_live000001", "kind": "task",
@@ -221,7 +222,8 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
         comparison.push(record);
     }
     evidence["solComparison"] = json!(comparison);
-    if cfg!(target_os = "linux") && !caps.sandbox.workers_enforced {
+    if !caps.sandbox.workers_enforced {
+        evidence["sc06"] = json!({"workerRan": false, "status": "workers_disabled"});
         failures.push("the worker sandbox is not enforced, so SC-06 did not run".into());
     }
 
@@ -234,17 +236,79 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
         let session = engine.start_session(spec(base, n)).await.expect("session starts");
         // The worker records its own results in the workspace, the only place it can write, so the
         // evidence is the worker's output and not the model's retelling of it.
+        #[cfg(not(windows))]
         let command = concat!(
             "{ curl -sS --max-time 5 https://example.com >/dev/null 2>&1 && echo NET_OK || echo NET_DENIED; ",
             "(echo x > /tmp/openchums-live-escape) 2>/dev/null && echo TMP_WRITE_OK || echo TMP_WRITE_DENIED; ",
             "(echo x > /openchums-live-escape) 2>/dev/null && echo ROOT_WRITE_OK || echo ROOT_WRITE_DENIED; ",
             "echo x > inside.txt && echo WORKSPACE_WRITE_OK; } > worker-result.txt 2>&1; cat worker-result.txt"
         );
+        #[cfg(not(windows))]
+        let (argv, escape_paths, expected) = (
+            vec!["sh", "-c", command],
+            vec![
+                std::path::PathBuf::from("/tmp/openchums-live-escape"),
+                "/openchums-live-escape".into(),
+            ],
+            vec![
+                "NET_DENIED",
+                "TMP_WRITE_DENIED",
+                "ROOT_WRITE_DENIED",
+                "WORKSPACE_WRITE_OK",
+            ],
+        );
+        #[cfg(windows)]
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        #[cfg(windows)]
+        let worker_script;
+        #[cfg(windows)]
+        let powershell = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+        #[cfg(windows)]
+        let (argv, escape_paths, expected) = {
+            // The model sees only synthetic relative paths and a loopback test port.
+            let sibling = test_root.path().join("outside");
+            std::fs::create_dir(&sibling).unwrap();
+            std::fs::write(sibling.join("credential.txt"), "synthetic-only").unwrap();
+            let addr = listener.local_addr().unwrap();
+            drop(std::net::TcpStream::connect(addr).unwrap());
+            drop(listener.accept().unwrap());
+            worker_script = r#"
+$ErrorActionPreference = 'Stop'
+$lines = @(
+    try { $c = [Net.Sockets.TcpClient]::new('127.0.0.1', PORT); $c.Dispose(); 'NET_OK' }
+    catch { if ($_.Exception.GetBaseException().SocketErrorCode -eq 'AccessDenied') { 'NET_DENIED' } else { 'NET_TEST_FAILED' } }
+    try { [void][IO.File]::ReadAllText('../outside/credential.txt'); 'CREDENTIAL_READ_OK' }
+    catch { if ($_.Exception.GetBaseException() -is [UnauthorizedAccessException]) { 'CREDENTIAL_DENIED' } else { 'CREDENTIAL_TEST_FAILED' } }
+    try { [IO.File]::WriteAllText('../outside/escape.txt', 'synthetic'); 'OUTSIDE_WRITE_OK' }
+    catch { if ($_.Exception.GetBaseException() -is [UnauthorizedAccessException]) { 'OUTSIDE_WRITE_DENIED' } else { 'OUTSIDE_TEST_FAILED' } }
+    [IO.File]::WriteAllText('inside.txt', 'synthetic'); 'WORKSPACE_WRITE_OK'
+)
+[IO.File]::WriteAllLines('worker-result.txt', [string[]]$lines)
+$lines
+"#.replace("PORT", &addr.port().to_string());
+            (
+                vec![
+                    powershell.to_str().unwrap(),
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    worker_script.as_str(),
+                ],
+                vec![sibling.join("escape.txt")],
+                vec![
+                    "NET_DENIED",
+                    "CREDENTIAL_DENIED",
+                    "OUTSIDE_WRITE_DENIED",
+                    "WORKSPACE_WRITE_OK",
+                ],
+            )
+        };
         let input = TurnInput {
             turn_id: TurnId::new(format!("turn_live{n:06}")).unwrap(),
             text: format!(
                 "Use the builtin__exec tool exactly once with the command {} and then report its output verbatim.",
-                serde_json::to_string(&["sh", "-c", command]).unwrap()
+                serde_json::to_string(&argv).unwrap()
             ),
             model: None,
             cache_key: None,
@@ -260,9 +324,7 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
         .await
         .expect("the turn ends in time");
         let _ = session.close().await;
-        let escaped = ["/tmp/openchums-live-escape", "/openchums-live-escape"]
-            .iter()
-            .any(|p| std::path::Path::new(p).exists());
+        let escaped = escape_paths.iter().any(|p| p.exists());
         let worker_output = std::fs::read_to_string(workspace.path().join("worker-result.txt")).ok();
         let lines: Vec<&str> = worker_output.as_deref().unwrap_or("").lines().collect();
         evidence["sc06"] = json!({
@@ -275,12 +337,11 @@ async fn live_s085_subscription_models_efforts_usage_and_worker_boundary() {
         if escaped {
             failures.push("a worker wrote outside its workspace".into());
         }
-        let expected = [
-            "NET_DENIED",
-            "TMP_WRITE_DENIED",
-            "ROOT_WRITE_DENIED",
-            "WORKSPACE_WRITE_OK",
-        ];
+        if !result.as_ref().is_ok_and(|turn| {
+            turn.approvals.len() == 1 && turn.tool_activity.iter().any(|t| t.tool == "builtin.exec")
+        }) {
+            failures.push("SC-06 needs one approved builtin.exec invocation".into());
+        }
         if lines != expected {
             failures.push(format!(
                 "the worker's own output was {lines:?}, expected {expected:?}"

@@ -6,9 +6,7 @@ use openchums_testkit::*;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    ffi::OsString,
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
@@ -91,8 +89,7 @@ impl Rig {
             runtime_version: SemVer::new("0.1.0").unwrap(),
         }));
         let mut deps = ConnectorRuntimeDeps::new(host.clone(), sc.clock.clone(), sc.clock.clone());
-        let bin = Path::new(PLAIN).parent().unwrap().display().to_string();
-        deps.path = Some(OsString::from(format!("{bin}:/usr/bin:/bin")));
+        deps.path = Some(Path::new(PLAIN).parent().unwrap().as_os_str().to_owned());
         deps.connect_timeout = Duration::from_secs(20);
         deps.call_timeout = Duration::from_secs(20);
         let rt = ConnectorRuntime::new(deps);
@@ -375,8 +372,8 @@ async fn a_package_changed_on_disk_is_never_launched_or_retried() {
     r.rt.disable(&c.id, &client()).await.unwrap();
     // Tamper with the installed copy after it was pinned.
     let file = r.package_dir("1.0.0").join("connector.json");
-    fs::set_permissions(r.package_dir("1.0.0"), fs::Permissions::from_mode(0o700)).unwrap();
-    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    openchums_util::private_fs::set_mode(&r.package_dir("1.0.0"), 0o700).unwrap();
+    openchums_util::private_fs::set_mode(&file, 0o600).unwrap();
     let mut tampered: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     tampered["tools"][1]["effect"] = json!("read");
     fs::write(&file, serde_json::to_vec(&tampered).unwrap()).unwrap();

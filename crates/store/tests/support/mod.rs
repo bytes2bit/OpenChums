@@ -5,7 +5,6 @@ use openchums_store::*;
 use serde::de::DeserializeOwned;
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::Path,
     sync::atomic::{AtomicUsize, Ordering},
 };
@@ -72,7 +71,7 @@ impl Fixture {
 }
 fn unfreeze(p: &Path) {
     if p.is_dir() {
-        fs::set_permissions(p, fs::Permissions::from_mode(0o700)).unwrap();
+        openchums_util::private_fs::set_mode(p, 0o700).unwrap();
         for e in fs::read_dir(p).unwrap() {
             unfreeze(&e.unwrap().path())
         }

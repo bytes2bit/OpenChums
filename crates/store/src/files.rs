@@ -2,9 +2,8 @@ use crate::{StoreResult, db::io_error, store_error};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, OpenOptions},
+    fs,
     io::Write,
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     path::{Component, Path, PathBuf},
 };
 pub fn sha256(bytes: &[u8]) -> String {
@@ -12,6 +11,7 @@ pub fn sha256(bytes: &[u8]) -> String {
 }
 pub fn safe_relative_path(path: &str) -> StoreResult<String> {
     if path.is_empty()
+        || cfg!(windows) && path.contains('\\') && path.split(['/', '\\']).any(|part| part == "..")
         || path.starts_with('/')
         || path.ends_with('/')
         || path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic()
@@ -51,26 +51,29 @@ pub fn write_atomic(path: &Path, bytes: &[u8], exclusive: bool, mode: u32) -> St
     let parent = path
         .parent()
         .ok_or_else(|| store_error("File has no parent directory."))?;
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(parent)
-        .map_err(io_error)?;
+    openchums_util::private_fs::create_dirs(parent).map_err(io_error)?;
     let mut random = [0u8; 6];
     rand::rng().fill_bytes(&mut random);
     let tmp = PathBuf::from(format!("{}.tmp-{}", path.display(), hex::encode(random)));
     let result = (|| {
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(mode)
-            .open(&tmp)
-            .map_err(io_error)?;
+        let mut f = openchums_util::private_fs::create_file(&tmp, mode).map_err(io_error)?;
         f.write_all(bytes).map_err(io_error)?;
-        if exclusive && path.exists() {
-            return Ok(false);
+        drop(f);
+        if exclusive {
+            // Windows denies hard-link creation on an already frozen file. MoveFileExW without
+            // REPLACE_EXISTING publishes the protected file atomically and preserves its DACL.
+            #[cfg(windows)]
+            let published = atomicwrites::move_atomic(&tmp, path);
+            #[cfg(not(windows))]
+            let published = fs::hard_link(&tmp, path);
+            match published {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
+                Err(e) => return Err(io_error(e)),
+            }
+        } else {
+            fs::rename(&tmp, path).map_err(io_error)?;
         }
-        fs::rename(&tmp, path).map_err(io_error)?;
         Ok(true)
     })();
     let _ = fs::remove_file(&tmp);
@@ -85,12 +88,12 @@ pub fn read_verified(path: &Path, expected: &str) -> StoreResult<Vec<u8>> {
 }
 pub fn freeze(paths: &[PathBuf], dirs: &[PathBuf]) -> StoreResult<()> {
     for p in paths {
-        fs::set_permissions(p, fs::Permissions::from_mode(0o400)).map_err(io_error)?
+        openchums_util::private_fs::set_mode(p, 0o400).map_err(io_error)?
     }
     let mut dirs = dirs.to_vec();
     dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
     for d in dirs {
-        fs::set_permissions(d, fs::Permissions::from_mode(0o500)).map_err(io_error)?
+        openchums_util::private_fs::set_mode(&d, 0o500).map_err(io_error)?
     }
     Ok(())
 }

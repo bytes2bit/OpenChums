@@ -457,6 +457,7 @@ fn capabilities(
         sandbox: SandboxCapabilities {
             workers_enforced: harness.worker().is_some(),
             detail: match harness.worker() {
+                Some(_) if cfg!(windows) => "Windows PSEC confines workers to the task workspace, with no network or credentials.",
                 Some(_) => "Workers run under bubblewrap: no network, no credentials, writes only in the task workspace.",
                 None => "No worker sandbox is enforced on this host, so built-in workers are disabled (E2).",
             }

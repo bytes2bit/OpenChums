@@ -7,9 +7,12 @@
 //! It has no network (not even the host's loopback), no credentials and a cleared environment. The
 //! trusted model transport stays in the bridge process, outside the sandbox.
 //!
-//! Elsewhere, and wherever the probe at start fails, there is no worker sandbox and the built-in is
-//! not offered (E2 fallback). Native Windows enforcement awaits verification on a Windows host.
-use std::{path::Path, process::Stdio, time::Duration};
+//! Windows uses the pinned native PSEC runner. A failed host probe omits the built-in (E2).
+#[cfg(not(windows))]
+use std::process::Stdio;
+use std::{path::Path, time::Duration};
+#[cfg(windows)]
+mod windows;
 
 /// Bounds what a worker can return to the model.
 pub const MAX_WORKER_OUTPUT: usize = 64 * 1024;
@@ -17,8 +20,10 @@ pub const WORKER_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug)]
 pub struct WorkerSandbox {
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg(target_os = "linux")]
     bwrap: std::path::PathBuf,
+    #[cfg(windows)]
+    system: std::path::PathBuf,
 }
 
 #[derive(Debug, PartialEq)]
@@ -70,7 +75,11 @@ impl WorkerSandbox {
             }
             None
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        {
+            windows::detect().await
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
         None
     }
 
@@ -147,7 +156,13 @@ impl WorkerSandbox {
                 },
             }
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        {
+            windows::run(self, workspace, argv, deadline)
+                .await
+                .unwrap_or_else(|| failed("The confined worker could not run."))
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
         {
             let _ = (workspace, argv, deadline, Stdio::null());
             failed("No worker sandbox exists on this platform.")

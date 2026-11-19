@@ -3,13 +3,15 @@
 use crate::errors::envelope;
 use openchums_core::{PortResult, hash_canonical};
 use openchums_protocol::{ErrorCode, ErrorEnvelope, MANIFEST_FILE_NAME, Sha256};
+use openchums_util::private_fs::set_mode;
 use serde_json::json;
 use sha2::Digest;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
     collections::BTreeMap,
     fs,
     io::Read,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
 
@@ -117,7 +119,7 @@ fn hash_file(path: &Path) -> std::io::Result<(String, u64)> {
 /// manifest is read. Errors name the offending entry by its package-relative path only.
 pub fn scan_package(root: &Path) -> PortResult<ScannedPackage> {
     let meta = fs::symlink_metadata(root).map_err(|_| unreadable(""))?;
-    if !meta.is_dir() {
+    if !meta.is_dir() || is_link(&meta) {
         return Err(invalid("it is not a directory"));
     }
     let mut entries = BTreeMap::new();
@@ -137,6 +139,17 @@ pub fn scan_package(root: &Path) -> PortResult<ScannedPackage> {
         index: PackageIndex::new(entries),
         manifest,
     })
+}
+
+fn is_link(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(unix)]
+    metadata.is_symlink()
 }
 
 fn walk(dir: &Path, rel: &str, out: &mut BTreeMap<String, PackageEntry>, total: &mut u64) -> PortResult<()> {
@@ -168,7 +181,7 @@ fn walk(dir: &Path, rel: &str, out: &mut BTreeMap<String, PackageEntry>, total: 
         let path = dir.join(&name);
         let meta = fs::symlink_metadata(&path).map_err(|_| unreadable(&child))?;
         let kind = meta.file_type();
-        if kind.is_symlink() {
+        if is_link(&meta) {
             return Err(invalid(format!("`{child}` is a symbolic link")));
         } else if kind.is_dir() {
             out.insert(child.clone(), PackageEntry::Directory);
@@ -179,7 +192,12 @@ fn walk(dir: &Path, rel: &str, out: &mut BTreeMap<String, PackageEntry>, total: 
             if *total > MAX_PACKAGE_BYTES {
                 return Err(invalid(format!("it is larger than {MAX_PACKAGE_BYTES} bytes")));
             }
+            #[cfg(unix)]
             let executable = meta.permissions().mode() & 0o111 != 0;
+            #[cfg(windows)]
+            let executable = path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"));
             out.insert(
                 child,
                 PackageEntry::File {
@@ -193,10 +211,6 @@ fn walk(dir: &Path, rel: &str, out: &mut BTreeMap<String, PackageEntry>, total: 
         }
     }
     Ok(())
-}
-
-fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
-    fs::set_permissions(path, fs::Permissions::from_mode(mode))
 }
 
 /// Copy a scanned package into `target`, which must not exist, and make the copy read-only. The copy is
@@ -247,7 +261,8 @@ pub fn copy_package(source: &Path, index: &PackageIndex, target: &Path) -> PortR
 /// Delete an installed (read-only) package directory; a missing directory is not an error.
 pub fn remove_package_dir(path: &Path) -> PortResult<()> {
     fn unfreeze(p: &Path) -> std::io::Result<()> {
-        if fs::symlink_metadata(p)?.is_dir() {
+        let metadata = fs::symlink_metadata(p)?;
+        if metadata.is_dir() && !is_link(&metadata) {
             set_mode(p, 0o700)?;
             for e in fs::read_dir(p)? {
                 unfreeze(&e?.path())?;

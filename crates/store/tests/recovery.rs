@@ -4,7 +4,6 @@ use openchums_protocol::*;
 use openchums_store::*;
 use std::{
     io::{BufRead, BufReader, Write},
-    os::unix::process::ExitStatusExt,
     process::{Command, Stdio},
     sync::Arc,
 };
@@ -65,7 +64,11 @@ fn kill_child(root: &std::path::Path) {
         line.clear();
     }
     child.kill().unwrap();
-    assert_eq!(child.wait().unwrap().signal(), Some(9));
+    let status = child.wait().unwrap();
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::process::ExitStatusExt::signal(&status), Some(9));
+    #[cfg(windows)]
+    assert_eq!(status.code(), Some(1));
 }
 #[test]
 fn inv_08_sigkill_recovers_in_doubt_and_expired_leases_idempotently() {

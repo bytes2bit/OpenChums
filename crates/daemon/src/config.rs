@@ -224,7 +224,8 @@ mod tests {
 
     #[test]
     fn every_key_is_read() {
-        let c = Config::parse(
+        let root = if cfg!(windows) { "C:/opt" } else { "/opt" };
+        let c = Config::parse(&format!(
             r#"
 [runtime]
 listen = "127.0.0.1:5000"
@@ -236,11 +237,11 @@ base = "gpt-6-luna-mini"
 store = "file"
 [connectors]
 poll_interval_seconds = 60
-builtin_dir = "/opt/openchums/connectors"
+builtin_dir = "{root}/openchums/connectors"
 [engine]
-bridge = "/opt/openchums/bin/openchums-bridge"
-"#,
-        )
+bridge = "{root}/openchums/bin/openchums-bridge"
+"#
+        ))
         .unwrap();
         assert_eq!(c.runtime.log_level, LogLevel::Debug);
         assert_eq!(c.runtime.allowed_hosts, ["chums.example.org"]);
@@ -250,11 +251,11 @@ bridge = "/opt/openchums/bin/openchums-bridge"
         assert_eq!(c.secrets.store, SecretStoreKind::File);
         assert_eq!(
             c.connectors.builtin_dir,
-            Some(PathBuf::from("/opt/openchums/connectors"))
+            Some(PathBuf::from(root).join("openchums/connectors"))
         );
         assert_eq!(
             c.engine.bridge,
-            Some(PathBuf::from("/opt/openchums/bin/openchums-bridge"))
+            Some(PathBuf::from(root).join("openchums/bin/openchums-bridge"))
         );
         assert!(Config::parse("[engine]\nbridge = \"openchums-bridge\"\n").is_err());
     }

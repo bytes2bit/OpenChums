@@ -31,7 +31,7 @@ fn the_package_launches_this_crates_binary() {
     let built = std::path::Path::new(env!("CARGO_BIN_EXE_openchums-connector-files"));
     assert_eq!(
         launch.command.unwrap().as_str(),
-        built.file_name().unwrap().to_str().unwrap()
+        built.file_stem().unwrap().to_str().unwrap()
     );
     assert_eq!(m.version.as_str(), env!("CARGO_PKG_VERSION"));
 }

@@ -263,6 +263,15 @@ pub fn pair_local(home: &Path, name: &str) -> Result<(ClientInfo, String), Start
     Ok((ClientInfo::from(&record), token))
 }
 
+/// Create the local CLI credential exclusively under the paired home.
+pub fn create_cli_token_file(path: &Path) -> std::io::Result<File> {
+    openchums_util::private_fs::create_file(path, 0o600)
+}
+
+pub fn read_cli_token(path: &Path) -> std::io::Result<String> {
+    openchums_util::private_fs::read_private_string(path)
+}
+
 /// The shipped connector packages in `dir`: each subdirectory holding `connector.json`, or a
 /// `package/connector.json` as in this repository's `connectors/<name>/package`.
 pub fn builtin_packages(dir: &Path) -> Vec<PathBuf> {
@@ -861,7 +870,11 @@ fn secrets_check(kind: SecretsKind) -> HealthCheck {
         SecretsKind::File(FileKeySource::KeyFile) => check(
             "secrets",
             HealthStatus::Ok,
-            "Secrets are in an encrypted file whose generated key only your user can read. No working OS keychain was found; with one, set [secrets] store = \"keychain\".",
+            if cfg!(windows) {
+                "Secrets are in an encrypted file. Only your Windows account can read the generated key."
+            } else {
+                "Secrets are in an encrypted file whose generated key only your user can read. No working OS keychain was found; with one, set [secrets] store = \"keychain\"."
+            },
         ),
     }
 }
@@ -1161,7 +1174,14 @@ fn open_secrets(
     };
     let (store, kind) = match config.secrets.store {
         SecretStoreKind::File => file(passphrase)?,
+        SecretStoreKind::Keychain if cfg!(windows) => {
+            return Err(StartError::new(
+                StartErrorKind::Secrets,
+                "This Windows build supports the encrypted file secret store. Set [secrets] store to file or auto.",
+            ));
+        }
         SecretStoreKind::Keychain => (keychain(), SecretsKind::Keychain),
+        SecretStoreKind::Auto if cfg!(windows) => file(passphrase)?,
         SecretStoreKind::Auto => {
             let run: CommandRunner = Arc::new(run_command);
             let platform = if cfg!(target_os = "macos") {

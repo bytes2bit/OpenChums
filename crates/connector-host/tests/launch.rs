@@ -47,12 +47,13 @@ fn stdio_launches_get_only_the_runtime_environment_and_their_configuration() {
     assert_eq!(args, &["--stdio"]);
     assert_eq!(cwd, Path::new("/home/x/connectors/files/state"));
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let tmp = cwd.join("tmp");
     assert_eq!(
         env,
         [
             ("PATH", "/usr/bin:/bin"),
             ("HOME", "/home/x/connectors/files/state"),
-            ("TMPDIR", "/home/x/connectors/files/state/tmp"),
+            ("TMPDIR", tmp.to_str().unwrap()),
             ("LANG", "C.UTF-8"),
             ("FOLDERS", "[\"/docs\"]"),
             ("MAX_FILES", "100"),

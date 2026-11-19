@@ -56,14 +56,14 @@ Extend this table in the same commit that introduces a path.
 | `SPEC.md`, `PLAN.md`, `README.md` | present | contract, plan |
 | `docs/upstream/` | present | pinned extraction inventory, source evidence and Cargo dependency graph |
 | `docs/` | present | progress log, ADRs, generated docs, upstream provenance |
-| `docs/evidence/` | present | owner-run live evidence records, without credentials (S-085 and S-097 on Linux) |
+| `docs/evidence/` | present | credential-free Linux and Windows live records, plus Windows host capability measurements |
 | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, `rustfmt.toml` | present | root workspace (`crates/*`, `connectors/*`, `xtask`), pinned toolchain (1.99.1), `cargo xtask` alias |
 | `xtask/` | present | repository tooling: `check`, `deps`, `gen`, `check-commits` |
 | `.github/workflows/ci.yml` | present | CI: `cargo xtask check` and the commit-message check |
 | `.githooks/` | present | local `commit-msg` hook (`cargo xtask check-commits --file`) |
 | `crates/protocol` (`openchums-protocol`) | present | `protocol`: primitives, entity types, engine bridge messages, JSON Schema |
 | `crates/core` (`openchums-core`) | present | `core`: pure domain logic, port traits and the turn runner over the engine port |
-| `crates/util` (`openchums-util`) | present | redaction registry, `Timers`, system clock |
+| `crates/util` (`openchums-util`) | present | redaction registry, `Timers`, system clock and owner-private filesystem permissions |
 | `crates/store` (`openchums-store`) | present | `store`: SQLite + files, migrations, repositories, secret stores, recovery |
 | `crates/engine` (`openchums-engine`) | present | `engine`, `engine-fake`, `engine-codex`: E1–E6 contract suite, fake engine, gateway MCP client, `BridgeEngine` running the bridge process (ADR-0039) (re-exports the turn runner, which lives in `core`) |
 | `crates/gateway` (`openchums-gateway`) | present | `gateway`: session MCP endpoint, tool surfaces, action pipeline, `chum.*` tools, taint tracking |
@@ -76,7 +76,7 @@ Extend this table in the same commit that introduces a path.
 | `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | present | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
 | `connectors/files` (`openchums-connector-files`, bin of the same name) | present | builtin Files connector: a standalone standard MCP server crate (`rmcp`) with its package manifest in `package/` |
 | `connectors/<name>` | planned (M7) | further builtin connectors, each a standalone standard MCP server crate |
-| `harness/bridge` (`openchums-bridge`) | present (S-081) | private stdio child over shared bounded IPC; library `serve` with the headless turn loop (ADR-0038): Responses sampling, the session gateway's MCP tools as the only functions (`rmcp` client), interrupt; `worker` runs the approved `builtin.exec` under bubblewrap on Linux (ADR-0040); `auth` holds ChatGPT credentials from the runtime or device sign-in, refreshes them and lists configured models from the catalog (ADR-0041) |
+| `harness/bridge` (`openchums-bridge`) | present (S-081) | private stdio child over shared bounded IPC; library `serve` with the headless turn loop (ADR-0038): Responses sampling, the session gateway's MCP tools as the only functions (`rmcp` client), interrupt; `worker` runs the approved `builtin.exec` under bubblewrap on Linux or the pinned native PSEC runner on capable Windows hosts (ADR-0040); `auth` holds ChatGPT credentials from the runtime or device sign-in, refreshes them and lists configured models from the catalog (ADR-0041) |
 | `harness/`, `harness/codex-api` | present (S-081b) | separate checked Cargo workspace and lockfile, upstream licence/notices and reduced transport modules (subscription model discovery and the Responses request/stream path over native TLS, quota and Responses event parsing); feature `loopback` exists only for tests |
 
 ### Why this layout
@@ -108,7 +108,7 @@ Extend this table in the same commit that introduces a path.
    `std::net`, `std::process`, `std::env`, `std::thread`, `SystemTime::now`, `Instant::now`,
    `jiff::Timestamp::now`, `Zoned::now` or randomness — time and IDs come through `Clock` / `IdGen`; `sha2` is
    for hashing only.
-3. `openchums-util` depends only on `openchums-protocol` (plus small pure crates such as `regex`).
+3. `openchums-util` depends only on `openchums-protocol` (plus small pure crates such as `regex` and the Windows-only `windows-permissions` safe ACL bindings).
 4. Subsystem crates (`store`, `engine`, `gateway`, `connector-host`, `services`, `client-api`) depend only on `protocol`,
    `core`, `util` and their declared third-party crates — never on each other. They cooperate through the port
    traits in `core`. Only `openchums-daemon` (the composition root) depends on several subsystem crates.

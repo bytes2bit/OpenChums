@@ -9,6 +9,7 @@ use openchums_daemon::*;
 use openchums_util::SystemClock;
 use serde_json::json;
 use std::{path::PathBuf, sync::Arc};
+#[cfg(unix)]
 use tokio::signal::unix::{SignalKind, signal};
 
 struct Args {
@@ -33,9 +34,9 @@ fn parse_args() -> Result<Args, String> {
     }
     let home = match home {
         Some(h) => h,
-        None => {
-            PathBuf::from(std::env::var_os("HOME").ok_or("set --home or OPENCHUMS_HOME")?).join(".openchums")
-        }
+        None => std::env::home_dir()
+            .ok_or("set --home or OPENCHUMS_HOME")?
+            .join(".openchums"),
     };
     Ok(Args {
         home,
@@ -53,8 +54,14 @@ async fn main() {
             std::process::exit(2);
         }
     };
-    let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt()))
-    else {
+    #[cfg(unix)]
+    let signals = (signal(SignalKind::terminate()), signal(SignalKind::interrupt()));
+    #[cfg(windows)]
+    let signals = (
+        tokio::signal::windows::ctrl_break(),
+        tokio::signal::windows::ctrl_c(),
+    );
+    let (Ok(mut term), Ok(mut int)) = signals else {
         early.error(
             "daemon.failed",
             json!({"reason": "signals", "message": "signal handlers could not be installed"}),
@@ -75,8 +82,8 @@ async fn main() {
         }
     };
     let signal_name = tokio::select! {
-        _ = term.recv() => "SIGTERM",
-        _ = int.recv() => "SIGINT",
+        _ = term.recv() => if cfg!(windows) { "CTRL_BREAK" } else { "SIGTERM" },
+        _ = int.recv() => if cfg!(windows) { "CTRL_C" } else { "SIGINT" },
     };
     daemon.log.info("daemon.signal", json!({"signal": signal_name}));
     daemon.shutdown().await;

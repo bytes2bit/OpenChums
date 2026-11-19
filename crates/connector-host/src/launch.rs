@@ -10,7 +10,14 @@ use std::{
 };
 
 /// Configuration keys the launch environment uses itself; manifests may not declare them.
-pub const RESERVED_CONFIG_KEYS: [&str; 4] = ["path", "home", "tmpdir", "lang"];
+pub const RESERVED_CONFIG_KEYS: &[&str] = &[
+    "path",
+    "home",
+    "tmpdir",
+    "lang",
+    #[cfg(windows)]
+    "systemroot",
+];
 /// Configuration keys with this prefix are reserved for runtime variables such as the event endpoint.
 pub const RESERVED_CONFIG_PREFIX: &str = "openchums_";
 

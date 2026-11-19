@@ -41,6 +41,13 @@ fn spawn(home: &Path, passphrase: bool) -> Running {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
+        cmd.creation_flags(CREATE_NEW_PROCESS_GROUP);
+        cmd.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
+    }
     if passphrase {
         cmd.env("OPENCHUMS_SECRETS_PASSPHRASE", PASSPHRASE);
     }
@@ -77,6 +84,13 @@ impl Running {
         panic!("no {event} line; saw {:#?}", self.seen);
     }
 
+    #[cfg(windows)]
+    fn signal(&self, _: &str) {
+        // CTRL_BREAK can target exactly this child's console process group.
+        winconsole::console::generate_ctrl_event(true, self.child.id()).unwrap();
+    }
+
+    #[cfg(unix)]
     fn signal(&self, name: &str) {
         let ok = Command::new("kill")
             .args([format!("-{name}"), self.child.id().to_string()])
@@ -202,8 +216,12 @@ fn a_new_encrypted_store_generates_its_key_and_starts_again_without_input() {
         d.signal("TERM");
         assert_eq!(d.exit().code(), Some(0), "{:#?}", d.seen);
     }
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let key = home.join("secrets").join("key");
+    #[cfg(windows)]
+    assert!(openchums_util::private_fs::read_private_string(&key).is_ok());
+    #[cfg(unix)]
     assert_eq!(
         std::fs::metadata(&key).unwrap().permissions().mode() & 0o777,
         0o600

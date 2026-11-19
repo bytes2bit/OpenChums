@@ -9,7 +9,6 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
@@ -42,7 +41,7 @@ fn manifest() -> Value {
         "version": "0.1.0",
         "runtime": ">=0.1.0, <0.2.0",
         "roles": ["capability"],
-        "launch": {"transport": "stdio", "command": "./bin/server"},
+        "launch": {"transport": "stdio", "command": "./bin/server.exe"},
         "tools": [
             {"name": "read", "effect": "read"},
             {"name": "write", "effect": "external.reversible", "outputTrust": "trusted", "destinationParams": ["path"]}
@@ -62,10 +61,12 @@ fn write(root: &Path, rel: &str, bytes: &[u8], executable: bool) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, bytes).unwrap();
     let mode = if executable { 0o755 } else { 0o644 };
-    fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+    openchums_util::private_fs::set_mode(&path, mode).unwrap();
 }
 
+#[cfg(unix)]
 fn mode(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
     fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777
 }
 
@@ -110,7 +111,7 @@ impl Fixture {
             &serde_json::to_vec(manifest).unwrap(),
             false,
         );
-        write(&root, "bin/server", b"#!/bin/sh\nexit 0\n", true);
+        write(&root, "bin/server.exe", b"#!/bin/sh\nexit 0\n", true);
         write(&root, "skills/tidy-folder/SKILL.md", b"# Tidy a folder\n", false);
         root
     }
@@ -179,10 +180,25 @@ fn install_copies_a_read_only_package_and_records_it_validated() {
 
     let dir = f.installed_dir();
     assert_eq!(scan_package(&dir).unwrap().index.hash(), source_hash);
-    assert_eq!(mode(&dir.join("bin/server")), 0o500);
+    #[cfg(unix)]
+    assert_eq!(mode(&dir.join("bin/server.exe")), 0o500);
+    #[cfg(unix)]
     assert_eq!(mode(&dir.join("connector.json")), 0o400);
     for d in ["", "bin", "skills", "skills/tidy-folder"] {
+        #[cfg(windows)]
+        assert_eq!(
+            fs::write(dir.join(d).join("new"), "x").unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+        #[cfg(unix)]
         assert_eq!(mode(&dir.join(d)), 0o500, "{d}");
+    }
+    #[cfg(windows)]
+    for name in ["bin/server.exe", "connector.json"] {
+        assert_eq!(
+            fs::write(dir.join(name), "x").unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
     }
     assert!(!f.sc.home.connectors.join("files/.staging-0.1.0").exists());
 
@@ -199,7 +215,7 @@ fn install_copies_a_read_only_package_and_records_it_validated() {
     assert_eq!(audit[0].refs["connectorInstallId"].as_str(), c.id.as_str());
 
     // The installed copy is independent of its source.
-    write(&src, "bin/server", b"changed", true);
+    write(&src, "bin/server.exe", b"changed", true);
     assert_eq!(f.host.manifest(&c.id).unwrap().id.as_str(), "files");
     // Validation happens once, from `installed`.
     let e = f.host.validate(&c.id, &client()).unwrap_err();
@@ -244,7 +260,7 @@ fn invalid_packages_install_nothing() {
     // A second install of a live connector is refused and leaves the first untouched.
     let c = f.install();
     let src = f.source("files-again", &manifest());
-    write(&src, "bin/server", b"other", true);
+    write(&src, "bin/server.exe", b"other", true);
     let e = f.host.install(&src, TrustTier::Pinned, &client()).unwrap_err();
     assert_eq!(e.code(), ErrorCode::AlreadyExists);
     assert_eq!(e.message(), "Connector files is already installed.");
@@ -329,10 +345,8 @@ fn all_bytes(root: &Path) -> Vec<u8> {
         let p = e.unwrap().path();
         let meta = fs::symlink_metadata(&p).unwrap();
         if meta.is_dir() {
-            if meta.permissions().mode() & 0o100 != 0 {
-                out.extend(all_bytes(&p));
-            }
-        } else if meta.permissions().mode() & 0o400 != 0 {
+            out.extend(all_bytes(&p));
+        } else if meta.is_file() {
             out.extend(fs::read(&p).unwrap());
         }
     }
@@ -538,9 +552,9 @@ fn removal_from_installed_and_a_tampered_package_are_handled() {
     let f = Fixture::new();
     let c = f.install();
     let dir = f.installed_dir();
-    fs::set_permissions(dir.join("bin"), fs::Permissions::from_mode(0o700)).unwrap();
-    fs::set_permissions(dir.join("bin/server"), fs::Permissions::from_mode(0o700)).unwrap();
-    fs::write(dir.join("bin/server"), b"tampered").unwrap();
+    openchums_util::private_fs::set_mode(&dir.join("bin"), 0o700).unwrap();
+    openchums_util::private_fs::set_mode(&dir.join("bin/server.exe"), 0o700).unwrap();
+    fs::write(dir.join("bin/server.exe"), b"tampered").unwrap();
     for e in [
         f.host.manifest(&c.id).unwrap_err(),
         f.configure(&c.id, json!({})).unwrap_err(),

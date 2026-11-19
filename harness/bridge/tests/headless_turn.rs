@@ -541,7 +541,7 @@ async fn e1_gateway_tools_whose_function_names_collide_refuse_the_session() {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 /// A signed-in bridge that probes for the worker sandbox, as production does.
 fn bridge_with_workers(addr: std::net::SocketAddr) -> Daemon {
     let client = ResponsesClient::loopback(addr, "synthetic-access-token", "synthetic-account").unwrap();
@@ -555,7 +555,7 @@ fn exec_call(command: &[&str]) -> Vec<Value> {
     ]
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 /// Reads frames of the send `turn` until an approval request, answering nothing.
 async fn until_approval(daemon: &mut Daemon) -> (String, EngineApprovalKind) {
     loop {
@@ -570,7 +570,7 @@ async fn until_approval(daemon: &mut Daemon) -> (String, EngineApprovalKind) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 /// Collects the remaining frames: the answer's acknowledgement and the turn's events.
 async fn rest_of_turn(daemon: &mut Daemon, send: u64) -> (Vec<BridgeReply>, Vec<EngineEvent>) {
     let (mut others, mut events) = (Vec::new(), Vec::new());
@@ -591,7 +591,7 @@ async fn rest_of_turn(daemon: &mut Daemon, send: u64) -> (Vec<BridgeReply>, Vec<
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[tokio::test]
 async fn sc_06_an_approved_worker_cannot_reach_the_gateway_while_the_model_transport_works() {
     let (endpoint, gateway_state) = gateway().await;
@@ -604,9 +604,27 @@ async fn sc_06_an_approved_worker_cannot_reach_the_gateway_while_the_model_trans
         .next()
         .unwrap()
         .to_owned();
-    let connect = format!("exec 3<>/dev/tcp/127.0.0.1/{port} && echo connected");
+    #[cfg(target_os = "linux")]
+    let command = [
+        "bash".into(),
+        "-c".into(),
+        format!("exec 3<>/dev/tcp/127.0.0.1/{port} && echo connected"),
+    ];
+    #[cfg(windows)]
+    let command = [
+        format!(
+            "{}/System32/WindowsPowerShell/v1.0/powershell.exe",
+            std::env::var("SystemRoot").unwrap()
+        ),
+        "-NoProfile".into(),
+        "-NonInteractive".into(),
+        "-Command".into(),
+        format!(
+            "try {{ [Net.Sockets.TcpClient]::new('127.0.0.1',{port}); 'connected' }} catch {{ $_.Exception.GetBaseException().SocketErrorCode; exit 1 }}"
+        ),
+    ];
     let (addr, bodies) = responses(vec![
-        exec_call(&["bash", "-c", &connect]),
+        exec_call(&command.iter().map(String::as_str).collect::<Vec<_>>()),
         vec![
             json!({"type":"response.output_text.delta","delta":"Done."}),
             json!({"type":"response.completed","response":{"id":"r2"}}),
@@ -665,6 +683,8 @@ async fn sc_06_an_approved_worker_cannot_reach_the_gateway_while_the_model_trans
         .unwrap()
         .to_owned();
     assert!(!output.contains("connected"), "{output}");
+    #[cfg(windows)]
+    assert!(output.contains("AccessDenied"), "{output}");
     assert!(gateway_state.calls.lock().unwrap().is_empty());
 }
 

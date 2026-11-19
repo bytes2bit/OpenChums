@@ -8,7 +8,6 @@ use openchums_testkit::*;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    ffi::OsString,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
@@ -106,8 +105,7 @@ impl Rig {
             runtime_version: SemVer::new("0.1.0").unwrap(),
         }));
         let mut deps = ConnectorRuntimeDeps::new(host.clone(), sc.clock.clone(), sc.clock.clone());
-        let bin = Path::new(EVENTS).parent().unwrap().display().to_string();
-        deps.path = Some(OsString::from(format!("{bin}:/usr/bin:/bin")));
+        deps.path = Some(Path::new(EVENTS).parent().unwrap().as_os_str().to_owned());
         deps.connect_timeout = Duration::from_secs(20);
         deps.call_timeout = Duration::from_secs(20);
         deps.events = Some(intake.clone());

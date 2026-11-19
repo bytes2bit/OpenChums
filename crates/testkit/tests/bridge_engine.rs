@@ -118,6 +118,7 @@ async fn e1_e6_the_bridge_engine_passes_the_engine_contract() {
         effort: Effort::new("ultra").unwrap(),
         ..spec(&gateway).model
     });
+    let workers = engine.capabilities().await.unwrap().sandbox.workers_enforced;
     let results = run_engine_contract(ContractHarness {
         engine: Arc::new(engine),
         spec: spec_in(&gateway, workspace.to_str().unwrap()),
@@ -144,9 +145,9 @@ async fn e1_e6_the_bridge_engine_passes_the_engine_contract() {
         .filter(|r| !r.ok)
         .map(|r| (r.id, r.detail.clone()))
         .collect();
-    // On Linux the bridge runs approved workers under bubblewrap, so every check passes against the
-    // real process. Elsewhere built-ins are disabled (E2) and the engine never asks (E3 pending).
-    if cfg!(target_os = "linux") {
+    #[cfg(target_os = "linux")]
+    assert!(workers, "Linux test hosts need the worker sandbox");
+    if workers {
         assert!(failed.is_empty(), "{results:#?}");
     } else {
         assert_eq!(

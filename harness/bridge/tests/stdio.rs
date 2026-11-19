@@ -6,9 +6,11 @@ use std::{
 };
 
 fn bridge(input: &[u8]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_openchums-bridge"))
-        .arg("--stdio")
-        .env_clear()
+    let mut command = Command::new(env!("CARGO_BIN_EXE_openchums-bridge"));
+    command.arg("--stdio").env_clear();
+    #[cfg(windows)]
+    command.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
+    let mut child = command
         .env("PATH", "")
         .env("OPENAI_API_KEY", "synthetic-unused-key")
         .stdin(Stdio::piped())
@@ -59,11 +61,8 @@ fn sc_27_headless_process_negotiates_with_empty_path_and_no_account() {
                     .block_on(openchums_bridge::worker::WorkerSandbox::detect())
                     .is_some();
                 assert_eq!(c.sandbox.workers_enforced, host);
-                assert_eq!(
-                    host,
-                    cfg!(target_os = "linux"),
-                    "Linux test hosts need the worker sandbox"
-                );
+                #[cfg(target_os = "linux")]
+                assert!(host, "Linux test hosts need the worker sandbox");
                 assert_eq!(c.cache.prompt_cache_key, Support::Unverified);
             }
             (9, BridgeReply::Error { error }) => assert_eq!(error.code(), ErrorCode::NotFound),
@@ -112,18 +111,23 @@ fn inv_18_start_requires_chatgpt_even_with_an_environment_api_key() {
 }
 
 #[test]
-fn inv_18_a_default_build_refuses_the_synthetic_transport() {
+fn inv_18_only_a_synthetic_build_accepts_the_synthetic_transport() {
     let output = Command::new(env!("CARGO_BIN_EXE_openchums-bridge"))
         .args(["--stdio", "--synthetic-responses", "127.0.0.1:1"])
         .env_clear()
         .stdin(Stdio::null())
         .output()
         .unwrap();
-    assert!(!output.status.success());
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        "Expected --stdio, optionally followed by --refresh-first.\n"
-    );
+    if cfg!(feature = "synthetic") {
+        assert!(output.status.success());
+        assert!(output.stderr.is_empty());
+    } else {
+        assert!(!output.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            "Expected --stdio, optionally followed by --refresh-first.\n"
+        );
+    }
 }
 
 #[test]

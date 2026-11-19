@@ -92,7 +92,7 @@ impl Env {
     pub fn from_process() -> Self {
         Self {
             openchums_home: std::env::var_os("OPENCHUMS_HOME").map(PathBuf::from),
-            user_home: std::env::var_os("HOME").map(PathBuf::from),
+            user_home: std::env::home_dir(),
             configure: None,
             stop: None,
             input: Box::new(std::io::BufReader::new(std::io::stdin())),
@@ -203,7 +203,7 @@ impl Ctx<'_> {
     }
 
     async fn client(&self) -> Result<Client, CliError> {
-        let token = std::fs::read_to_string(self.home.join(CLI_TOKEN_FILE)).map_err(|_| {
+        let token = openchums_daemon::read_cli_token(&self.home.join(CLI_TOKEN_FILE)).map_err(|_| {
             failed(format!(
                 "This CLI is not paired with {}; run `openchums init` first.",
                 self.home.display()
@@ -313,12 +313,7 @@ fn init(ctx: &mut Ctx<'_>, line: &Line) -> Result<(), CliError> {
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
+    let mut f = openchums_daemon::create_cli_token_file(path)
         .map_err(|e| failed(format!("{} cannot be written: {e}", path.display())))?;
     f.write_all(bytes)
         .map_err(|e| failed(format!("{} cannot be written: {e}", path.display())))
@@ -342,6 +337,11 @@ async fn start(ctx: &mut Ctx<'_>, env: Env) -> Result<(), CliError> {
     ))?;
     let stop = match env.stop {
         Some(s) => s,
+        #[cfg(windows)]
+        None => Box::pin(async {
+            let _ = tokio::signal::ctrl_c().await;
+        }),
+        #[cfg(unix)]
         None => Box::pin(async {
             use tokio::signal::unix::{SignalKind, signal};
             match (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) {

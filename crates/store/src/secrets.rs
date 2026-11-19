@@ -230,7 +230,7 @@ fn read_key_file(path: &Path) -> StoreResult<String> {
             ));
         }
     }
-    let key = fs::read_to_string(path).map_err(io_error)?;
+    let key = openchums_util::private_fs::read_private_string(path).map_err(io_error)?;
     let key = key.trim();
     if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(store_error("The secret store's key file is damaged."));

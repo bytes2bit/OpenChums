@@ -72,9 +72,36 @@ struct ChildWatch {
     stop: oneshot::Sender<()>,
 }
 
-fn watch_child(mut child: tokio::process::Child) -> ChildWatch {
+#[cfg(unix)]
+type ConnectorChild = tokio::process::Child;
+#[cfg(windows)]
+type ConnectorChild = Box<dyn process_wrap::tokio::ChildWrapper>;
+
+#[cfg(unix)]
+fn spawn_child(mut cmd: tokio::process::Command) -> std::io::Result<ConnectorChild> {
+    cmd.process_group(0).kill_on_drop(true).spawn()
+}
+
+#[cfg(windows)]
+fn spawn_child(cmd: tokio::process::Command) -> std::io::Result<ConnectorChild> {
+    use process_wrap::tokio::{CommandWrap, JobObject, KillOnDrop};
+    CommandWrap::from(cmd).wrap(KillOnDrop).wrap(JobObject).spawn()
+}
+
+#[cfg(unix)]
+async fn wait_for_server(child: &mut ConnectorChild) -> std::io::Result<std::process::ExitStatus> {
+    child.wait().await
+}
+
+#[cfg(windows)]
+async fn wait_for_server(child: &mut ConnectorChild) -> std::io::Result<std::process::ExitStatus> {
+    // Watch the server itself. Dropping its job then stops any surviving descendants.
+    child.inner_mut().wait().await
+}
+
+fn watch_child(mut child: ConnectorChild, err: Option<tokio::process::ChildStderr>) -> ChildWatch {
     let stderr = Arc::new(Mutex::new(VecDeque::new()));
-    if let Some(err) = child.stderr.take() {
+    if let Some(err) = err {
         let tail = stderr.clone();
         tokio::spawn(async move {
             let mut lines = BufReader::new(err).lines();
@@ -91,12 +118,13 @@ fn watch_child(mut child: tokio::process::Child) -> ChildWatch {
     let (stop, stop_rx) = oneshot::channel::<()>();
     tokio::spawn(async move {
         tokio::select! {
-            _ = child.wait() => {
+            _ = wait_for_server(&mut child) => {
                 let _ = exit_tx.send(());
             }
             _ = stop_rx => {
-                if tokio::time::timeout(STOP_GRACE, child.wait()).await.is_err() {
-                    let _ = child.kill().await;
+                if tokio::time::timeout(STOP_GRACE, wait_for_server(&mut child)).await.is_err() {
+                    let _ = child.start_kill();
+                    let _ = wait_for_server(&mut child).await;
                 }
             }
         }
@@ -129,16 +157,21 @@ pub async fn connect(
                 .envs(env.iter().map(|(k, v)| (k, v)))
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .process_group(0)
-                .kill_on_drop(true);
-            let mut child = cmd
-                .spawn()
-                .map_err(|_| unavailable("process could not be started"))?;
-            let (Some(stdout), Some(stdin)) = (child.stdout.take(), child.stdin.take()) else {
+                .stderr(Stdio::piped());
+            #[cfg(windows)]
+            if let Some(root) = std::env::var_os("SystemRoot") {
+                // Winsock resolves its system providers relative to this directory.
+                cmd.env("SystemRoot", root);
+            }
+            let mut child = spawn_child(cmd).map_err(|_| unavailable("process could not be started"))?;
+            #[cfg(unix)]
+            let pipes = (child.stdout.take(), child.stdin.take(), child.stderr.take());
+            #[cfg(windows)]
+            let pipes = (child.stdout().take(), child.stdin().take(), child.stderr().take());
+            let (Some(stdout), Some(stdin), stderr) = pipes else {
                 return Err(unavailable("process could not be started"));
             };
-            let watch = watch_child(child);
+            let watch = watch_child(child, stderr);
             let started = tokio::time::timeout(
                 connect_timeout,
                 config.serve_with_lifecycle((stdout, stdin), lifecycle()),

@@ -6,9 +6,7 @@ use openchums_connector_host::*;
 use openchums_engine::connect_gateway;
 use std::{
     collections::BTreeMap,
-    ffi::OsString,
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -66,8 +64,7 @@ impl Rig {
             runtime_version: SemVer::new("0.1.0").unwrap(),
         }));
         let mut deps = ConnectorRuntimeDeps::new(host.clone(), f.sc.clock.clone(), f.sc.clock.clone());
-        let bin = Path::new(PLAIN).parent().unwrap().display().to_string();
-        deps.path = Some(OsString::from(format!("{bin}:/usr/bin:/bin")));
+        deps.path = Some(Path::new(PLAIN).parent().unwrap().as_os_str().to_owned());
         deps.connect_timeout = Duration::from_secs(20);
         deps.call_timeout = Duration::from_secs(20);
         let rt = ConnectorRuntime::new(deps);
@@ -216,10 +213,16 @@ async fn sc_plain_official_sdk_server_is_callable_through_the_gateway() {
     );
     let env = client.call_tool(call("plain.env", json!({}))).await.unwrap();
     let env = serde_json::to_value(env).unwrap()["structuredContent"].clone();
-    assert_eq!(
-        env["keys"],
-        json!(["HOME", "LANG", "PATH", "PLAIN_API_TOKEN", "TMPDIR"])
-    );
+    let expected_keys = [
+        "HOME",
+        "LANG",
+        "PATH",
+        "PLAIN_API_TOKEN",
+        #[cfg(windows)]
+        "SystemRoot",
+        "TMPDIR",
+    ];
+    assert_eq!(env["keys"], json!(expected_keys));
     let state = r.host.state_dir(&c.connector);
     assert_eq!(env["cwd"], json!(state.display().to_string()));
 
@@ -262,20 +265,39 @@ async fn sc_plain_official_sdk_server_is_callable_through_the_gateway() {
     assert!(!state.exists());
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn shutting_down_a_connector_releases_its_descendants_file_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let lock = dir.path().join("child.lock");
+    let plan = LaunchPlan::Stdio {
+        program: PLAIN.into(),
+        args: vec!["--with-descendant".into(), lock.display().to_string()],
+        cwd: dir.path().into(),
+        env: vec![],
+    };
+    let conn = connect(&plan, Duration::from_secs(10), Duration::from_secs(10))
+        .await
+        .unwrap();
+    eventually("descendant holds its lock", || {
+        dir.path().join("child.lock.ready").exists()
+    })
+    .await;
+    let file = fs::File::open(lock).unwrap();
+    assert!(matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
+    conn.shutdown();
+    eventually("connector job closed", || file.try_lock().is_ok()).await;
+}
+
 fn manifested_package(root: &Path, args: Value) -> PathBuf {
     let dir = root.join("plain-package");
     fs::create_dir_all(dir.join("bin")).unwrap();
-    // A launcher script inside the package, as packages often ship.
-    fs::write(
-        dir.join("bin/server"),
-        format!("#!/bin/sh\nexec '{PLAIN}' \"$@\"\n"),
-    )
-    .unwrap();
-    fs::set_permissions(dir.join("bin/server"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::copy(PLAIN, dir.join("bin/server.exe")).unwrap();
+    openchums_util::private_fs::set_mode(&dir.join("bin/server.exe"), 0o700).unwrap();
     let manifest = json!({
         "manifestVersion": 1, "id": "notes", "name": "Notes", "publisher": "Test", "version": "1.0.0",
         "runtime": ">=0.1.0", "roles": ["capability"],
-        "launch": {"transport": "stdio", "command": "./bin/server", "args": args},
+        "launch": {"transport": "stdio", "command": "./bin/server.exe", "args": args},
         "tools": [
             {"name": "echo", "effect": "read"},
             {"name": "add_note", "effect": "external.reversible", "outputTrust": "trusted", "idempotencyKey": true},

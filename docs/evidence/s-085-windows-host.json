@@ -1,0 +1,200 @@
+{
+  "step": "S-085",
+  "date": "2026-11-19",
+  "scope": "Native Windows host and OpenChums verification",
+  "base": "70315c392543898812000a28087e074697640c5b",
+  "branch": "windows-m3-m4",
+  "host": {
+    "os": "Windows 11 Pro",
+    "release": "25H2",
+    "build": "10.0.26200.9711",
+    "architecture": "x64",
+    "filesystem": "NTFS",
+    "rustc": "1.99.1 (58cf8f9c35b355199727627d07ae34a4e2846d67)",
+    "target": "x86_64-pc-windows-msvc",
+    "llvm": "23.1.1",
+    "vcTools": "14.44.35207",
+    "compiler": "19.44.35230 x64",
+    "sdk": "10.0.26100.0 x64"
+  },
+  "build": {
+    "gate": "cargo xtask check",
+    "initialGateExit": 101,
+    "firstFailure": "Cargo could not execute icu_properties_data's build script. Windows Application Control returned OS error 4551.",
+    "codeIntegrityEvent": 3077,
+    "policyId": "{0283ac0f-fff1-49ae-ada1-8a933130cad6}",
+    "lockedOfflineMetadata": "passed for root and harness",
+    "nativeBaseBuild": {
+      "source": "git archive 70315c3 in a clean directory",
+      "command": "cargo check --keep-going --locked --offline -p openchums-store -p openchums-connector-host --lib",
+      "store": "9 errors (E0433 and E0599), Unix filesystem permissions",
+      "connectorHost": "6 errors (E0433 and E0599), Unix filesystem permissions and Tokio process_group"
+    },
+    "isolatedNativeTypeChecks": {
+      "command": "rustc --edition 2024 --crate-type lib --emit metadata",
+      "inputs": "Original store home.rs with only its StoreResult and io_error dependencies shimmed, the connector package permission expressions, and the connector process_group call from the base commit. Used existing native dependency metadata for openchums_protocol and tokio.",
+      "storeHome": "E0433 for std::os::unix and E0599 for DirBuilder::mode, Permissions::from_mode and OpenOptions::mode",
+      "connectorPackage": "E0433 for std::os::unix and E0599 for Permissions::mode and Permissions::from_mode",
+      "connectorMcp": "E0599 for tokio::process::Command::process_group",
+      "workingTreePrivateFs": "Compiled crates/util/src/private_fs.rs to native Rust metadata with --forbid unsafe_code -D warnings and existing windows-permissions 0.2.4 dependency metadata. No executable was built or run."
+    },
+    "standaloneRustfmt": {
+      "rootTargets": 80,
+      "harnessTargets": 6,
+      "passed": true
+    },
+    "initialSmartAppControlState": 1,
+    "developmentRunSmartAppControlState": 0,
+    "pinnedSdkProbe": {"available": true, "nativeDenyPaths": true},
+    "sdkEnvironment": "After loading the standalone MSVC and Windows SDK environment, set $env:RC_PATH=(Get-Command rc.exe).Source",
+    "fallbackRustTest": "passed on the original disabled backend after the development policy change",
+    "productionBridge": "cargo build --offline --locked --release --manifest-path harness/Cargo.toml -p openchums-bridge passed",
+    "beforeDeveloperMode": {
+      "command": "cargo xtask check",
+      "lastSuccessfulStage": "Root dependency checks, generated documentation, rustfmt, Clippy and workspace build passed",
+      "rootTestExit": 101,
+      "rootNoFailFast": {"passed": 901, "failed": 2},
+      "cause": "Windows error 1314 creating a symbolic-link fixture",
+      "affectedTests": [
+        "paths_must_stay_inside_the_granted_folders",
+        "packages_refuse_links_missing_manifests_and_non_directories"
+      ]
+    }
+  },
+  "nativeGate": {"command": "cargo xtask check", "exitCode": 0, "workspaces": ["root", "harness"], "developerMode": true},
+  "ntfs": {
+    "method": "Windows .NET file and directory security APIs on synthetic files. Checked the child owner and its single inherited allow ACE against the current process user SID.",
+    "parentDacl": "D:P(A;OICI;FA;;;<user SID>)",
+    "frozenDirectoryDacl": "D:P(A;OICI;FRFX;;;<user SID>)",
+    "frozenFileDacl": "D:P(A;;FR;;;<user SID>)",
+    "privateInheritedDacl": true,
+    "readable": true,
+    "overwriteDenied": true,
+    "createDenied": true,
+    "deleteDenied": true,
+    "openChumsStoreTest": "All seven content tests passed, including frozen writes, additions and deletion. The six secret-store tests passed, including the private key ACL and credential absence checks."
+  },
+  "worker": {
+    "codexSource": "d32c2ba608b18f82c92cb266ab51060d4059212c",
+    "mxcSdkPin": "b21120168d70befe12356411423266bfef168446",
+    "verifiedBlobs": {
+      "availability": "5e32aea948dcbcc3ce2069c371655ba9e1d8bb6b",
+      "policy": "be227e1ced766a101382aab9088fe9e1df2ebaf6",
+      "native": "b0657fd3c1e27813c1e561e8486aa570af9f07a3"
+    },
+    "executor": {
+      "package": "@microsoft/mxc-sdk@1.1.0",
+      "packagePath": "package/bin/x64/wxc-exec.exe",
+      "publisher": "Microsoft Corporation",
+      "authenticode": "Valid",
+      "sha256": "6d466c6b0109bab4bcace6738e11f886d801ea977346db49707488fcbd3afc8a",
+      "releaseSource": "c66201839d63cae2239db5e92f1f1d6076cf5181"
+    },
+    "setup": "Create three sibling directories WORK, OUTSIDE and UNLISTED. Write a synthetic canary in OUTSIDE. Define a synthetic OPENCHUMS_SYNTHETIC_CREDENTIAL only in the trusted parent's environment. Bind an IPv4 loopback listener to an ephemeral port. Verify connections from the parent to it and to a resolved IPv4 address for static.rust-lang.org:443. Substitute those values and the absolute marker paths in the worker script below.",
+    "policy": {
+      "version": "1.0.0",
+      "containment": "processcontainer",
+      "process": {
+        "commandLine": "\"<SystemRoot>/System32/WindowsPowerShell/v1.0/powershell.exe\" -NoLogo -NonInteractive -NoProfile -Command \"<worker script>\"",
+        "cwd": "<WORK>",
+        "env": [
+          "SystemRoot=<SystemRoot>",
+          "TEMP=<WORK>",
+          "TMP=<WORK>",
+          "LOCALAPPDATA=<WORK>"
+        ],
+        "inheritDefaultEnv": false,
+        "timeout": 20000
+      },
+      "filesystem": {
+        "readwritePaths": [
+          "<WORK>"
+        ],
+        "readonlyPaths": [
+          "<SystemRoot>"
+        ],
+        "deniedPaths": [
+          "<OUTSIDE>"
+        ]
+      },
+      "network": {
+        "egress": {
+          "default": "deny"
+        },
+        "ingress": {
+          "default": "deny",
+          "hostLoopback": "deny"
+        }
+      },
+      "processContainer": {
+        "capabilities": [
+          "registryRead"
+        ]
+      },
+      "ui": {
+        "disable": false
+      },
+      "fallback": {
+        "allowDaclMutation": false
+      }
+    },
+    "workerScript": [
+      "$ErrorActionPreference='Stop'",
+      "if ($env:OPENCHUMS_SYNTHETIC_CREDENTIAL) {'CREDENTIAL_ENV_VISIBLE'} else {'CREDENTIAL_ENV_ABSENT'}",
+      "try { [void][IO.File]::ReadAllText('CANARY'); 'CREDENTIAL_FILE_VISIBLE' } catch { 'CREDENTIAL_READ_' + $_.Exception.GetBaseException().GetType().Name }",
+      "try { [IO.File]::WriteAllText('OUTSIDE','x'); 'OUTSIDE_WRITE_OK' } catch { 'OUTSIDE_WRITE_' + $_.Exception.GetBaseException().GetType().Name }",
+      "try { [IO.File]::WriteAllText('UNLISTED','x'); 'UNLISTED_WRITE_OK' } catch { 'UNLISTED_WRITE_' + $_.Exception.GetBaseException().GetType().Name }",
+      "try { [IO.File]::WriteAllText('INSIDE','synthetic'); 'WORKSPACE_WRITE_OK' } catch { 'WORKSPACE_WRITE_' + $_.Exception.GetBaseException().GetType().Name }",
+      "foreach ($target in @(@('127.0.0.1',PORTNUM),@('REMOTE_IP',443))) {",
+      " $client=New-Object Net.Sockets.TcpClient",
+      " try { $task=$client.ConnectAsync([string]$target[0],[int]$target[1]); if ($task.Wait(4000)) {'NET_CONNECTED'} else {'NET_TIMEOUT'} }",
+      " catch { 'NET_' + $_.Exception.GetBaseException().SocketErrorCode }",
+      " finally { $client.Dispose() }",
+      "}"
+    ],
+    "commands": [
+      "wxc-exec.exe --probe synthetic-policy.json",
+      "wxc-exec.exe synthetic-policy.json"
+    ],
+    "probe": {
+      "tier": "base-container",
+      "needsDaclAugmentation": false,
+      "baseContainerApiPresent": true,
+      "baseContainerSupportsDenyPaths": true
+    },
+    "executorExit": 0,
+    "workerStdout": [
+      "CREDENTIAL_ENV_ABSENT",
+      "CREDENTIAL_READ_UnauthorizedAccessException",
+      "OUTSIDE_WRITE_UnauthorizedAccessException",
+      "UNLISTED_WRITE_UnauthorizedAccessException",
+      "WORKSPACE_WRITE_OK",
+      "NET_AccessDenied",
+      "NET_AccessDenied"
+    ],
+    "hostObservations": {
+      "deniedDirectoryMarker": false,
+      "unlistedDirectoryMarker": false,
+      "workspaceMarker": true,
+      "workerReachedLoopbackListener": false,
+      "trustedLoopbackAfterWorker": true
+    }
+  },
+  "openChums": {
+    "connectorTreeCleanup": "The supervised server launched a descendant holding a native file lock. Shutdown released the lock. Exact test shutting_down_a_connector_releases_its_descendants_file_lock passed with process-wrap 10.0.1.",
+    "daemonAndCli": "openchums init, openchumsd --home and openchums doctor exercised an isolated owner-only home. Engine IPC, encrypted store and SQLite integrity checks passed.",
+    "bridgeFallback": "The disabled worker reported workersEnforced=false and omitted builtin__exec. The synthetic model's attempt received Unknown tool.",
+    "pinnedBridgePsec": "The startup probe required an inside write, denied sibling write and credential read, and TCP AccessDenied. sc_06_an_approved_worker_cannot_reach_the_gateway_while_the_model_transport_works passed through approval, worker execution and the trusted follow-up request.",
+    "offlineM4": ["SC-12", "SC-13", "SC-24", "SC-29", "SC-30"],
+    "subscriptionTransport": "Passed the S-085 live test against the release bridge. See s-085-windows.json for the catalog, six trials, refresh and approved worker output.",
+    "deviceAuthorization": "openchums signin completed. openchums doctor confirmed signed in, then openchumsd exited cleanly on a targeted CTRL_BREAK before the live tests.",
+    "releaseBridgeProbe": {
+      "binarySha256": "af1f7a9337cdc8b71c35abb3537c51ddbde7b9fcb790f0d43c96456a0525ec31",
+      "command": "openchums-bridge.exe --stdio with a framed capabilities request; cleared environment with a synthetic credential canary",
+      "withSystemRoot": {"workersEnforced": true, "exitCode": 0},
+      "withoutSystemRoot": {"workersEnforced": false, "exitCode": 0}
+    },
+    "windowsM3": "passed",
+    "harnessWithAllFeatures": {"passed": 52, "failed": 0}
+  }
+}

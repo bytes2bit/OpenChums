@@ -37,5 +37,8 @@ tokio-tungstenite.workspace = true
 futures-util.workspace = true
 openchums-client-sdk = { path = "../client-sdk" }
 
+[target.'cfg(windows)'.dev-dependencies]
+winconsole = "=0.11.1"
+
 [lints]
 workspace = true

@@ -1,7 +1,7 @@
 use openchums_connector_host::*;
 use openchums_protocol::*;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, fs, os::unix::fs::PermissionsExt, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
 fn runtime() -> SemVer {
     SemVer::new("0.1.0").unwrap()
@@ -16,7 +16,7 @@ fn manifest() -> Value {
         "version": "0.1.0",
         "runtime": ">=0.1.0, <0.2.0",
         "roles": ["capability", "event-source", "workflow-bundle"],
-        "launch": {"transport": "stdio", "command": "./bin/server", "args": ["--stdio"]},
+        "launch": {"transport": "stdio", "command": "./bin/server.exe", "args": ["--stdio"]},
         "tools": [
             {"name": "read", "effect": "read"},
             {"name": "poll", "effect": "read"},
@@ -47,7 +47,7 @@ fn file(executable: bool) -> PackageEntry {
 fn package() -> PackageIndex {
     PackageIndex::new(BTreeMap::from([
         ("bin".into(), PackageEntry::Directory),
-        ("bin/server".into(), file(true)),
+        ("bin/server.exe".into(), file(true)),
         ("connector.json".into(), file(false)),
         ("skills".into(), PackageEntry::Directory),
         ("skills/tidy-folder".into(), PackageEntry::Directory),
@@ -260,7 +260,7 @@ fn every_rule_violation_is_reported_with_its_location() {
         "version": "0.1.0",
         "runtime": ">=0.2.0",
         "roles": ["capability", "notification", "capability"],
-        "launch": {"transport": "stdio", "command": "bin/server", "url": "https://x.example.test"},
+        "launch": {"transport": "stdio", "command": "bin/server.exe", "url": "https://x.example.test"},
         "tools": [
             {"name": "read", "effect": "read"},
             {"name": "read", "effect": "read", "reconcile": true},
@@ -446,7 +446,7 @@ fn launch_rules_follow_the_transport_and_roles() {
         assert_eq!(e[0].0, pointer, "{launch}");
         assert!(e[0].1.starts_with(message), "{launch}: {e:?}");
     }
-    for command in ["npx", "./bin/server", "python3"] {
+    for command in ["npx", "./bin/server.exe", "python3"] {
         let mut m = manifest();
         set(&mut m, "/launch/command", json!(command));
         check(&m).unwrap();
@@ -562,7 +562,7 @@ fn write(root: &Path, rel: &str, bytes: &[u8], executable: bool) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, bytes).unwrap();
     let mode = if executable { 0o755 } else { 0o644 };
-    fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+    openchums_util::private_fs::set_mode(&path, mode).unwrap();
 }
 
 fn package_dir(root: &Path) {
@@ -572,7 +572,7 @@ fn package_dir(root: &Path) {
         &serde_json::to_vec(&manifest()).unwrap(),
         false,
     );
-    write(root, "bin/server", b"#!/bin/sh\n", true);
+    write(root, "bin/server.exe", b"#!/bin/sh\n", true);
     write(root, "skills/tidy-folder/SKILL.md", b"# Tidy\n", false);
     write(root, "templates/report.md", b"Report\n", false);
 }
@@ -584,15 +584,31 @@ fn scanned_packages_hash_their_files_and_validate_against_them() {
     fs::create_dir(t.path().join("empty")).unwrap();
     let p = scan_package(t.path()).unwrap();
     validate_manifest(&p.manifest, &p.index, &runtime()).unwrap();
-    assert!(p.index.is_dir("empty") && p.index.is_file("bin/server"));
+    assert!(p.index.is_dir("empty") && p.index.is_file("bin/server.exe"));
     let hash = p.index.hash();
     assert_eq!(scan_package(t.path()).unwrap().index.hash(), hash);
     // Empty directories do not count; file bytes and the executable bit do.
     fs::remove_dir(t.path().join("empty")).unwrap();
     assert_eq!(scan_package(t.path()).unwrap().index.hash(), hash);
-    write(t.path(), "templates/report.md", b"Report\n", true);
-    let executable = scan_package(t.path()).unwrap().index.hash();
-    assert_ne!(executable, hash);
+    #[cfg(unix)]
+    {
+        write(t.path(), "templates/report.md", b"Report\n", true);
+        assert_ne!(scan_package(t.path()).unwrap().index.hash(), hash);
+    }
+    #[cfg(windows)]
+    {
+        assert!(matches!(
+            p.index.get("bin/server.exe"),
+            Some(PackageEntry::File { executable: true, .. })
+        ));
+        assert!(matches!(
+            p.index.get("templates/report.md"),
+            Some(PackageEntry::File {
+                executable: false,
+                ..
+            })
+        ));
+    }
     write(t.path(), "templates/report.md", b"Report!\n", false);
     assert_ne!(scan_package(t.path()).unwrap().index.hash(), hash);
     write(t.path(), "templates/report.md", b"Report\n", false);
@@ -603,7 +619,11 @@ fn scanned_packages_hash_their_files_and_validate_against_them() {
 fn packages_refuse_links_missing_manifests_and_non_directories() {
     let t = tempfile::tempdir().unwrap();
     package_dir(t.path());
-    std::os::unix::fs::symlink("/etc/passwd", t.path().join("skills/link")).unwrap();
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+    #[cfg(windows)]
+    use std::os::windows::fs::symlink_file as symlink;
+    symlink(t.path().join("connector.json"), t.path().join("skills/link")).unwrap();
     let e = scan_package(t.path()).unwrap_err();
     assert_eq!(
         e.message(),
@@ -617,7 +637,9 @@ fn packages_refuse_links_missing_manifests_and_non_directories() {
         "The connector package is invalid: there is no connector.json at its root."
     );
     assert_eq!(
-        scan_package(&t.path().join("bin/server")).unwrap_err().message(),
+        scan_package(&t.path().join("bin/server.exe"))
+            .unwrap_err()
+            .message(),
         "The connector package is invalid: it is not a directory."
     );
     let big = vec![b' '; MAX_MANIFEST_BYTES as usize + 1];

@@ -126,12 +126,16 @@ fn say(text: &'static str) -> FakeScript {
 
 #[tokio::test]
 async fn init_creates_the_home_and_pairs_this_cli_once() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let (_temp, home) = temp_home();
     let out = ok(&home, &["init", "--name", "Terminal"]).await;
     assert!(out.contains("Paired this CLI as client client_"), "{out}");
     assert!(out.contains("(Terminal)"), "{out}");
     let token = home.join(CLI_TOKEN_FILE);
+    #[cfg(windows)]
+    assert!(openchums_daemon::read_cli_token(&token).is_ok());
+    #[cfg(unix)]
     assert_eq!(
         std::fs::metadata(&token).unwrap().permissions().mode() & 0o777,
         0o600
@@ -381,17 +385,15 @@ async fn grants_are_created_listed_and_revoked() {
 }
 
 fn package(root: &Path, version: &str) -> String {
-    use std::os::unix::fs::PermissionsExt;
     let dir = root.join(format!("notes-{version}"));
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     let manifest = json!({"manifestVersion": 1, "id": "notes", "name": "Notes", "publisher": "Tests",
         "version": version, "runtime": ">=0.1.0, <0.2.0", "roles": ["capability"],
-        "launch": {"transport": "stdio", "command": "./bin/server"},
+        "launch": {"transport": "stdio", "command": "./bin/server.exe"},
         "tools": [{"name": "write", "effect": "external.reversible"}],
         "config": [{"key": "token", "label": "Token", "type": "secret", "required": true}]});
     std::fs::write(dir.join("connector.json"), manifest.to_string()).unwrap();
-    std::fs::write(dir.join("bin/server"), "#!/bin/sh\nexit 0\n").unwrap();
-    std::fs::set_permissions(dir.join("bin/server"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    openchums_testkit::write_exiting_connector(&dir.join("bin/server.exe"));
     dir.display().to_string()
 }
 

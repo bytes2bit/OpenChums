@@ -124,12 +124,14 @@ fn inv_05_credentials_absent_from_every_home_byte_and_logs() {
 }
 #[test]
 fn without_a_passphrase_the_file_store_generates_a_private_key_and_reuses_it() {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let t = tempfile::tempdir().unwrap();
     let (s, source) = open_file_secret_store(t.path(), None).unwrap();
     assert_eq!(source, FileKeySource::KeyFile);
     s.set("acct:mail:work", SECRET.as_bytes()).unwrap();
     let key = t.path().join(SECRET_KEY_FILE);
+    #[cfg(unix)]
     assert_eq!(fs::metadata(&key).unwrap().permissions().mode() & 0o777, 0o600);
     let first = fs::read_to_string(&key).unwrap();
     let (again, _) = open_file_secret_store(t.path(), None).unwrap();
@@ -146,7 +148,21 @@ fn without_a_passphrase_the_file_store_generates_a_private_key_and_reuses_it() {
     let refused = open_file_secret_store(t.path(), Some("correct horse battery staple"));
     assert!(refused.err().unwrap().message().contains("generated key file"));
     // A key others can read, or a damaged one, is refused rather than used.
+    #[cfg(windows)]
+    {
+        assert!(
+            std::process::Command::new("icacls")
+                .arg(&key)
+                .args(["/grant", "*S-1-1-0:R"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(open_file_secret_store(t.path(), None).is_err());
+    }
+    #[cfg(unix)]
     fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).unwrap();
+    #[cfg(unix)]
     assert!(
         open_file_secret_store(t.path(), None)
             .err()
@@ -155,7 +171,7 @@ fn without_a_passphrase_the_file_store_generates_a_private_key_and_reuses_it() {
             .contains("chmod 600")
     );
     fs::write(&key, "not-a-key").unwrap();
-    fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
+    openchums_util::private_fs::set_mode(&key, 0o600).unwrap();
     assert!(
         open_file_secret_store(t.path(), None)
             .err()

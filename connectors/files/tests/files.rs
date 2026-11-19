@@ -1,7 +1,11 @@
 //! Files connector behaviour on a real filesystem (ADR-0021).
 use openchums_connector_files::*;
 use serde_json::{Map, Value, json};
-use std::{fs, os::unix::fs::symlink, path::PathBuf};
+#[cfg(unix)]
+use std::os::unix::fs::{symlink as symlink_dir, symlink as symlink_file};
+#[cfg(windows)]
+use std::os::windows::fs::{symlink_dir, symlink_file};
+use std::{fs, path::PathBuf};
 
 struct Dirs {
     _temp: tempfile::TempDir,
@@ -89,12 +93,12 @@ fn paths_must_stay_inside_the_granted_folders() {
     let escape = format!("{}/../outside/secret.txt", d.granted.display());
     assert!(f.read(&escape).unwrap_err().0.contains("`..`"));
     // A symlink inside a granted folder cannot lead out of it.
-    symlink(&d.outside, d.granted.join("link")).unwrap();
+    symlink_dir(&d.outside, d.granted.join("link")).unwrap();
     assert!(f.read(&p(&d.granted.join("link/secret.txt"))).is_err());
     assert!(f.create(&p(&d.granted.join("link/new.txt")), b"x").is_err());
     assert!(!d.outside.join("new.txt").exists());
     // Overwrite replaces regular files only, never through a symlink, even one that stays inside.
-    symlink(d.granted.join("reports/q4.csv"), d.granted.join("inner.csv")).unwrap();
+    symlink_file(d.granted.join("reports/q4.csv"), d.granted.join("inner.csv")).unwrap();
     assert!(
         f.overwrite(&p(&d.granted.join("inner.csv")), b"x")
             .unwrap_err()
@@ -105,7 +109,7 @@ fn paths_must_stay_inside_the_granted_folders() {
         fs::read_to_string(d.granted.join("reports/q4.csv")).unwrap(),
         "a,b\n1,2\n"
     );
-    symlink(&secret, d.granted.join("alias.txt")).unwrap();
+    symlink_file(&secret, d.granted.join("alias.txt")).unwrap();
     assert!(f.overwrite(&p(&d.granted.join("alias.txt")), b"x").is_err());
     assert_eq!(fs::read_to_string(&secret).unwrap(), "private");
 }

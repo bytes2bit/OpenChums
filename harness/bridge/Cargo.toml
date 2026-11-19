@@ -12,6 +12,12 @@ rmcp.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# Same native Process Security Environment implementation as the pinned Codex checkout.
+mxc-sdk = { git = "https://github.com/microsoft/mxc.git", rev = "b21120168d70befe12356411423266bfef168446" }
+tempfile = "=3.27.0"
+winapi-util = "=0.1.11"
+
 [features]
 # Test builds only: `--synthetic-responses <loopback address>` streams from a synthetic
 # Responses server with synthetic credentials, so the daemon's tests can run the real bridge

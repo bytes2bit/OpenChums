@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod private_fs;
 mod redaction;
 mod system_clock;
 pub use redaction::*;

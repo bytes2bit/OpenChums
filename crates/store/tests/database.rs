@@ -1,6 +1,7 @@
 use openchums_protocol::{Clock, EpochMs};
 use openchums_store::*;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 struct Fixed;
 impl Clock for Fixed {
@@ -35,6 +36,7 @@ fn creates_and_migrates_fresh_private_home() {
     ] {
         assert!(p.exists());
     }
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(home.root.join("engine"))
             .unwrap()
@@ -43,14 +45,18 @@ fn creates_and_migrates_fresh_private_home() {
             & 0o777,
         0o700
     );
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(&home.config).unwrap().permissions().mode() & 0o777,
         0o600
     );
+    #[cfg(unix)]
     assert_eq!(
         fs::metadata(&home.root).unwrap().permissions().mode() & 0o777,
         0o700
     );
+    #[cfg(windows)]
+    assert!(openchums_util::private_fs::read_private_string(&home.config).is_ok());
     let db = Database::open(&home.database).unwrap();
     assert_eq!(db.journal_mode().unwrap(), "wal");
     assert_eq!(migrate(&db, &migrations(), &Fixed).unwrap(), vec![1, 2]);

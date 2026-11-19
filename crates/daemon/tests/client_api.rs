@@ -879,17 +879,15 @@ async fn skill_and_memory_methods_match_their_schemas() {
 
 /// A connector package whose server exits at once, so starting it fails and leaves it `degraded`.
 fn package(root: &std::path::Path, id: &str, version: &str) -> String {
-    use std::os::unix::fs::PermissionsExt;
     let dir = root.join(format!("{id}-{version}"));
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     let manifest = json!({"manifestVersion": 1, "id": id, "name": "Notes", "publisher": "Tests",
         "version": version, "runtime": ">=0.1.0, <0.2.0", "roles": ["capability"],
-        "launch": {"transport": "stdio", "command": "./bin/server"},
+        "launch": {"transport": "stdio", "command": "./bin/server.exe"},
         "tools": [{"name": "write", "effect": "external.reversible", "destinationParams": ["path"]}],
         "config": [{"key": "token", "label": "Token", "type": "secret", "required": true}]});
     std::fs::write(dir.join("connector.json"), manifest.to_string()).unwrap();
-    std::fs::write(dir.join("bin/server"), "#!/bin/sh\nexit 0\n").unwrap();
-    std::fs::set_permissions(dir.join("bin/server"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    openchums_testkit::write_exiting_connector(&dir.join("bin/server.exe"));
     dir.display().to_string()
 }
 

@@ -1,0 +1,8 @@
+# The generator compares its UTF-8 output byte for byte.
+docs/generated/* text eol=lf
+# The Git for Windows shell runs the repository hook.
+.githooks/* text eol=lf
+# Provenance tests hash the exact upstream bytes.
+harness/LICENSE text eol=lf
+harness/NOTICE text eol=lf
+crates/core/src/snapshots/session_prefix.txt text eol=lf

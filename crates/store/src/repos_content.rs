@@ -233,8 +233,10 @@ pub fn list_skill_files(
                     e.path()
                         .strip_prefix(root)
                         .expect("child")
-                        .to_string_lossy()
-                        .into_owned(),
+                        .iter()
+                        .map(|part| part.to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join("/"),
                 )
             }
         }

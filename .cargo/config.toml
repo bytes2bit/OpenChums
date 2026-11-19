@@ -1,5 +1,6 @@
 [alias]
-xtask = "run --quiet --package xtask --"
+# Windows locks a running executable while the gate rebuilds the workspace.
+xtask = "run --quiet --target-dir target/xtask-runner --package xtask --"
 
 [net]
 offline = true

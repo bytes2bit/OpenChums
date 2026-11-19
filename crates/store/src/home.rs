@@ -1,9 +1,7 @@
 use crate::{StoreResult, db::io_error};
 use openchums_protocol::ChumId;
 use std::{
-    fs::{self, OpenOptions},
     io::Write,
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 #[derive(Clone, Debug)]
@@ -50,24 +48,14 @@ pub fn chum_layout(home: &HomeLayout, id: &ChumId) -> ChumLayout {
 }
 pub const DEFAULT_CONFIG_TOML: &str = "# OpenChums runtime configuration.\n# Secrets never go here; they live in the secret store.\n\n[runtime]\n# Loopback only by default (D-07). Remote access goes through your own TLS proxy or private network.\nlisten = \"127.0.0.1:4317\"\nlog_level = \"info\"\n\n[models]\n# Base model role (D-34). Specialists escalate from it; Astra is never used.\nbase = \"gpt-6-luna\"\nspecialist_code = \"gpt-6.1-terra\"\nspecialist_analysis = \"gpt-6.2-sol\"\n";
 pub(crate) fn mkdir_private(path: &Path) -> StoreResult<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(path)
-        .map_err(io_error)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(io_error)
+    openchums_util::private_fs::create_private_dir(path).map_err(io_error)
 }
 pub fn init_home(root: impl AsRef<Path>) -> StoreResult<HomeLayout> {
     let h = home_layout(root);
     for d in [&h.root, &h.engine_state, &h.connectors, &h.secrets, &h.chums] {
         mkdir_private(d)?
     }
-    match OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&h.config)
-    {
+    match openchums_util::private_fs::create_file(&h.config, 0o600) {
         Ok(mut f) => f.write_all(DEFAULT_CONFIG_TOML.as_bytes()).map_err(io_error)?,
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(e) => return Err(io_error(e)),

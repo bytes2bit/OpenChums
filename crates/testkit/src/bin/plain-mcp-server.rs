@@ -210,6 +210,27 @@ async fn serve_http(plain: Plain) {
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(windows)]
+    if let [mode, lock] = args.as_slice() {
+        if mode == "--hold-lock" {
+            let file = std::fs::File::create(lock).unwrap();
+            file.lock().unwrap();
+            std::fs::write(format!("{lock}.ready"), b"ready").unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            return;
+        }
+        if mode == "--with-descendant" {
+            let descendant = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--hold-lock", lock])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            // The test intentionally leaves this process owned by the connector's job.
+            drop(descendant);
+        }
+    }
     let plain = Plain {
         legacy: args.iter().any(|a| a == "--legacy"),
         notes: Arc::default(),

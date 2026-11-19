@@ -230,8 +230,15 @@ Source inspection/extraction feasibility may run earlier as a bounded spike, but
 | S-103 | Morning briefing task, with forecasts and observations labelled. | Briefing test asserts the labels. | §14.2 |
 | S-104 | Scenarios SC-14 and SC-15 using the synthetic report fixtures. | Both pass. | §16 |
 | S-105 | Record M5 acceptance using the synthetic example. | The attended CLI test and SC-14/SC-15 pass. The progress log records the tested platform and any pending native verification. | D-21, §16, ADR-0057 |
+| S-105a | Reopen M5: make both live subscription report cases mandatory alongside the offline gate. | PLAN, SPEC §16/§17, ADR-0057 and the progress log require both live cases. | §16, §17, ADR-0057 |
+| S-102a | The bridge passes a tool result's content and structured result to the model. | A Responses request after `chum.artifact.get` carries the fixture text and its metadata. | §4.4, ADR-0038 |
+| S-102b | An attended task carries the user's own words from the turn that started it. | The task brief has the exact path, date and recipient when the Chum's summary omits them; a later message stays out. | §14.1, ADR-0055 |
+| S-102c | An approved action's connector result reaches the task that resumes. | The resumed task can send the draft it created, by the connector's ID, after a further approval and across a restart. | §10.6, ADR-0011 |
+| S-105b | Run the live acceptance on the ChatGPT subscription and record the evidence. | The valid request presents the report and passes three separate approvals. The wrong period fails at the period check with no publication. `cargo xtask check` passes on the same revision. | §14.1, §16, ADR-0057 |
 
 The user's real report is an optional deployment through learning or skill import (M6), with authorized connectors as needed. Use of employer data remains subject to D-22.
+
+**M5 live gate** (S-105a). Linux M5 passes only when `cargo xtask check` and both live subscription cases pass on the same revision. Each case starts from an ordinary user request in `openchums chat` or its Client API path. It uses `gpt-6-luna` at medium effort, the real release bridge, bubblewrap, the synthetic `item-overdrawn` fixture, a temporary output folder and simulated mail. The valid case (`2026-11-17`) presents the report and anomaly before any approval. It also needs three separate approval cards (save, draft and send), each effect once, and a send that names the connector-issued draft ID. The wrong-period case (`2026-11-18`) fails at the period check, shows the date mismatch, leaves only input artifacts and creates no actions. A guided retry helps diagnosis but does not count. The live run is opt-in (`OPENCHUMS_LIVE_ENGINE=1`) and never part of `cargo xtask check`. Native Windows M5 keeps its own checklist.
 
 ### Phase 10 — Learning and concurrent work → **M6**
 

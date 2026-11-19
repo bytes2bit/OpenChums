@@ -766,8 +766,8 @@ Each scenario has an offline test using the fake engine/connectors or local buil
 | SC-11 | The user moves from phone to laptop | Same conversation, tasks and pending approvals | INV-07 | M2 |
 | SC-12 | Unrelated history grows by 10,000 memories and 1,000 archived sessions | Routine context packet and token use stay within 10% | INV-06 | M4 |
 | SC-13 | A forecast and an observation about the same thing exist | Both are reported with their labels | INV-11 | M4 |
-| SC-14 | The daily report runs on fixture inputs | Output matches expected; checks pass; provenance recorded | INV-12 | M5 |
-| SC-15 | An input file has the wrong period | Run stops with a plain-language reason; no output published | INV-12 | M5 |
+| SC-14 | The daily report runs on fixture inputs | Output matches expected; checks pass; provenance recorded | INV-12 | M5; live case required |
+| SC-15 | An input file has the wrong period | Run stops with a plain-language reason; no output published | INV-12 | M5; live case required |
 | SC-16 | The user teaches a new report | A learning session produces a provisional skill with fixtures | — | M6 |
 | SC-17 | The user says "only for today" | The exception applies to this task; the skill is unchanged | — | M6 |
 | SC-18 | Established work is due during learning | It runs in its own session | INV-09 | M6 |
@@ -796,7 +796,7 @@ Each scenario has an offline test using the fake engine/connectors or local buil
 | M2 | Enforcement and control: gateway, policy, grants, Client API, CLI | SC-04 to SC-11 |
 | M3 | Extracted Codex harness with ChatGPT auth, dynamic models and usage telemetry | E1–E6 contract suite; SC-27, SC-28, SC-31; SC-06 and auth smoke live |
 | M4 | Memory, bounded context and measured OpenAI-tuned caching | SC-12, SC-13, SC-24, SC-29, SC-30; subscription cache evidence and metric limits recorded |
-| M5 | Attended report workflow from synthetic files via CLI | SC-14, SC-15 and the attended CLI test |
+| M5 | Attended report workflow from synthetic files via CLI | SC-14, SC-15 and the attended CLI test offline, plus both live subscription report cases from an ordinary request (valid with three approvals; wrong period refused), ADR-0057 |
 | M6 | Learning and concurrent work | SC-16 to SC-20 |
 | M7 | Standard MCP compatibility, optional connector SDK; mail, calendar and notification connectors | SC-21 to SC-23, SC-32 |
 | M8 | Device agents; SAP if feasible; rich clients | SC-25, SC-26 |
@@ -868,6 +868,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — live M5 acceptance (2026-11-19, S-105a)
+
+§16 marks SC-14 and SC-15 as needing a live case, and §17 adds both live subscription report cases to the M5 proof. The offline tests cannot show that a real model, starting from an ordinary request, reaches the skill, presents the result and proposes each action. See ADR-0057.
 
 ### v0.6 clarification — the attended report flow (2026-11-19, S-102)
 

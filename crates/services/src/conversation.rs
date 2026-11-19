@@ -18,6 +18,7 @@ pub const MAX_HISTORY_MESSAGES: usize = 500;
 pub struct ConversationDeps {
     pub tx: Arc<dyn Transactor>,
     pub chums: Arc<dyn ChumRepository>,
+    pub briefing_chums: HashSet<ChumId>,
     pub tasks: Arc<dyn TaskRepository>,
     pub sessions: Arc<dyn SessionRepository>,
     pub messages: Arc<dyn MessageRepository>,
@@ -306,8 +307,10 @@ impl Conversations {
         }
         let intent = classify_message(&text);
         let mut routed = None;
+        let mut briefing_queued = false;
         self.d.tx.transaction(&mut || {
             routed = Some(self.route(client, &chum, &intent, &text)?);
+            briefing_queued = self.queue_briefing(&chum)?;
             Ok(())
         })?;
         let r = routed.expect("routed in the transaction");
@@ -318,6 +321,9 @@ impl Conversations {
         if r.deliver {
             self.deliver(r.session.clone());
         }
+        if briefing_queued {
+            (self.d.wake)();
+        }
         Ok(ConversationSent {
             message: r.message,
             route: r.route,
@@ -326,6 +332,42 @@ impl Conversations {
             parked_session_id: r.parked,
             blocked,
         })
+    }
+
+    /// Called within the contact transaction so concurrent clients share one task per local day.
+    fn queue_briefing(&self, chum: &Chum) -> PortResult<bool> {
+        if !self.d.briefing_chums.contains(&chum.id) {
+            return Ok(false);
+        }
+        let now = self.d.clock.now();
+        let Some(day) = briefing_day(chum, now) else {
+            return Ok(false);
+        };
+        let key = briefing_key(&chum.id, day);
+        if self.d.tasks.get_by_idempotency_key(&key)?.is_some() {
+            return Ok(false);
+        }
+        let work = self.d.tasks.list_by_state(
+            &[
+                TaskState::Queued,
+                TaskState::Ready,
+                TaskState::Running,
+                TaskState::WaitingInput,
+                TaskState::WaitingApproval,
+                TaskState::Blocked,
+            ],
+            Some(&chum.id),
+        )?;
+        let id = self
+            .d
+            .ids
+            .next()
+            .map_err(|_| err(ErrorCode::Internal, "A briefing task id could not be generated."))?;
+        Ok(self
+            .d
+            .tasks
+            .insert_if_new(&plan_briefing(chum, id, now, day, &work))?
+            .created)
     }
 
     fn route(
@@ -552,6 +594,7 @@ impl Conversations {
             )?
             .task;
             self.d.tasks.update(&next)?;
+            self.queue_briefing(chum)?;
             out = Some((message, session));
             Ok(())
         })?;

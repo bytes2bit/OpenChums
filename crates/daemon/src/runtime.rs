@@ -508,12 +508,22 @@ impl Daemon {
         }));
         let listed = connectors.clone();
         let listed_here = in_process.clone();
+        let gateway_tasks = repos.tasks.clone();
         let dispatched = pipeline.clone();
         let gateway = Gateway::start(GatewayOptions::new(
-            Arc::new(move |_| {
+            Arc::new(move |session| {
                 let mut tools = openchums_gateway::runtime_tools();
                 tools.extend(listed_here.iter().flat_map(|c| c.tools.clone()));
                 tools.extend(listed.tools());
+                if let Some(id) = &session.task_id {
+                    match gateway_tasks.get(id) {
+                        Ok(Some(task)) if is_briefing(&task) => {
+                            tools.retain(|tool| tool.effect == Some(EffectClass::Read));
+                        }
+                        Err(_) => tools.clear(),
+                        _ => {}
+                    }
+                }
                 tools
             }),
             Arc::new(move |call| {
@@ -690,6 +700,7 @@ impl Daemon {
         let conversations = Conversations::new(ConversationDeps {
             tx: Arc::new(db.clone()),
             chums: repos.chums.clone(),
+            briefing_chums: config.runtime.briefing_chums.iter().cloned().collect(),
             tasks: repos.tasks.clone(),
             sessions: repos.sessions.clone(),
             messages: repos.messages.clone(),

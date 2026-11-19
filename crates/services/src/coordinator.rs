@@ -531,11 +531,24 @@ impl Coordinator {
                 .task_actions(&current)?
                 .iter()
                 .any(|a| AWAITING_USER.contains(&a.state));
-            let verdict = with_retry_delay(
+            let mut verdict = with_retry_delay(
                 task_turn_verdict(&current, &turn.result, awaiting),
                 &turn.result,
                 self.d.clock.now(),
             );
+            let mut briefing = None;
+            if is_briefing(&current)
+                && let TurnVerdict::Succeed(outcome) = &mut verdict
+            {
+                if let Some(message) = render_briefing(&turn.result.text) {
+                    outcome.summary = "Morning briefing posted.".into();
+                    briefing = Some(message);
+                } else {
+                    verdict = TurnVerdict::Fail(
+                        "The morning briefing could not be formatted with sources and labels.".into(),
+                    );
+                }
+            }
             let next = match apply_verdict(&current, &verdict, now)? {
                 Some(next) => next,
                 None if current.leases.is_empty() => current,
@@ -549,7 +562,9 @@ impl Coordinator {
             // so the user sees it and the answers are never delivered twice. So is what the session said
             // before its actions wait for the user: the result those approvals are about (ADR-0055).
             let presents = next.state == TaskState::WaitingApproval && !turn.result.text.trim().is_empty();
-            if !pending.is_empty() || next.state == TaskState::WaitingInput || presents {
+            if let Some(message) = briefing {
+                self.reply(&task.chum_id, &session, &message, now)?;
+            } else if !pending.is_empty() || next.state == TaskState::WaitingInput || presents {
                 self.reply(&task.chum_id, &session, &turn.result.text, now)?;
             }
             self.d.tasks.update(&next)?;

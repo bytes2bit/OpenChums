@@ -61,3 +61,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0053](0053-skill-runner.md) The skill runner | §9.1, §14.1, INV-10, INV-12 / S-100 | Default |
 | [0054](0054-fixture-runs.md) Fixture runs as readiness evidence | §9.1, §9.2, D-14, INV-12 / S-101a | Default |
 | [0055](0055-attended-skill-tasks.md) Attended skill tasks from a conversation | §14.1, §9.2, §10.5, INV-04, INV-12 / S-102 | Default |
+| [0056](0056-first-contact-briefing.md) Morning briefing on first contact | §14.2, INV-11, INV-15 / S-103 | Default |

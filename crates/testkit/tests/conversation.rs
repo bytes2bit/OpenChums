@@ -73,6 +73,7 @@ impl Rig {
         let conv = Conversations::new(ConversationDeps {
             tx: Arc::new(sc.db.clone()),
             chums: sc.repos.chums.clone(),
+            briefing_chums: Default::default(),
             tasks: sc.repos.tasks.clone(),
             sessions: sc.repos.sessions.clone(),
             messages: sc.repos.messages.clone(),

@@ -1,5 +1,5 @@
 //! `config.toml` (SPEC §4.5): strict, with defaults for every key. Secrets never go here.
-use openchums_protocol::SelectableModelId;
+use openchums_protocol::{ChumId, SelectableModelId};
 use serde::Deserialize;
 use std::{net::SocketAddr, path::Path, path::PathBuf};
 
@@ -44,6 +44,8 @@ pub struct RuntimeSection {
     /// Extra `Host` names the Client API accepts: the user's own TLS proxy or private network name (ADR-0027).
     pub allowed_hosts: Vec<String>,
     pub log_level: LogLevel,
+    /// Chums that prepare a briefing when first contacted each local day (ADR-0056).
+    pub briefing_chums: Vec<ChumId>,
 }
 
 impl Default for RuntimeSection {
@@ -52,6 +54,7 @@ impl Default for RuntimeSection {
             listen: "127.0.0.1:4317".into(),
             allowed_hosts: vec![],
             log_level: LogLevel::Info,
+            briefing_chums: vec![],
         }
     }
 }

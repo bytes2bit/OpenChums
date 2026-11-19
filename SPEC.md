@@ -699,6 +699,8 @@ Preparing, publishing and emailing are three distinct actions.
 
 On first contact of the day the Chum surfaces: important new mail, today's calendar, unfinished work and missing inputs, expected arrivals from established routines, and a checklist. Expected items are phrased as expectations; arrived items cite the source (INV-11).
 
+`[DEFAULT]` (ADR-0056): the owner enables briefings per Chum in the daemon configuration. The first accepted user message queues one task per local date. The task has a read-only tool surface and publishes its structured, source-labelled briefing to the shared conversation history.
+
 ### 14.3 SAP `[OPEN]` (D-23)
 
 Feasibility must be established before any design. Order of preference:

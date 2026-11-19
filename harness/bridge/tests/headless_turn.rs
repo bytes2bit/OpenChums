@@ -359,7 +359,7 @@ async fn sc_27_a_headless_turn_streams_calls_the_gateway_and_samples_again() {
     assert_eq!(second[3]["type"], "function_call");
     assert_eq!(
         second[4],
-        json!({"type":"function_call_output","call_id":"call-1","output":"{\"state\":\"quiet\"}"})
+        json!({"type":"function_call_output","call_id":"call-1","output":json!({"content":"quiet","structuredContent":{"state":"quiet"}}).to_string()})
     );
 }
 

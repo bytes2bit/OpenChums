@@ -26,7 +26,20 @@ struct ReportRun {
     input_hashes: [Sha256; 2],
     script_hash: Sha256,
     tool_result: Value,
+    /// What the model received when it read the report artifact back, if the run produced one.
+    report_read: Option<Value>,
     external: Arc<FakeConnector>,
+}
+
+/// A function call output as the model received it, parsed. A result with both content and a
+/// structured value arrives as `{"content", "structuredContent"}`.
+fn call_output(requests: &[Value], call_id: &str) -> Option<Value> {
+    requests.iter().find_map(|request| {
+        request["input"].as_array()?.iter().find_map(|item| {
+            (item["type"] == "function_call_output" && item["call_id"] == call_id)
+                .then(|| serde_json::from_str(item["output"].as_str().unwrap()).unwrap())
+        })
+    })
 }
 
 fn publish_connector(
@@ -59,15 +72,23 @@ async fn daily_report(report_period: Option<&[u8]>) -> ReportRun {
         "movements": {"artifact": input_hashes[0]},
         "period": {"artifact": input_hashes[1]}
     }});
+    let report_hash = sha256_hex(&files[&format!("{FIXTURE}/expected/report.csv")]);
     let responses = SyntheticResponses::start(Arc::new(move |request: &Value| {
-        let output = request["input"]
+        let outputs: Vec<&Value> = request["input"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|item| item["type"] == "function_call_output");
-        match output {
-            None => Reply::Events(function_call("report", "chum__skill__run", args.clone())),
-            Some(_) => Reply::Events(answer("The quantity report run ended.")),
+            .filter(|item| item["type"] == "function_call_output")
+            .collect();
+        match outputs.as_slice() {
+            [] => Reply::Events(function_call("report", "chum__skill__run", args.clone())),
+            // After a successful run the model reads the report back to present it (S-102a).
+            [run] if run["output"].as_str().unwrap().contains("\"outputs\"") => Reply::Events(function_call(
+                "read-report",
+                "chum__artifact__get",
+                json!({"sha256": report_hash}),
+            )),
+            _ => Reply::Events(answer("The quantity report run ended.")),
         }
     }))
     .await;
@@ -122,16 +143,14 @@ async fn daily_report(report_period: Option<&[u8]>) -> ReportRun {
     );
 
     let task = run_skill_task(&local, &chum, SKILL).await;
-    let tool_result = responses
-        .requests()
-        .iter()
-        .find_map(|request| {
-            request["input"].as_array()?.iter().find_map(|item| {
-                (item["type"] == "function_call_output")
-                    .then(|| serde_json::from_str(item["output"].as_str().unwrap()).unwrap())
-            })
-        })
-        .expect("the skill result reached the task session");
+    let requests = responses.requests();
+    let skill_output = call_output(&requests, "report").expect("the skill result reached the task session");
+    // The skill's structured result: the checks and outputs the runtime reports.
+    let tool_result = match skill_output.get("structuredContent") {
+        Some(structured) => structured.clone(),
+        None => skill_output,
+    };
+    let report_read = call_output(&requests, "read-report");
 
     ReportRun {
         local,
@@ -141,6 +160,7 @@ async fn daily_report(report_period: Option<&[u8]>) -> ReportRun {
         input_hashes,
         script_hash,
         tool_result,
+        report_read,
         external,
     }
 }
@@ -204,6 +224,15 @@ async fn sc_14_fixture_report_matches_expected_with_passing_checks_and_provenanc
         assert!(p.tainted);
         output_hashes.push(hash);
     }
+    // S-102a: the next Responses request carried both the report's text and its metadata.
+    let report = &run.files[&format!("{FIXTURE}/expected/report.csv")];
+    assert_eq!(
+        run.report_read,
+        Some(json!({
+            "content": std::str::from_utf8(report).unwrap(),
+            "structuredContent": {"sha256": output_hashes[0], "mediaType": "text/csv", "size": report.len()},
+        }))
+    );
     let audit = repos.audit.list(None).unwrap();
     let completed: Vec<_> = audit
         .iter()
@@ -238,6 +267,7 @@ async fn sc_15_wrong_period_stops_the_task_with_a_reason_and_publishes_nothing()
         json!({"taskStopped": true, "reason": outcome.summary})
     );
     assert!(outcome.artifacts.is_empty());
+    assert_eq!(run.report_read, None);
 
     let repos = &run.local.daemon.repos;
     let audit = repos.audit.list(None).unwrap();

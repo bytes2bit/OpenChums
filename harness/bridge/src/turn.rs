@@ -46,6 +46,23 @@ pub fn function_name(tool: &str) -> Option<String> {
     valid.then_some(name)
 }
 
+/// The output the model sees for one gateway tool result. A result may carry content blocks, a
+/// structured result, or both, and both reach the model: `chum.artifact.get` returns the artifact's
+/// text as content and its hash, media type and size as the structured result. Text alone or a
+/// structured result alone passes as before. When both are present, the content is dropped only if it
+/// is the structured result's own JSON serialization (MCP's backwards-compatible form); otherwise the
+/// output is the JSON object `{"content": <text>, "structuredContent": <value>}`. The gateway has
+/// already applied its size limit, taint record and redaction to both parts.
+pub fn tool_output(content: &[String], structured: Option<&Value>) -> String {
+    let text = content.join("\n");
+    match structured {
+        None => text,
+        Some(value) if text.is_empty() => value.to_string(),
+        Some(value) if serde_json::from_str::<Value>(&text).is_ok_and(|t| t == *value) => value.to_string(),
+        Some(value) => json!({"content": text, "structuredContent": value}).to_string(),
+    }
+}
+
 impl GatewayTools {
     pub async fn connect(gateway: &GatewayEndpoint) -> Result<Self, &'static str> {
         let config = StreamableHttpClientTransportConfig::with_uri(gateway.url.clone())
@@ -119,21 +136,15 @@ impl GatewayTools {
         match tokio::time::timeout(GATEWAY_TIMEOUT, call).await {
             Ok(Ok(result)) => {
                 let ok = result.is_error != Some(true);
-                let text = match result.structured_content {
-                    Some(value) => value.to_string(),
-                    None => {
-                        let parts: Vec<String> = result
-                            .content
-                            .iter()
-                            .map(|c| match c.as_text() {
-                                Some(t) => t.text.clone(),
-                                None => serde_json::to_string(c).unwrap_or_default(),
-                            })
-                            .collect();
-                        parts.join("\n")
-                    }
-                };
-                (ok, text)
+                let parts: Vec<String> = result
+                    .content
+                    .iter()
+                    .map(|c| match c.as_text() {
+                        Some(t) => t.text.clone(),
+                        None => serde_json::to_string(c).unwrap_or_default(),
+                    })
+                    .collect();
+                (ok, tool_output(&parts, result.structured_content.as_ref()))
             }
             Ok(Err(_)) => (false, "The gateway refused the call.".into()),
             Err(_) => (false, "The gateway did not answer.".into()),
@@ -546,4 +557,48 @@ pub(crate) async fn run(
         }
     }
     engine_error("The turn reached its model request limit.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_result_with_content_and_a_structured_value_keeps_both_for_the_model() {
+        let meta = json!({"sha256": "ab", "mediaType": "text/csv", "size": 9});
+        let output = tool_output(&["item,in\nbolts,5\n".into()], Some(&meta));
+        let parsed: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(
+            parsed,
+            json!({"content": "item,in\nbolts,5\n", "structuredContent": meta})
+        );
+        // Several blocks are joined in order.
+        let output = tool_output(&["first".into(), "second".into()], Some(&json!({"n": 2})));
+        let parsed: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(parsed["content"], "first\nsecond");
+    }
+
+    #[test]
+    fn text_only_and_structured_only_results_pass_unchanged() {
+        assert_eq!(tool_output(&["Stored as ab.".into()], None), "Stored as ab.");
+        assert_eq!(tool_output(&[], None), "");
+        assert_eq!(
+            tool_output(&[], Some(&json!({"state": "quiet"}))),
+            r#"{"state":"quiet"}"#
+        );
+        // Content that only serializes the structured value is not repeated.
+        assert_eq!(
+            tool_output(
+                &[r#"{ "state": "quiet" }"#.into()],
+                Some(&json!({"state": "quiet"}))
+            ),
+            r#"{"state":"quiet"}"#
+        );
+        // Content that is other JSON is still kept.
+        let output = tool_output(&[r#"{"state":"busy"}"#.into()], Some(&json!({"state": "quiet"})));
+        assert_eq!(
+            serde_json::from_str::<Value>(&output).unwrap()["content"],
+            r#"{"state":"busy"}"#
+        );
+    }
 }

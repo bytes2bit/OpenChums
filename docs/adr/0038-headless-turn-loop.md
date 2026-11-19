@@ -17,3 +17,7 @@ Each completed response reports usage once, with only the counters the provider 
 ## Consequences
 
 The signed-out binary still refuses `start`; sign-in reaches the bridge at S-084. A gateway call interrupted in flight may already have taken effect, which the gateway's action records and reconciliation cover (INV-08). Engine-side approvals arrive with sandboxed workers at S-083. Whether the subscription path accepts replayed reasoning without IDs, and which usage counters it reports, are verified live at S-085.
+
+## Revision: whole tool results (S-102a, 2026-11-19)
+
+An MCP result may carry content blocks, a structured result, or both. The bridge used to forward only the structured result when one existed. So `chum.artifact.get`, which returns the artifact's text as content and its metadata as the structured result, gave the model the metadata without the text. The model now receives both parts. Text alone or a structured result alone passes unchanged. When both are present, the output is `{"content": <text>, "structuredContent": <value>}`, unless the text is only the structured value's own JSON. The gateway still applies its size limit, taint record and redaction before the result leaves it, and an error result still fails the call.

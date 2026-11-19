@@ -215,7 +215,12 @@ async fn e4_usage_keeps_each_reported_counter_and_gateway_calls_reach_the_gatewa
         .iter()
         .find(|i| i["type"] == "function_call_output")
         .unwrap();
-    assert_eq!(output["output"], r#"{"text":"hi"}"#);
+    // Both the echo's text and its structured result reach the model.
+    let output: Value = serde_json::from_str(output["output"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        output,
+        json!({"content": "echo: hi", "structuredContent": {"text": "hi"}})
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

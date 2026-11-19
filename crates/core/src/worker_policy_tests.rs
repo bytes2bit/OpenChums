@@ -34,7 +34,11 @@ fn step() -> WorkerRunFacts {
 /// Every combination of facts the table can see.
 fn all_facts() -> Vec<WorkerRunFacts> {
     let mut out = vec![];
-    for origin in [WorkerOrigin::SkillStep, WorkerOrigin::Command] {
+    for origin in [
+        WorkerOrigin::SkillStep,
+        WorkerOrigin::Command,
+        WorkerOrigin::FixtureStep,
+    ] {
         for effect in EFFECTS {
             for paused in [false, true] {
                 for runs_left in [None, Some(0), Some(1)] {
@@ -109,6 +113,21 @@ fn each_row_decides_the_case_it_names() {
             },
         ),
         ("skill-step", step()),
+        (
+            "fixture-changed",
+            WorkerRunFacts {
+                origin: WorkerOrigin::FixtureStep,
+                skill: skill(None, false),
+                ..step()
+            },
+        ),
+        (
+            "fixture-step",
+            WorkerRunFacts {
+                origin: WorkerOrigin::FixtureStep,
+                ..step()
+            },
+        ),
         (
             "model-command",
             WorkerRunFacts {
@@ -252,12 +271,21 @@ fn inv_04_only_user_held_facts_can_allow_a_run() {
         assert_ne!(decide_worker_run(&f).verdict, WorkerVerdict::Allow, "{f:?}");
     }
     // A skill step is allowed only when the skill may run (its status, which only the user raises past
-    // provisional, §9.2) and its files are the stored version's.
+    // provisional, §9.2) and its files are the stored version's. A fixture step runs a stored version on
+    // its own fixture inputs and only produces evidence, which the user still has to confirm (D-14);
+    // it too needs the stored version's files.
     for f in all_facts() {
         if decide_worker_run(&f).verdict == WorkerVerdict::Allow {
-            let s = f.skill.as_ref().expect("an allowed run is a skill step");
-            assert!(s.refused.is_none() && s.intact, "{f:?}");
-            assert_eq!(f.origin, WorkerOrigin::SkillStep);
+            let s = f
+                .skill
+                .as_ref()
+                .expect("an allowed run is a skill or fixture step");
+            assert!(s.intact, "{f:?}");
+            match f.origin {
+                WorkerOrigin::SkillStep => assert!(s.refused.is_none(), "{f:?}"),
+                WorkerOrigin::FixtureStep => {}
+                WorkerOrigin::Command => panic!("a model command was allowed: {f:?}"),
+            }
             assert!(!OUTSIDE_WORKSPACE.contains(&f.effect), "{f:?}");
         }
     }

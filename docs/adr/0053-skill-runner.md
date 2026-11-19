@@ -34,3 +34,7 @@ INV-12 requires established numeric transformations to run as scripts with check
 - The bridge contract gains `run_worker` and `worker_result`. The worker reply waits up to 90 seconds; the worker itself stops at 60 (ADR-0040).
 - Fixture runs are not recorded yet. Running a version against `fixtures/<case>/` and recording `FixtureResult`s for the readiness gate (ADR-0030) comes with the example skill (S-101) and the publish flow (S-113).
 - When checks are wrong or flaky, tasks fail. The reasons are shown to the user, and a correction creates a new version (§9.5).
+
+## Revision (S-101a)
+
+Fixture runs now exist (ADR-0054). They share this runner's step loop and record `skill.fixture_checked` entries, which the readiness gate reads.

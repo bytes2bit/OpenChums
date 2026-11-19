@@ -1,11 +1,15 @@
 //! Skill readiness, lifecycle and task pinning (§9.2, D-14, INV-10).
 use openchums_protocol::*;
 use std::collections::{BTreeMap, BTreeSet};
+/// One fixture case run against a version (§9.1, D-14, ADR-0054): each declared check's status
+/// (`pass`, `fail` or `not_run`) and whether every output equals the case's expected file.
 #[derive(Clone, Debug)]
 pub struct FixtureResult {
     pub case_id: String,
+    /// The real run the case was taken from, as the case declares it.
     pub source_run_id: String,
     pub checks: BTreeMap<String, String>,
+    pub expected_matched: bool,
 }
 #[derive(Clone, Debug, Default)]
 pub struct ReadinessEvidence {
@@ -30,6 +34,7 @@ pub fn readiness(skill: &SkillVersion, e: &ReadinessEvidence) -> Readiness {
         .iter()
         .filter(|f| {
             !declared.is_empty()
+                && f.expected_matched
                 && declared
                     .iter()
                     .all(|c| f.checks.get(*c).is_some_and(|s| s == "pass"))

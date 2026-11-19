@@ -28,6 +28,7 @@ fn fixture(case: &str, run: &str) -> FixtureResult {
         case_id: case.into(),
         source_run_id: run.into(),
         checks: BTreeMap::from([("sum".to_owned(), "pass".to_owned())]),
+        expected_matched: true,
     }
 }
 

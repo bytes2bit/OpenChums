@@ -101,6 +101,7 @@ impl WorkerGate {
             text(match r.origin {
                 WorkerOrigin::SkillStep => "skill_step",
                 WorkerOrigin::Command => "command",
+                WorkerOrigin::FixtureStep => "fixture_step",
             }),
         );
         if let Some((pin, _)) = &r.skill {

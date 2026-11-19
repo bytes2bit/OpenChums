@@ -217,6 +217,27 @@ impl Rig {
     }
 
     fn skill(&self, status: &str) -> SkillVersion {
+        self.skill_with(status, Self::files())
+    }
+
+    /// The skill with fixture cases: each `(case, source, stock, expected report)`.
+    fn skill_with_fixtures(&self, status: &str, cases: &[(&str, &str, &str, &str)]) -> SkillVersion {
+        let mut files = Self::files();
+        for (case, source, stock, report) in cases {
+            files.insert(
+                format!("fixtures/{case}/fixture.json"),
+                json!({"source": source}).to_string().into_bytes(),
+            );
+            files.insert(format!("fixtures/{case}/inputs/stock"), stock.as_bytes().to_vec());
+            files.insert(
+                format!("fixtures/{case}/expected/report.csv"),
+                report.as_bytes().to_vec(),
+            );
+        }
+        self.skill_with(status, files)
+    }
+
+    fn skill_with(&self, status: &str, files: BTreeMap<String, Vec<u8>>) -> SkillVersion {
         let meta: SkillMeta = serde_json::from_value(json!({
             "description": "Daily quantity report",
             "inputs": [{"name": "stock", "description": "The stock export"}],
@@ -235,7 +256,6 @@ impl Rig {
             }
         }))
         .unwrap();
-        let files = Self::files();
         let skill: SkillVersion = serde_json::from_value(json!({"chumId": self.chum.id,
             "name": "quantity-report", "version": 1,
             "contentHash": skill_content_hash(&meta, &files).unwrap(), "status": status,
@@ -623,4 +643,196 @@ async fn a_task_without_a_pinned_skill_runs_nothing() {
             reason: "Your task has no pinned skill.".into()
         }
     );
+}
+
+/// Three cases from distinct runs whose reports the script reproduces.
+const CASES: [(&str, &str, &str, &str); 3] = [
+    (
+        "monday",
+        "run of 2026-11-16",
+        "item,qty\nbolts,5\nnuts,8\n",
+        "item,qty\ntotal,13\n",
+    ),
+    (
+        "tuesday",
+        "run of 2026-11-17",
+        "item,qty\nbolts,1\n",
+        "item,qty\ntotal,1\n",
+    ),
+    ("empty", "run of 2026-11-18", "item,qty\n", "item,qty\ntotal,0\n"),
+];
+
+#[tokio::test]
+async fn s_101a_each_fixture_case_runs_in_its_own_folder_and_is_recorded_as_readiness_evidence() {
+    let r = Rig::new();
+    // A draft can be checked on its fixtures: the learning flow does that before publishing (§9.4).
+    let skill = r.skill_with_fixtures("draft", &CASES);
+    let report = r
+        .runner
+        .check_fixtures(&r.chum.id, "quantity-report", 1)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(report.passed(), "{report:?}");
+    let names: Vec<_> = report.cases.iter().map(|c| c.case.as_str()).collect();
+    assert_eq!(names, ["empty", "monday", "tuesday"]);
+    for c in &report.cases {
+        assert_eq!(
+            c.checks,
+            [
+                ("columns".to_owned(), "pass".to_owned()),
+                ("totals".to_owned(), "pass".to_owned())
+            ]
+        );
+        assert_eq!(c.expected_matched, Some(true));
+    }
+    // Each step was allowed by the table's fixture row, three steps per case.
+    let allowed = r.audit("worker.allowed");
+    assert_eq!(allowed.len(), 9);
+    assert!(allowed.iter().all(|e| e.refs["rule"].as_str() == "fixture-step"
+        && e.refs["origin"].as_str() == "fixture_step"));
+    // Nothing a fixture run writes becomes an artifact.
+    assert!(
+        r.sc.repos
+            .artifacts
+            .get(&r.chum.id, &sha256_hex("item,qty\ntotal,13\n"))
+            .unwrap()
+            .is_none()
+    );
+    // The fixture session is closed again.
+    let sessions = r.sc.repos.sessions.list_by_chum(&r.chum.id).unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].kind, SessionKind::Maintenance);
+    assert_eq!(sessions[0].state, SessionState::Closed);
+    // The recorded results are what the readiness gate reads: only the user's word is missing.
+    let results = r.runner.fixture_results(&skill).unwrap();
+    assert_eq!(results.len(), 3);
+    let evidence = ReadinessEvidence {
+        fixture_results: results,
+        run_outcomes: vec![],
+        user_confirmed: false,
+    };
+    assert_eq!(
+        readiness(&skill, &evidence).missing,
+        ["the user has not confirmed"]
+    );
+    let checked = r.audit(FIXTURE_AUDIT_VERB);
+    assert_eq!(checked.len(), 3);
+    assert!(
+        checked
+            .iter()
+            .all(|e| e.refs["contentHash"].as_str() == skill.content_hash.as_str())
+    );
+    assert!(checked[0].hashes.contains(&sha256_hex(CASES[2].2)));
+}
+
+#[tokio::test]
+async fn a_case_whose_output_differs_from_its_expected_file_is_recorded_and_does_not_count() {
+    let r = Rig::new();
+    let mut cases = CASES;
+    cases[0].3 = "item,qty\ntotal,14\n";
+    let skill = r.skill_with_fixtures("provisional", &cases);
+    let report = r
+        .runner
+        .check_fixtures(&r.chum.id, "quantity-report", 1)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!report.passed());
+    let monday = report.cases.iter().find(|c| c.case == "monday").unwrap();
+    assert_eq!(monday.expected_matched, Some(false));
+    assert_eq!(
+        monday.reason.as_deref(),
+        Some("The output \"report.csv\" differs from the expected file.")
+    );
+    let evidence = ReadinessEvidence {
+        fixture_results: r.runner.fixture_results(&skill).unwrap(),
+        run_outcomes: vec![],
+        user_confirmed: true,
+    };
+    let missing = readiness(&skill, &evidence).missing;
+    assert!(missing[0].contains("(have 2)"), "{missing:?}");
+}
+
+#[tokio::test]
+async fn a_failing_check_on_a_case_is_recorded_with_the_later_checks_not_run() {
+    let r = Rig::new();
+    let mut cases = CASES;
+    cases[2].2 = "item,quantity\n";
+    let skill = r.skill_with_fixtures("verified", &cases);
+    let report = r
+        .runner
+        .check_fixtures(&r.chum.id, "quantity-report", 1)
+        .await
+        .unwrap()
+        .unwrap();
+    let empty = &report.cases[0];
+    assert_eq!(empty.case, "empty");
+    assert_eq!(
+        empty.checks,
+        [
+            ("columns".to_owned(), "fail".to_owned()),
+            ("totals".to_owned(), "not_run".to_owned())
+        ]
+    );
+    assert_eq!(empty.expected_matched, None);
+    assert!(
+        empty
+            .reason
+            .as_deref()
+            .unwrap()
+            .ends_with("failed: the column \"qty\" is missing"),
+        "{empty:?}"
+    );
+    // The other cases still ran and passed; the failed one does not count.
+    assert!(report.cases[1].passed() && report.cases[2].passed());
+    let results = r.runner.fixture_results(&skill).unwrap();
+    let failed = results.iter().find(|f| f.case_id == "empty").unwrap();
+    assert_eq!(failed.checks["columns"], "fail");
+    assert!(!failed.expected_matched);
+}
+
+#[tokio::test]
+async fn a_fixture_step_whose_staged_files_changed_is_declined_by_the_table() {
+    let r = Rig::new();
+    r.skill_with_fixtures("verified", &CASES);
+    r.behaviour.tamper.store(true, Ordering::SeqCst);
+    let refused = r
+        .runner
+        .check_fixtures(&r.chum.id, "quantity-report", 1)
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        refused,
+        "The staged skill files differ from the version under test."
+    );
+    let denied = r.audit("worker.denied");
+    assert_eq!(denied.len(), 1);
+    assert_eq!(denied[0].refs["rule"].as_str(), "fixture-changed");
+    // Nothing is recorded for the case the check stopped in.
+    assert!(r.audit(FIXTURE_AUDIT_VERB).is_empty());
+}
+
+#[tokio::test]
+async fn a_version_without_complete_fixtures_is_not_checked() {
+    let r = Rig::new();
+    r.skill("verified");
+    assert_eq!(
+        r.runner
+            .check_fixtures(&r.chum.id, "quantity-report", 1)
+            .await
+            .unwrap()
+            .unwrap_err(),
+        "quantity-report@1 has no fixture cases."
+    );
+    assert_eq!(
+        r.runner
+            .check_fixtures(&r.chum.id, "quantity-report", 2)
+            .await
+            .unwrap()
+            .unwrap_err(),
+        "The skill quantity-report@2 was not found."
+    );
+    assert!(r.ran().is_empty());
 }

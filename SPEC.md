@@ -420,6 +420,8 @@ skills/<name>/<version>/
 
 `SKILL.md` stays in the standard format so skills remain portable. OpenChums metadata lives beside it. Versions are immutable and content-hashed.
 
+`[DEFAULT]` (ADR-0054): a fixture case holds `inputs/<input>` for each declared input, `expected/<output>` for each declared output, and `fixture.json` naming the real run it came from (`source`). The runtime runs the version's steps on each case and records the checks' results and whether every output equals its expected file.
+
 `[DEFAULT]` (ADR-0053): `run` names the script's command and one command per declared check, each running `before` or `after` the script. Arguments name the staged version, the run's folder and the declared inputs and outputs by placeholder. The content hash covers `run`. The runtime runs the task's pinned version step by step in sandboxed workers, as the worker-run policy allows (ADR-0052). A failing step stops the task with a plain-language reason. Outputs are stored as artifacts with their provenance (§14.1 step 7).
 
 ### 9.2 Lifecycle
@@ -432,7 +434,7 @@ skills/<name>/<version>/
 | provisional | Attended only: the user is in the conversation and sees the result before any external action | No |
 | verified | Unattended, from triggers | Yes |
 
-**Readiness gate** `[DEFAULT]` (D-14). A version becomes `verified` when all of these hold: every declared check passes on at least 3 fixture cases from distinct real runs; the user explicitly confirms; no run of this version has failed since its content last changed. One successful attempt never suffices.
+**Readiness gate** `[DEFAULT]` (D-14). A version becomes `verified` when all of these hold: every declared check passes on at least 3 fixture cases from distinct real runs; the user explicitly confirms; no run of this version has failed since its content last changed. One successful attempt never suffices. A case counts only when its outputs also equal its expected files (ADR-0054).
 
 ### 9.3 Entering learning `[DEFAULT]` (D-15)
 
@@ -860,6 +862,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — fixture runs (2026-11-19, S-101a)
+
+§9.1 fixture cases name their source run in `fixture.json`. §9.2 counts a case toward readiness only when its outputs equal its expected files. ADR-0054 runs a version on its fixture cases and records each result for the readiness gate.
 
 ### v0.6 clarification — the skill runner (2026-11-19, S-100)
 

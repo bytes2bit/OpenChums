@@ -9,6 +9,7 @@ fn fixture(case: &str, run: &str, pass: bool) -> FixtureResult {
             ("totals".into(), if pass { "pass" } else { "fail" }.into()),
             ("period".into(), "pass".into()),
         ]),
+        expected_matched: true,
     }
 }
 fn good() -> ReadinessEvidence {
@@ -58,6 +59,14 @@ fn d_14_failing_check_does_not_count() {
     let mut e = good();
     e.fixture_results[2] = fixture("c", "r3", false);
     assert!(!readiness(&skill(), &e).ready);
+}
+#[test]
+fn d_14_a_case_whose_outputs_differ_from_its_expected_files_does_not_count() {
+    let mut e = good();
+    e.fixture_results[1].expected_matched = false;
+    let r = readiness(&skill(), &e);
+    assert!(!r.ready);
+    assert!(r.missing[0].contains("(have 2)"), "{r:?}");
 }
 #[test]
 fn d_14_requires_confirmation_and_no_failed_run() {

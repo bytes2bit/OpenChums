@@ -1,7 +1,9 @@
 //! The skill runner (§9.1, §14.1, INV-10, INV-12, ADR-0053): stages the task's pinned skill in its
 //! workspace, runs its checks and script as sandboxed worker steps the policy table allowed
-//! (ADR-0052), stores the outputs with their provenance, and stops the task when a step fails.
-use crate::{SessionManager, WorkerGate, WorkerRequest};
+//! (ADR-0052), stores the outputs with their provenance, and stops the task when a step fails. It also
+//! runs a stored version on its own fixture cases and records each case's result as readiness evidence
+//! (D-14, ADR-0054).
+use crate::{NewSession, SessionManager, WorkerGate, WorkerRequest};
 use openchums_core::*;
 use openchums_protocol::*;
 use std::{
@@ -74,6 +76,66 @@ fn read_inside(workspace: &Path, relative: &str, limit: u64) -> Result<Vec<u8>, 
     std::fs::read(&real).map_err(|_| "missing")
 }
 
+/// Whether every staged file still has the stored bytes (INV-10).
+fn intact(workspace: &Path, plan: &SkillRunPlan) -> bool {
+    let skill_dir = host_path(workspace, &plan.skill_dir);
+    plan.files.iter().all(|(path, hash)| {
+        std::fs::symlink_metadata(host_path(&skill_dir, path)).is_ok_and(|m| m.is_file())
+            && std::fs::read(host_path(&skill_dir, path)).is_ok_and(|b| &sha256_hex(b) == hash)
+    })
+}
+
+/// Every declared output, as written now; the reason when one is missing or too large.
+fn read_outputs(
+    workspace: &Path,
+    plan: &SkillRunPlan,
+    skill: &SkillVersion,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
+    plan.outputs
+        .iter()
+        .map(
+            |(name, path)| match read_inside(workspace, path, MAX_SKILL_OUTPUT_BYTES) {
+                Ok(bytes) => Ok((name.clone(), bytes)),
+                Err("large") => Err(format!("The output \"{name}\" is larger than 8 MiB.")),
+                Err(_) => Err(format!(
+                    "The script of {}@{} did not write its output \"{name}\".",
+                    skill.name,
+                    skill.version.get()
+                )),
+            },
+        )
+        .collect()
+}
+
+/// One planned run's steps, for the step loop.
+struct Exec<'a> {
+    session: &'a SessionId,
+    workspace: &'a Path,
+    skill: &'a SkillVersion,
+    plan: &'a SkillRunPlan,
+    origin: WorkerOrigin,
+    /// Why the version may not run in this mode (§9.2), for a task's run.
+    refusal: Option<String>,
+}
+
+/// What a planned run's steps did.
+enum Steps {
+    /// Every step passed: the outputs as the script wrote them, unchanged since, and the checks passed.
+    Passed {
+        outputs: Vec<(String, Vec<u8>)>,
+        checks: Vec<String>,
+    },
+    /// A step failed, or an output was missing, too large or changed.
+    Failed {
+        reason: String,
+        passed: Vec<String>,
+        /// The check that failed, when a check failed.
+        failed_check: Option<String>,
+    },
+    /// The policy declined a step or no worker could run it; nothing more ran.
+    Refused(String),
+}
+
 struct Run {
     session: Session,
     task: Task,
@@ -81,6 +143,20 @@ struct Run {
     plan: SkillRunPlan,
     workspace: PathBuf,
     record_id: AuditId,
+}
+
+/// The fixture cases of one version, checked (ADR-0054).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FixtureReport {
+    pub skill: SkillPin,
+    pub cases: Vec<FixtureCaseOutcome>,
+}
+
+impl FixtureReport {
+    /// Whether every case passed: all declared checks and the expected outputs.
+    pub fn passed(&self) -> bool {
+        !self.cases.is_empty() && self.cases.iter().all(FixtureCaseOutcome::passed)
+    }
 }
 
 impl SkillRunner {
@@ -97,75 +173,35 @@ impl SkillRunner {
             Ok(h) => h,
             Err(outcome) => return Ok(outcome),
         };
-        if let Err(e) = self.stage(&run) {
+        if let Err(e) = self.stage(&run.session.chum_id, &run.workspace, &run.plan, &[]) {
             return Ok(refused(e));
         }
-        let confined = self.d.manager.workers_confined().await?;
         let refusal = may_run(&run.skill, &session_run_mode(run.session.kind, Some(&run.task)))
             .err()
             .map(|e| e.message().to_owned());
-        let mut passed = vec![];
-        // The outputs as the script wrote them; checks after it may read them but not change them.
-        let mut written: Vec<(String, Vec<u8>)> = vec![];
-        for step in &run.plan.steps {
-            let request = WorkerRequest {
-                session_id: run.session.id.clone(),
+        let steps = self
+            .steps(&Exec {
+                session: &run.session.id,
+                workspace: &run.workspace,
+                skill: &run.skill,
+                plan: &run.plan,
                 origin: WorkerOrigin::SkillStep,
-                confined,
-                command: step.command.clone(),
-                skill: Some((
-                    run.plan.pin.clone(),
-                    WorkerSkillFacts {
-                        status: run.skill.status,
-                        refused: refusal.clone(),
-                        intact: self.intact(&run),
-                    },
-                )),
-                files: run.plan.files.clone(),
-            };
-            let decision = self.d.gate.decide(&request)?;
-            if decision.verdict != WorkerVerdict::Allow {
-                self.record(&run, "skill.run_refused", Some(&decision.reason), vec![])?;
-                return Ok(refused(decision.reason));
+                refusal,
+            })
+            .await?;
+        let (written, passed) = match steps {
+            Steps::Passed { outputs, checks } => (outputs, checks),
+            Steps::Failed { reason, .. } => return self.fail(&run, reason, input_hashes),
+            Steps::Refused(reason) => {
+                self.record(&run, "skill.run_refused", Some(&reason), vec![])?;
+                return Ok(refused(reason));
             }
-            let out = match self
-                .d
-                .manager
-                .run_worker(&run.session.id, step.command.clone())
-                .await
-            {
-                Ok(out) => out,
-                Err(e) => {
-                    let reason = format!("The worker could not run: {}", e.message());
-                    self.record(&run, "skill.run_refused", Some(&reason), vec![])?;
-                    return Ok(refused(reason));
-                }
-            };
-            if let Some(reason) = skill_step_failure(&run.skill, step, &out) {
-                return self.fail(&run, reason, input_hashes);
-            }
-            match &step.kind {
-                SkillStepKind::Check { name, .. } => passed.push(name.clone()),
-                SkillStepKind::Script => match self.read_outputs(&run) {
-                    Ok(o) => written = o,
-                    Err(reason) => return self.fail(&run, reason, input_hashes),
-                },
-            }
-        }
-        match self.read_outputs(&run) {
-            Ok(now) if now == written => {}
-            Ok(_) => {
-                let reason = "An output changed while it was being checked.".to_owned();
-                return self.fail(&run, reason, input_hashes);
-            }
-            Err(reason) => return self.fail(&run, reason, input_hashes),
-        }
+        };
         let mut outputs = vec![];
-        let stored = written;
         // Outputs are stored only once every one of them exists.
         let tainted = self.d.sessions.get(&run.session.id)?.is_some_and(|s| s.tainted);
         let provenance = skill_run_provenance(&run.plan, &input_hashes, Some(&run.task.id), tainted);
-        for (name, bytes) in stored {
+        for (name, bytes) in written {
             let artifact = self.d.artifacts.put(
                 &run.session.chum_id,
                 &bytes,
@@ -186,6 +222,264 @@ impl SkillRunner {
             outputs,
             checks: passed,
         })
+    }
+
+    /// Runs `name@version` on each of its fixture cases in a session of its own and records each case's
+    /// result (`skill.fixture_checked`) as readiness evidence (D-14, ADR-0054). Nothing a case writes is
+    /// stored as an artifact. A refusal (no such version, incomplete fixtures, a declined step or no
+    /// worker) stops the check and records nothing for the case it stopped in.
+    pub async fn check_fixtures(
+        &self,
+        chum: &ChumId,
+        name: &str,
+        version: u64,
+    ) -> PortResult<Result<FixtureReport, String>> {
+        let Some(skill) = self.d.skills.get(chum, name, version)? else {
+            return Ok(Err(format!("The skill {name}@{version} was not found.")));
+        };
+        let files = self.d.skills.files(chum, name, version)?;
+        let cases = match fixture_cases(&skill, &files) {
+            Ok(c) => c,
+            Err(e) => return Ok(Err(e.message().to_owned())),
+        };
+        let session = self
+            .d
+            .manager
+            .create(NewSession {
+                chum_id: chum.clone(),
+                kind: SessionKind::Maintenance,
+                task_id: None,
+            })
+            .await?;
+        let checked = self.check_cases(&session.id, &skill, &files, &cases).await;
+        let _ = self.d.manager.close(&session.id).await;
+        Ok(checked?.map(|cases| FixtureReport {
+            skill: SkillPin {
+                name: skill.name.clone(),
+                version: skill.version,
+            },
+            cases,
+        }))
+    }
+
+    async fn check_cases(
+        &self,
+        session: &SessionId,
+        skill: &SkillVersion,
+        files: &[(String, Sha256)],
+        cases: &[FixtureCase],
+    ) -> PortResult<Result<Vec<FixtureCaseOutcome>, String>> {
+        let Some(workspace) = self.d.manager.workspace(session) else {
+            return Ok(Err("The fixture session is not running.".into()));
+        };
+        let read = |path: &str| {
+            self.d
+                .skills
+                .read_file(&skill.chum_id, skill.name.as_str(), skill.version.get(), path)
+        };
+        let mut outcomes = vec![];
+        for case in cases {
+            let info = match parse_fixture_case_info(
+                &case.name,
+                &read(&format!("{FIXTURES_DIR}/{}/{FIXTURE_CASE_FILE}", case.name))?,
+            ) {
+                Ok(i) => i,
+                Err(e) => return Ok(Err(e.message().to_owned())),
+            };
+            let record_id: AuditId = self
+                .d
+                .ids
+                .next()
+                .map_err(|_| internal("A run id could not be generated."))?;
+            let run_id = format!("run_{}", &record_id.as_str()["audit_".len()..]);
+            let run_dir = format!("{SKILL_RUNS_DIR}/{run_id}");
+            let mut bound = BTreeMap::new();
+            let mut staged = vec![];
+            let mut input_hashes = vec![];
+            for (input, file) in &case.inputs {
+                let Some(path) = run_input_path(&run_dir, input) else {
+                    return Ok(Err(format!(
+                        "The input \"{input}\" cannot be placed as a file for a fixture run."
+                    )));
+                };
+                let bytes = read(file)?;
+                input_hashes.push(sha256_hex(&bytes));
+                bound.insert(input.clone(), path.clone());
+                staged.push((path, bytes));
+            }
+            let plan = match plan_skill_run(skill, files, &bound, &run_id) {
+                Ok(p) => p,
+                Err(e) => return Ok(Err(e.message().to_owned())),
+            };
+            if let Err(e) = self.stage(&skill.chum_id, &workspace, &plan, &staged) {
+                return Ok(Err(e));
+            }
+            let steps = self
+                .steps(&Exec {
+                    session,
+                    workspace: &workspace,
+                    skill,
+                    plan: &plan,
+                    origin: WorkerOrigin::FixtureStep,
+                    refusal: None,
+                })
+                .await?;
+            let status = |passed: &[String], failed: Option<&String>| -> Vec<(String, String)> {
+                skill
+                    .meta
+                    .checks
+                    .iter()
+                    .map(|c| {
+                        let n = c.name.to_string();
+                        let s = if passed.contains(&n) {
+                            "pass"
+                        } else if failed == Some(&n) {
+                            "fail"
+                        } else {
+                            "not_run"
+                        };
+                        (n, s.to_owned())
+                    })
+                    .collect()
+            };
+            let mut output_hashes = vec![];
+            let outcome = match steps {
+                Steps::Refused(reason) => return Ok(Err(reason)),
+                Steps::Failed {
+                    reason,
+                    passed,
+                    failed_check,
+                } => FixtureCaseOutcome {
+                    case: case.name.clone(),
+                    source: info.source.to_string(),
+                    checks: status(&passed, failed_check.as_ref()),
+                    expected_matched: None,
+                    reason: Some(reason),
+                },
+                Steps::Passed { outputs, checks } => {
+                    let mut differs = vec![];
+                    for ((name, bytes), (_, expected)) in outputs.iter().zip(&case.expected) {
+                        output_hashes.push(sha256_hex(bytes));
+                        if read(expected)? != *bytes {
+                            differs.push(name.clone());
+                        }
+                    }
+                    FixtureCaseOutcome {
+                        case: case.name.clone(),
+                        source: info.source.to_string(),
+                        checks: status(&checks, None),
+                        expected_matched: Some(differs.is_empty()),
+                        reason: (!differs.is_empty()).then(|| {
+                            format!(
+                                "The output{} {} differ{} from the expected file{}.",
+                                if differs.len() == 1 { "" } else { "s" },
+                                differs
+                                    .iter()
+                                    .map(|d| format!("\"{d}\""))
+                                    .collect::<Vec<_>>()
+                                    .join(", "),
+                                if differs.len() == 1 { "s" } else { "" },
+                                if differs.len() == 1 { "" } else { "s" },
+                            )
+                        }),
+                    }
+                }
+            };
+            let mut hashes = input_hashes;
+            hashes.push(plan.script_hash.clone());
+            hashes.extend(output_hashes);
+            self.d.audit.append(&AuditEntry {
+                id: record_id,
+                at: self.d.clock.now(),
+                actor: AuditActor {
+                    kind: AuditActorKind::Runtime,
+                    id: None,
+                },
+                what: AuditVerb::new(FIXTURE_AUDIT_VERB).map_err(|_| internal("audit verb"))?,
+                refs: fixture_audit_refs(skill, &outcome, &plan.run_dir),
+                hashes,
+            })?;
+            outcomes.push(outcome);
+        }
+        Ok(Ok(outcomes))
+    }
+
+    /// The fixture results recorded for `skill`, latest per case (readiness evidence, D-14).
+    pub fn fixture_results(&self, skill: &SkillVersion) -> PortResult<Vec<FixtureResult>> {
+        recorded_fixture_results_in(&*self.d.audit, skill)
+    }
+
+    /// Runs the plan's steps in order, each once the worker gate allowed it (ADR-0052): checks before the
+    /// script, the script, checks after it. The outputs must exist after the script and be unchanged
+    /// after the last check.
+    async fn steps(&self, x: &Exec<'_>) -> PortResult<Steps> {
+        let confined = self.d.manager.workers_confined().await?;
+        let mut passed = vec![];
+        // The outputs as the script wrote them; checks after it may read them but not change them.
+        let mut written: Vec<(String, Vec<u8>)> = vec![];
+        let failed = |reason: String, passed: Vec<String>, check: Option<String>| {
+            Ok(Steps::Failed {
+                reason,
+                passed,
+                failed_check: check,
+            })
+        };
+        for step in &x.plan.steps {
+            let request = WorkerRequest {
+                session_id: x.session.clone(),
+                origin: x.origin,
+                confined,
+                command: step.command.clone(),
+                skill: Some((
+                    x.plan.pin.clone(),
+                    WorkerSkillFacts {
+                        status: x.skill.status,
+                        refused: x.refusal.clone(),
+                        intact: intact(x.workspace, x.plan),
+                    },
+                )),
+                files: x.plan.files.clone(),
+            };
+            let decision = self.d.gate.decide(&request)?;
+            if decision.verdict != WorkerVerdict::Allow {
+                return Ok(Steps::Refused(decision.reason));
+            }
+            let out = match self.d.manager.run_worker(x.session, step.command.clone()).await {
+                Ok(out) => out,
+                Err(e) => {
+                    return Ok(Steps::Refused(format!(
+                        "The worker could not run: {}",
+                        e.message()
+                    )));
+                }
+            };
+            if let Some(reason) = skill_step_failure(x.skill, step, &out) {
+                let check = match &step.kind {
+                    SkillStepKind::Check { name, .. } => Some(name.clone()),
+                    SkillStepKind::Script => None,
+                };
+                return failed(reason, passed, check);
+            }
+            match &step.kind {
+                SkillStepKind::Check { name, .. } => passed.push(name.clone()),
+                SkillStepKind::Script => match read_outputs(x.workspace, x.plan, x.skill) {
+                    Ok(o) => written = o,
+                    Err(reason) => return failed(reason, passed, None),
+                },
+            }
+        }
+        match read_outputs(x.workspace, x.plan, x.skill) {
+            Ok(now) if now == written => Ok(Steps::Passed {
+                outputs: written,
+                checks: passed,
+            }),
+            Ok(_) => failed(
+                "An output changed while it was being checked.".to_owned(),
+                passed,
+                None,
+            ),
+            Err(reason) => failed(reason, passed, None),
+        }
     }
 
     /// Everything a run needs from the store and the plan; a refusal when it cannot start.
@@ -254,25 +548,6 @@ impl SkillRunner {
         }))
     }
 
-    /// Every declared output, as written now; the reason when one is missing or too large.
-    fn read_outputs(&self, run: &Run) -> Result<Vec<(String, Vec<u8>)>, String> {
-        run.plan
-            .outputs
-            .iter()
-            .map(
-                |(name, path)| match read_inside(&run.workspace, path, MAX_SKILL_OUTPUT_BYTES) {
-                    Ok(bytes) => Ok((name.clone(), bytes)),
-                    Err("large") => Err(format!("The output \"{name}\" is larger than 8 MiB.")),
-                    Err(_) => Err(format!(
-                        "The script of {}@{} did not write its output \"{name}\".",
-                        run.skill.name,
-                        run.skill.version.get()
-                    )),
-                },
-            )
-            .collect()
-    }
-
     /// The bound inputs' hashes, taken before anything runs (§14.1 step 7).
     fn hash_inputs(&self, run: &Run) -> Result<Vec<Sha256>, SkillRunOutcome> {
         run.plan
@@ -295,23 +570,24 @@ impl SkillRunner {
             .collect()
     }
 
-    /// Writes the pinned version's files, as the store verified them, into the run's folder.
-    fn stage(&self, run: &Run) -> Result<(), String> {
+    /// Writes the version's files, as the store verified them, into the run's folder, then `extra`
+    /// (workspace-relative path and bytes), such as a fixture case's inputs.
+    fn stage(
+        &self,
+        chum: &ChumId,
+        workspace: &Path,
+        plan: &SkillRunPlan,
+        extra: &[(String, Vec<u8>)],
+    ) -> Result<(), String> {
         let cannot = |_| "The skill could not be staged in the task workspace.".to_owned();
-        let skill_dir = host_path(&run.workspace, &run.plan.skill_dir);
+        let skill_dir = host_path(workspace, &plan.skill_dir);
         std::fs::create_dir_all(&skill_dir).map_err(cannot)?;
-        std::fs::create_dir_all(host_path(&run.workspace, &format!("{}/out", run.plan.run_dir)))
-            .map_err(cannot)?;
-        for (path, _) in &run.plan.files {
+        std::fs::create_dir_all(host_path(workspace, &format!("{}/out", plan.run_dir))).map_err(cannot)?;
+        for (path, _) in &plan.files {
             let bytes = self
                 .d
                 .skills
-                .read_file(
-                    &run.session.chum_id,
-                    run.plan.pin.name.as_str(),
-                    run.plan.pin.version.get(),
-                    path,
-                )
+                .read_file(chum, plan.pin.name.as_str(), plan.pin.version.get(), path)
                 .map_err(|e| e.message().to_owned())?;
             let target = host_path(&skill_dir, path);
             if let Some(parent) = target.parent() {
@@ -324,16 +600,14 @@ impl SkillRunner {
                 std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).map_err(cannot)?;
             }
         }
+        for (path, bytes) in extra {
+            let target = host_path(workspace, path);
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent).map_err(cannot)?;
+            }
+            std::fs::write(&target, bytes).map_err(cannot)?;
+        }
         Ok(())
-    }
-
-    /// Whether every staged file still has the stored bytes (INV-10).
-    fn intact(&self, run: &Run) -> bool {
-        let skill_dir = host_path(&run.workspace, &run.plan.skill_dir);
-        run.plan.files.iter().all(|(path, hash)| {
-            std::fs::symlink_metadata(host_path(&skill_dir, path)).is_ok_and(|m| m.is_file())
-                && std::fs::read(host_path(&skill_dir, path)).is_ok_and(|b| &sha256_hex(b) == hash)
-        })
     }
 
     /// Stops the task with `reason` (§14.1 step 5): it fails, its leases are released, and the run is
@@ -408,6 +682,18 @@ impl SkillRunner {
             hashes,
         })
     }
+}
+
+/// The fixture results the audit log holds for `skill`, latest per case (readiness evidence, D-14).
+pub fn recorded_fixture_results_in(
+    audit: &dyn AuditLog,
+    skill: &SkillVersion,
+) -> PortResult<Vec<FixtureResult>> {
+    let entries = audit.list(Some(&AuditFilter {
+        what: Some(FIXTURE_AUDIT_VERB.into()),
+        since: None,
+    }))?;
+    Ok(recorded_fixture_results(&entries, skill))
 }
 
 impl SkillRuns for SkillRunner {

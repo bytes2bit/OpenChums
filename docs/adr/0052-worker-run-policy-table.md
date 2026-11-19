@@ -57,3 +57,7 @@ The owner asked for that decision to be a policy table. Each row matches facts a
   - **Owner auto-approve:** a user-set flag on the Chum, checked before `model-command` and only for `internal` effects, gives allow.
 - **Prerequisite for single-run approval.** Today the bridge sends a model command to the runtime only as a summary of at most 400 characters, and the gate hashes that summary. Before the single-run approval row is added, the approval request must carry the exact command, so that the approval binds to what runs.
 - Learning sessions do not yet record which skill they teach, so a draft skill runs nowhere until learning entry (S-110, S-113) records it.
+
+## Revision (S-101a)
+
+Fixture runs add the origin `fixture_step` and two rows after `skill-step`: `fixture-changed` (deny) and `fixture-step` (allow when the staged files are the stored version's). They do not consult `may_run`, so a draft can be checked before it is published. See ADR-0054.

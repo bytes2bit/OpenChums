@@ -225,6 +225,9 @@ pub struct Daemon {
     pub housekeeping: Arc<Housekeeping>,
     /// Present when an engine is configured.
     pub sessions: Option<Arc<SessionManager>>,
+    /// Runs pinned skills and checks fixture cases; present when an engine is configured (ADR-0053,
+    /// ADR-0054).
+    pub skill_runner: Option<Arc<SkillRunner>>,
     pub coordinator: Arc<Coordinator>,
     pub conversations: Arc<Conversations>,
     pub control: Arc<DaemonControl>,
@@ -550,8 +553,8 @@ impl Daemon {
         });
 
         // Pinned skills run as sandboxed worker steps the policy table allowed (ADR-0053).
-        if let Some(manager) = &sessions {
-            let runner: Arc<dyn SkillRuns> = SkillRunner::new(SkillRunnerDeps {
+        let skill_runner = sessions.as_ref().map(|manager| {
+            let runner = SkillRunner::new(SkillRunnerDeps {
                 tx: Arc::new(db.clone()),
                 sessions: repos.sessions.clone(),
                 tasks: repos.tasks.clone(),
@@ -564,8 +567,9 @@ impl Daemon {
                 manager: manager.clone(),
                 gate: workers.clone(),
             });
-            let _ = skill_runs.0.set(runner);
-        }
+            let _ = skill_runs.0.set(runner.clone() as Arc<dyn SkillRuns>);
+            runner
+        });
 
         // Tasks run in task sessions within the concurrency limits, once their leases are held (§6).
         let runtime = tokio::runtime::Handle::current();
@@ -767,6 +771,7 @@ impl Daemon {
             scheduler,
             housekeeping,
             sessions,
+            skill_runner,
             coordinator,
             conversations,
             control,
@@ -1353,7 +1358,10 @@ fn client_methods_table(
         audit: work.audit.clone(),
         ids: work.ids.clone(),
         clock: work.clock.clone(),
-        evidence: Arc::new(TaskSkillEvidence(work.tasks.clone())),
+        evidence: Arc::new(TaskSkillEvidence {
+            tasks: work.tasks.clone(),
+            audit: work.audit.clone(),
+        }),
         corrections: Arc::new(ConversationHandle(conversations.clone())),
     };
     let grants = repos.grants.clone();
@@ -1386,13 +1394,16 @@ impl MemoryCorrection for ConversationHandle {
     }
 }
 
-/// Readiness evidence from the store: the outcomes of tasks pinned to the version. Fixture results are
-/// recorded by the skill runner (S-100) and the publish flow (S-113); until then there are none.
-struct TaskSkillEvidence(Arc<dyn TaskRepository>);
+/// Readiness evidence from the store: the outcomes of tasks pinned to the version and the fixture
+/// results the skill runner recorded for exactly this version (ADR-0054).
+struct TaskSkillEvidence {
+    tasks: Arc<dyn TaskRepository>,
+    audit: Arc<dyn AuditLog>,
+}
 impl SkillEvidence for TaskSkillEvidence {
     fn evidence(&self, skill: &SkillVersion) -> PortResult<ReadinessEvidence> {
         let runs = self
-            .0
+            .tasks
             .list_by_state(TERMINAL_TASK_STATES, Some(&skill.chum_id))?
             .into_iter()
             .filter(|t| {
@@ -1408,7 +1419,7 @@ impl SkillEvidence for TaskSkillEvidence {
             })
             .collect();
         Ok(ReadinessEvidence {
-            fixture_results: vec![],
+            fixture_results: recorded_fixture_results_in(&*self.audit, skill)?,
             run_outcomes: runs,
             user_confirmed: false,
         })

@@ -15,6 +15,10 @@ pub enum WorkerOrigin {
     SkillStep,
     /// A command the model composed (`builtin.exec`).
     Command,
+    /// A step of a skill version run on one of its own fixture cases, planned and started by the
+    /// runtime's fixture runner (ADR-0054). Its outputs are compared with the case's expected files and
+    /// never stored or published.
+    FixtureStep,
 }
 
 /// The run's skill, when it is a skill step.
@@ -159,6 +163,26 @@ pub const WORKER_POLICY: &[WorkerRule] = &[
         },
         verdict: WorkerVerdict::Allow,
         why: "A step of the task's pinned skill, unchanged since it was stored.",
+    },
+    WorkerRule {
+        id: "fixture-changed",
+        when: WorkerMatch {
+            origin: Some(WorkerOrigin::FixtureStep),
+            skill_intact: Some(false),
+            ..ANY
+        },
+        verdict: WorkerVerdict::Deny,
+        why: "The staged skill files differ from the version under test.",
+    },
+    WorkerRule {
+        id: "fixture-step",
+        when: WorkerMatch {
+            origin: Some(WorkerOrigin::FixtureStep),
+            skill_intact: Some(true),
+            ..ANY
+        },
+        verdict: WorkerVerdict::Allow,
+        why: "A step of a stored skill version on one of its own fixture cases; nothing it writes leaves the workspace.",
     },
     WorkerRule {
         id: "model-command",

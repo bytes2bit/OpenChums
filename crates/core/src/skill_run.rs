@@ -331,6 +331,211 @@ pub fn session_run_mode(kind: SessionKind, task: Option<&Task>) -> RunMode {
     }
 }
 
+/// Where a version keeps its fixture cases (§9.1): `fixtures/<case>/inputs/<input>`,
+/// `fixtures/<case>/expected/<output>` and `fixtures/<case>/fixture.json`.
+pub const FIXTURES_DIR: &str = "fixtures";
+/// The file naming a case's source run.
+pub const FIXTURE_CASE_FILE: &str = "fixture.json";
+/// The audit verb of one fixture case checked against a version (ADR-0054).
+pub const FIXTURE_AUDIT_VERB: &str = "skill.fixture_checked";
+
+/// What `fixture.json` says about a case: the real run it was taken from (D-14).
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FixtureCaseInfo {
+    pub source: Text<1, 200>,
+    #[serde(default)]
+    pub description: Option<Text<0, 1000>>,
+}
+
+/// One fixture case of a version: its declared inputs and expected outputs, as version-relative paths.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FixtureCase {
+    pub name: String,
+    /// Declared input name and the version file holding it, in declared order.
+    pub inputs: Vec<(String, String)>,
+    /// Declared output name and the version file it must equal, in declared order.
+    pub expected: Vec<(String, String)>,
+}
+
+/// The version's fixture cases, sorted by name. Every case holds each declared input and expected
+/// output and its `fixture.json`, and nothing else.
+pub fn fixture_cases(
+    skill: &SkillVersion,
+    files: &[(String, Sha256)],
+) -> Result<Vec<FixtureCase>, ErrorEnvelope> {
+    let label = format!("{}@{}", skill.name, skill.version.get());
+    let mut by_case: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (path, _) in files {
+        if let Some(rest) = path.strip_prefix(&format!("{FIXTURES_DIR}/"))
+            && let Some((case, file)) = rest.split_once('/')
+        {
+            by_case.entry(case).or_default().push(file);
+        }
+    }
+    if by_case.is_empty() {
+        return Err(refuse(format!("{label} has no fixture cases.")));
+    }
+    let mut cases = vec![];
+    for (case, present) in by_case {
+        let wanted: Vec<(String, String)> = skill
+            .meta
+            .inputs
+            .iter()
+            .map(|i| (i.name.to_string(), format!("inputs/{}", i.name)))
+            .collect();
+        let expected: Vec<(String, String)> = skill
+            .meta
+            .outputs
+            .iter()
+            .map(|o| (o.name.to_string(), format!("expected/{}", o.name)))
+            .collect();
+        for (name, file) in wanted.iter().chain(&expected) {
+            if !present.contains(&file.as_str()) {
+                return Err(refuse(format!(
+                    "The fixture case \"{case}\" of {label} has no file for \"{name}\" ({file})."
+                )));
+            }
+        }
+        if !present.contains(&FIXTURE_CASE_FILE) {
+            return Err(refuse(format!(
+                "The fixture case \"{case}\" of {label} has no {FIXTURE_CASE_FILE}."
+            )));
+        }
+        if let Some(extra) = present
+            .iter()
+            .find(|f| **f != FIXTURE_CASE_FILE && !wanted.iter().chain(&expected).any(|(_, w)| w == *f))
+        {
+            return Err(refuse(format!(
+                "The fixture case \"{case}\" of {label} holds {extra}, which no declared input or output names."
+            )));
+        }
+        let at = |list: Vec<(String, String)>| {
+            list.into_iter()
+                .map(|(n, f)| (n, format!("{FIXTURES_DIR}/{case}/{f}")))
+                .collect()
+        };
+        cases.push(FixtureCase {
+            name: case.to_owned(),
+            inputs: at(wanted),
+            expected: at(expected),
+        });
+    }
+    Ok(cases)
+}
+
+/// Reads a case's `fixture.json`.
+pub fn parse_fixture_case_info(case: &str, bytes: &[u8]) -> Result<FixtureCaseInfo, ErrorEnvelope> {
+    // serde_json rejects invalid UTF-8 and unpaired surrogate escapes (D-37, ADR-0014).
+    serde_json::from_slice::<FixtureCaseInfo>(bytes)
+        .ok()
+        .ok_or_else(|| {
+            refuse(format!(
+                "The {FIXTURE_CASE_FILE} of the fixture case \"{case}\" must be {{\"source\": \"…\"}} with an optional description."
+            ))
+        })
+}
+
+/// Where a fixture input is placed for a run, relative to the workspace.
+pub fn run_input_path(run_dir: &str, input: &str) -> Option<String> {
+    safe_output_name(input).then(|| format!("{run_dir}/in/{input}"))
+}
+
+/// How one fixture case ended: each declared check's status and the comparison with the expected files.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FixtureCaseOutcome {
+    pub case: String,
+    pub source: String,
+    /// Each declared check, in declared order: `pass`, `fail` or `not_run`.
+    pub checks: Vec<(String, String)>,
+    /// `None` when the script did not complete, so nothing was compared.
+    pub expected_matched: Option<bool>,
+    /// Why the case did not pass, in plain language.
+    pub reason: Option<String>,
+}
+
+impl FixtureCaseOutcome {
+    pub fn passed(&self) -> bool {
+        self.expected_matched == Some(true) && self.checks.iter().all(|(_, s)| s == "pass")
+    }
+}
+
+fn audit_text(value: &str) -> Text<0, 512> {
+    let mut end = value.len().min(512);
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    Text::new(&value[..end]).expect("bounded text")
+}
+
+/// The refs of a `skill.fixture_checked` entry: the version (by content hash too), the case, its source,
+/// each check's status and the comparison. Audit entries hold no content (§5).
+pub fn fixture_audit_refs(
+    skill: &SkillVersion,
+    outcome: &FixtureCaseOutcome,
+    run_dir: &str,
+) -> BTreeMap<String, Text<0, 512>> {
+    let mut refs = BTreeMap::new();
+    refs.insert("chum".to_owned(), audit_text(skill.chum_id.as_str()));
+    refs.insert(
+        "skill".to_owned(),
+        audit_text(&format!("{}@{}", skill.name, skill.version.get())),
+    );
+    refs.insert("contentHash".to_owned(), audit_text(skill.content_hash.as_str()));
+    refs.insert("case".to_owned(), audit_text(&outcome.case));
+    refs.insert("source".to_owned(), audit_text(&outcome.source));
+    refs.insert("run".to_owned(), audit_text(run_dir));
+    refs.insert(
+        "expected".to_owned(),
+        audit_text(match outcome.expected_matched {
+            Some(true) => "match",
+            Some(false) => "differ",
+            None => "not_run",
+        }),
+    );
+    for (name, status) in &outcome.checks {
+        refs.insert(format!("check:{name}"), audit_text(status));
+    }
+    if let Some(r) = &outcome.reason {
+        refs.insert("reason".to_owned(), audit_text(r));
+    }
+    refs
+}
+
+/// The fixture results recorded for exactly this version (same Chum, name, version and content hash),
+/// the latest per case, from `skill.fixture_checked` entries in the order they were written.
+pub fn recorded_fixture_results(entries: &[AuditEntry], skill: &SkillVersion) -> Vec<FixtureResult> {
+    let label = format!("{}@{}", skill.name, skill.version.get());
+    let mut latest: BTreeMap<String, FixtureResult> = BTreeMap::new();
+    for e in entries.iter().filter(|e| e.what.as_str() == FIXTURE_AUDIT_VERB) {
+        let r = |k: &str| e.refs.get(k).map(|t| t.as_str());
+        if r("chum") != Some(skill.chum_id.as_str())
+            || r("skill") != Some(label.as_str())
+            || r("contentHash") != Some(skill.content_hash.as_str())
+        {
+            continue;
+        }
+        let (Some(case), Some(source)) = (r("case"), r("source")) else {
+            continue;
+        };
+        let checks = e
+            .refs
+            .iter()
+            .filter_map(|(k, v)| k.strip_prefix("check:").map(|n| (n.to_owned(), v.to_string())))
+            .collect();
+        latest.insert(
+            case.to_owned(),
+            FixtureResult {
+                case_id: case.to_owned(),
+                source_run_id: source.to_owned(),
+                checks,
+                expected_matched: r("expected") == Some("match"),
+            },
+        );
+    }
+    latest.into_values().collect()
+}
+
 #[cfg(test)]
 #[path = "skill_run_tests.rs"]
 mod tests;

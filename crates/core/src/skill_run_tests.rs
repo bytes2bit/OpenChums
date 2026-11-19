@@ -255,3 +255,128 @@ fn triggered_work_is_unattended_and_the_users_own_requests_are_attended() {
         RunMode::Unattended
     );
 }
+
+fn with_fixtures(cases: &[&str]) -> Vec<(String, Sha256)> {
+    let mut f = files();
+    for c in cases {
+        for file in ["fixture.json", "inputs/stock", "expected/report.csv"] {
+            f.push((format!("fixtures/{c}/{file}"), sha256_hex(format!("{c}/{file}"))));
+        }
+    }
+    f.sort();
+    f
+}
+
+#[test]
+fn fixture_cases_name_each_declared_input_and_expected_output() {
+    let cases = fixture_cases(&skill(spec()), &with_fixtures(&["b-day", "a-day"])).unwrap();
+    assert_eq!(cases.len(), 2);
+    assert_eq!(cases[0].name, "a-day");
+    assert_eq!(
+        cases[0].inputs,
+        [("stock".to_owned(), "fixtures/a-day/inputs/stock".to_owned())]
+    );
+    assert_eq!(
+        cases[0].expected,
+        [(
+            "report.csv".to_owned(),
+            "fixtures/a-day/expected/report.csv".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn incomplete_or_unexpected_fixture_files_are_refused() {
+    let s = skill(spec());
+    let e = fixture_cases(&s, &files()).unwrap_err();
+    assert_eq!(e.message(), "quantity-report@2 has no fixture cases.");
+    let mut missing = with_fixtures(&["a"]);
+    missing.retain(|(p, _)| p != "fixtures/a/expected/report.csv");
+    let e = fixture_cases(&s, &missing).unwrap_err();
+    assert!(
+        e.message().contains("no file for \"report.csv\""),
+        "{}",
+        e.message()
+    );
+    let mut no_source = with_fixtures(&["a"]);
+    no_source.retain(|(p, _)| p != "fixtures/a/fixture.json");
+    assert!(
+        fixture_cases(&s, &no_source)
+            .unwrap_err()
+            .message()
+            .contains("fixture.json")
+    );
+    let mut extra = with_fixtures(&["a"]);
+    extra.push(("fixtures/a/inputs/other".into(), sha256_hex("o")));
+    assert!(
+        fixture_cases(&s, &extra)
+            .unwrap_err()
+            .message()
+            .contains("inputs/other")
+    );
+}
+
+#[test]
+fn a_case_names_its_source_run() {
+    let info =
+        parse_fixture_case_info("a", br#"{"source": "run of 2026-11-17", "description": "d"}"#).unwrap();
+    assert_eq!(info.source.as_str(), "run of 2026-11-17");
+    for bad in [
+        &br#"{}"#[..],
+        br#"{"source": ""}"#,
+        br#"{"source": "x", "more": 1}"#,
+        b"\xff",
+    ] {
+        assert!(parse_fixture_case_info("a", bad).is_err());
+    }
+    assert_eq!(
+        run_input_path("skill-runs/run_1", "stock").as_deref(),
+        Some("skill-runs/run_1/in/stock")
+    );
+    assert_eq!(run_input_path("skill-runs/run_1", "../x"), None);
+}
+
+fn checked(s: &SkillVersion, case: &str, source: &str, totals: &str, matched: Option<bool>) -> AuditEntry {
+    let outcome = FixtureCaseOutcome {
+        case: case.into(),
+        source: source.into(),
+        checks: vec![
+            ("columns".into(), "pass".into()),
+            ("totals".into(), totals.into()),
+        ],
+        expected_matched: matched,
+        reason: None,
+    };
+    AuditEntry {
+        id: AuditId::new(format!("audit_{case}{totals}000000")).unwrap(),
+        at: EpochMs::new(1).unwrap(),
+        actor: AuditActor {
+            kind: AuditActorKind::Runtime,
+            id: None,
+        },
+        what: AuditVerb::new(FIXTURE_AUDIT_VERB).unwrap(),
+        refs: fixture_audit_refs(s, &outcome, "skill-runs/run_1"),
+        hashes: vec![],
+    }
+}
+
+#[test]
+fn recorded_fixture_results_are_the_latest_per_case_for_exactly_this_version() {
+    let s = skill(spec());
+    let mut other = s.clone();
+    other.content_hash = sha256_hex("other content");
+    let entries = vec![
+        checked(&s, "a", "r1", "fail", Some(false)),
+        checked(&s, "a", "r1", "pass", Some(true)),
+        checked(&s, "b", "r2", "pass", Some(false)),
+        checked(&other, "c", "r3", "pass", Some(true)),
+    ];
+    let results = recorded_fixture_results(&entries, &s);
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].case_id, "a");
+    assert_eq!(results[0].source_run_id, "r1");
+    assert_eq!(results[0].checks["totals"], "pass");
+    assert!(results[0].expected_matched);
+    assert!(!results[1].expected_matched);
+    assert_eq!(recorded_fixture_results(&entries, &other).len(), 1);
+}

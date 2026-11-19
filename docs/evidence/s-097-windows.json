@@ -1,0 +1,763 @@
+{
+  "capabilities": {
+    "cache": {
+      "appendedEffortUpdate": "unverified",
+      "explicitBreakpoints": "unverified",
+      "promptCacheKey": "supported",
+      "retention": "unverified"
+    },
+    "models": [
+      {
+        "defaultEffort": "medium",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "family": "luna",
+        "modelId": "gpt-6-luna"
+      },
+      {
+        "defaultEffort": "low",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ],
+        "family": "terra",
+        "modelId": "gpt-6.1-terra"
+      },
+      {
+        "defaultEffort": "low",
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ],
+        "family": "sol",
+        "modelId": "gpt-6.2-sol"
+      }
+    ],
+    "usageMetrics": {
+      "cacheWriteTokens": true,
+      "cachedInputTokens": true,
+      "inputTokens": true,
+      "outputTokens": true,
+      "quota": true,
+      "reasoningTokens": true
+    }
+  },
+  "failures": [],
+  "prefixEstimatedTokens": 5030,
+  "step": "S-097",
+  "summary": {
+    "boundaries": {
+      "C1": 0,
+      "D1": 3968,
+      "D2": 0,
+      "F1": 0,
+      "G1": 0
+    },
+    "cachedCounterReported": true,
+    "eligibleTurns": [
+      "A2",
+      "A3",
+      "B2",
+      "B3",
+      "D3",
+      "E1",
+      "H1"
+    ],
+    "keyAccepted": true,
+    "missedOn": [
+      "A2",
+      "A3",
+      "B2",
+      "E1",
+      "H1"
+    ],
+    "reusedOn": [
+      "B3",
+      "D3"
+    ],
+    "withKey": {
+      "B2": 0,
+      "B3": 3968,
+      "D3": 3968,
+      "E1": 0,
+      "H1": 0
+    },
+    "withoutKey": {
+      "A2": 0,
+      "A3": 0
+    }
+  },
+  "turns": [
+    {
+      "cachedTokens": 0,
+      "case": "cold, no key",
+      "correct": true,
+      "failure": null,
+      "inputTokens": 4176,
+      "keySent": false,
+      "label": "A1",
+      "latencyMs": 1072,
+      "model": {
+        "effort": "medium",
+        "family": "luna",
+        "modelId": "gpt-6-luna"
+      },
+      "session": 0,
+      "status": "completed",
+      "usage": [
+        {
+          "quota": {
+            "limits": [
+              {
+                "hasCredits": false,
+                "limitId": "codex",
+                "primary": {
+                  "resetsAt": 1795063374000,
+                  "usedPercent": 69.0,
+                  "windowMinutes": 300
+                },
+                "secondary": {
+                  "resetsAt": 1795650174000,
+                  "usedPercent": 11.0,
+                  "windowMinutes": 10080
+                }
+              }
+            ]
+          },
+          "servedModel": null,
+          "usage": {
+            "cacheWriteTokens": 0,
+            "cachedInputTokens": 0,
+            "inputTokens": 4176,
+            "outputTokens": 9,
+            "reasoningTokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "cachedTokens": 0,
+      "case": "warm append, no key",
+      "correct": true,
+      "failure": null,
+      "inputTokens": 4201,
+      "keySent": false,
+      "label": "A2",
+      "latencyMs": 978,
+      "model": {
+        "effort": "medium",
+        "family": "luna",
+        "modelId": "gpt-6-luna"
+      },
+      "session": 0,
+      "status": "completed",
+      "usage": [
+        {
+          "quota": {
+            "limits": [
+              {
+                "hasCredits": false,
+                "limitId": "codex",
+                "primary": {
+                  "resetsAt": 1795063374000,
+                  "usedPercent": 69.0,
+                  "windowMinutes": 300
+                },
+                "secondary": {
+                  "resetsAt": 1795650174000,
+                  "usedPercent": 11.0,
+                  "windowMinutes": 10080
+                }
+              }
+            ]
+          },
+          "servedModel": null,
+          "usage": {
+            "cacheWriteTokens": 0,
+            "cachedInputTokens": 0,
+            "inputTokens": 4201,
+            "outputTokens": 9,
+            "reasoningTokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "cachedTokens": 0,
+      "case": "same prefix, new continuation, no key",
+      "correct": true,
+      "failure": null,
+      "inputTokens": 4176,
+      "keySent": false,
+      "label": "A3",
+      "latencyMs": 1105,
+      "model": {
+        "effort": "medium",
+        "family": "luna",
+        "modelId": "gpt-6-luna"
+      },
+      "session": 1,
+      "status": "completed",
+      "usage": [
+        {
+          "quota": {
+            "limits": [
+              {
+                "hasCredits": false,
+                "limitId": "codex",
+                "primary": {
+                  "resetsAt": 1795063374000,
+                  "usedPercent": 69.0,
+                  "windowMinutes": 300
+                },
+                "secondary": {
+                  "resetsAt": 1795650174000,
+                  "usedPercent": 11.0,
+                  "windowMinutes": 10080
+                }
+              }
+            ]
+          },
+          "servedModel": null,
+          "usage": {
+            "cacheWriteTokens": 0,
+            "cachedInputTokens": 0,
+            "inputTokens": 4176,
+            "outputTokens": 9,
+            "reasoningTokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "cachedTokens": 0,
+      "case": "cold, with key",
+      "correct": true,
+      "failure": null,
+      "inputTokens": 4176,
+      "keySent": true,
+      "label": "B1",
+      "latencyMs": 872,
+      "model": {
+        "effort": "medium",
+        "family": "luna",
+        "modelId": "gpt-6-luna"
+      },
+      "session": 2,
+      "status": "completed",
+      "usage": [
+        {
+          "quota": {
+            "limits": [
+              {
+                "hasCredits": false,
+                "limitId": "codex",
+                "primary": {
+                  "resetsAt": 1795063374000,
+                  "usedPercent": 69.0,
+                  "windowMinutes": 300
+                },
+                "secondary": {
+                  "resetsAt": 1795650174000,
+                  "usedPercent": 11.0,
+                  "windowMinutes": 10080
+                }
+              }
+            ]
+          },
+          "servedModel": null,
+          "usage": {
+            "cacheWriteTokens": 0,
+            "cachedInputTokens": 0,
+            "inputTokens": 4176,
+            "outputTokens": 8,
+            "reasoningTokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "cachedTokens": 0,
+      "case": "warm append, with key",
+      "correct": true,
+      "failure": null,
+      "inputTokens": 4200,
+      "keySent": true,
+      "label": "B2",
+      "latencyMs": 1140,
+      "model": {
+        "effort": "medium",
+        "family": "luna",
+        "modelId": "gpt-6-luna"
+      },
+      "session": 2,
+      "status": "completed",
+      "usage": [
+        {
+          "quota": {
+            "limits": [
+              {
+                "hasCredits": false,
+                "limitId": "codex",
+                "primary": {
+                  "resetsAt": 1795063374000,
+                  "usedPercent": 69.0,
+                  "windowMinutes": 300
+                },
+                "secondary": {
+                  "resetsAt": 1795650174000,
+                  "usedPercent": 11.0,
+                  "windowMinutes": 10080
+                }
+              }
+            ]
+          },
+          "servedModel": null,
+          "usage": {
+            "cacheWriteTokens": 0,
+            "cachedInputTokens": 0,
+            "inputTokens": 4200,
+            "outputTokens": 9,
+            "reasoningTokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "cachedTokens": 3968,
+      "case": "changed suffix, with key",
+      "correct": true,
+      "failure": null,
+      "inputTokens": 4370,
+      "keySent": true,
+      "label": "B3",
+      "latencyMs": 889,
+      "model": {
+        "effort": "medium",
+        "family": "luna",
+        "modelId": "gpt-6-luna"
+      },
+      "session": 2,
+      "status": "completed",
+      "usage": [
+        {
+          "quota": {
+            "limits": [
+              {
+                "hasCredits": false,
+                "limitId": "codex",
+                "primary": {
+                  "resetsAt": 1795063374000,
+                  "usedPercent": 70.0,
+                  "windowMinutes": 300
+                },
+                "secondary": {
+                  "resetsAt": 1795650174000,
+                  "usedPercent": 11.0,
+                  "windowMinutes": 10080
+                }
+              }
+            ]
+          },
+          "servedModel": null,
+          "usage": {
+            "cacheWriteTokens": 0,
+            "cachedInputTokens": 3968,
+            "inputTokens": 4370,
+            "outputTokens": 7,
+            "reasoningTokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "cachedTokens": 0,
+      "case": "effort raised to high",
+      "correct": true,
+      "failure": null,
+      "inputTokens": 4393,
+      "keySent": true,
+      "label": "C1",
+      "latencyMs": 985,
+      "model": {
+        "effort": "high",
+        "family": "luna",
+        "modelId": "gpt-6-luna"
+      },
+      "session": 2,
+      "status": "completed",
+      "usage": [
+        {
+          "quota": {
+            "limits": [
+              {
+                "hasCredits": false,
+                "limitId": "codex",
+                "primary": {
+                  "resetsAt": 1795063374000,
+                  "usedPercent": 70.0,
+                  "windowMinutes": 300
+                },
+                "secondary": {
+                  "resetsAt": 1795650174000,
+                  "usedPercent": 11.0,
+                  "windowMinutes": 10080
+                }
+              }
+            ]
+          },
+          "servedModel": null,
+          "usage": {
+            "cacheWriteTokens": 0,
+            "cachedInputTokens": 0,
+            "inputTokens": 4393,
+            "outputTokens": 9,
+            "reasoningTokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "cachedTokens": 3968,
+      "case": "delegation to Terra",
+      "correct": true,
+      "failure": null,
+      "inputTokens": 4176,
+      "keySent": true,
+      "label": "D1",
+      "latencyMs": 1642,
+      "model": {
+        "effort": "medium",
+        "family": "terra",
+        "modelId": "gpt-6.1-terra"
+      },
+      "session": 2,
+      "status": "completed",
+      "usage": [
+        {
+          "quota": {
+            "limits": [
+              {
+                "hasCredits": false,
+                "limitId": "codex",
+                "primary": {
+                  "resetsAt": 1795063374000,
+                  "usedPercent": 70.0,
+                  "windowMinutes": 300
+                },
+                "secondary": {
+                  "resetsAt": 1795650174000,
+                  "usedPercent": 11.0,
+                  "windowMinutes": 10080
+                }
+              }
+            ]
+          },
+          "servedModel": null,
+          "usage": {
+            "cacheWriteTokens": 0,
+            "cachedInputTokens": 3968,
+            "inputTokens": 4176,
+            "outputTokens": 8,
+            "reasoningTokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "cachedTokens": 0,
+      "case": "delegation to Sol",
+      "correct": true,
+      "failure": null,
+      "inputTokens": 4176,
+      "keySent": true,
+      "label": "D2",
+      "latencyMs": 1435,
+      "model": {
+        "effort": "medium",
+        "family": "sol",
+        "modelId": "gpt-6.2-sol"
+      },
+      "session": 2,
+      "status": "completed",
+      "usage": [
+        {
+          "quota": {
+            "limits": [
+              {
+                "hasCredits": false,
+                "limitId": "codex",
+                "primary": {
+                  "resetsAt": 1795063374000,
+                  "usedPercent": 70.0,
+                  "windowMinutes": 300
+                },
+                "secondary": {
+                  "resetsAt": 1795650174000,
+                  "usedPercent": 11.0,
+                  "windowMinutes": 10080
+                }
+              }
+            ]
+          },
+          "servedModel": null,
+          "usage": {
+            "cacheWriteTokens": 0,
+            "cachedInputTokens": 0,
+            "inputTokens": 4176,
+            "outputTokens": 8,
+            "reasoningTokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "cachedTokens": 3968,
+      "case": "return to base",
+      "correct": true,
+      "failure": null,
+      "inputTokens": 4418,
+      "keySent": true,
+      "label": "D3",
+      "latencyMs": 1103,
+      "model": {
+        "effort": "medium",
+        "family": "luna",
+        "modelId": "gpt-6-luna"
+      },
+      "session": 2,
+      "status": "completed",
+      "usage": [
+        {
+          "quota": {
+            "limits": [
+              {
+                "hasCredits": false,
+                "limitId": "codex",
+                "primary": {
+                  "resetsAt": 1795063374000,
+                  "usedPercent": 70.0,
+                  "windowMinutes": 300
+                },
+                "secondary": {
+                  "resetsAt": 1795650174000,
+                  "usedPercent": 11.0,
+                  "windowMinutes": 10080
+                }
+              }
+            ]
+          },
+          "servedModel": null,
+          "usage": {
+            "cacheWriteTokens": 0,
+            "cachedInputTokens": 3968,
+            "inputTokens": 4418,
+            "outputTokens": 8,
+            "reasoningTokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "cachedTokens": 0,
+      "case": "rotation: same prefix and key, fresh history",
+      "correct": true,
+      "failure": null,
+      "inputTokens": 4176,
+      "keySent": true,
+      "label": "E1",
+      "latencyMs": 1615,
+      "model": {
+        "effort": "medium",
+        "family": "luna",
+        "modelId": "gpt-6-luna"
+      },
+      "session": 3,
+      "status": "completed",
+      "usage": [
+        {
+          "quota": {
+            "limits": [
+              {
+                "hasCredits": false,
+                "limitId": "codex",
+                "primary": {
+                  "resetsAt": 1795063374000,
+                  "usedPercent": 70.0,
+                  "windowMinutes": 300
+                },
+                "secondary": {
+                  "resetsAt": 1795650174000,
+                  "usedPercent": 11.0,
+                  "windowMinutes": 10080
+                }
+              }
+            ]
+          },
+          "servedModel": null,
+          "usage": {
+            "cacheWriteTokens": 0,
+            "cachedInputTokens": 0,
+            "inputTokens": 4176,
+            "outputTokens": 8,
+            "reasoningTokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "cachedTokens": 0,
+      "case": "changed prefix",
+      "correct": true,
+      "failure": null,
+      "inputTokens": 4176,
+      "keySent": true,
+      "label": "F1",
+      "latencyMs": 1054,
+      "model": {
+        "effort": "medium",
+        "family": "luna",
+        "modelId": "gpt-6-luna"
+      },
+      "session": 4,
+      "status": "completed",
+      "usage": [
+        {
+          "quota": {
+            "limits": [
+              {
+                "hasCredits": false,
+                "limitId": "codex",
+                "primary": {
+                  "resetsAt": 1795063374000,
+                  "usedPercent": 70.0,
+                  "windowMinutes": 300
+                },
+                "secondary": {
+                  "resetsAt": 1795650174000,
+                  "usedPercent": 11.0,
+                  "windowMinutes": 10080
+                }
+              }
+            ]
+          },
+          "servedModel": null,
+          "usage": {
+            "cacheWriteTokens": 0,
+            "cachedInputTokens": 0,
+            "inputTokens": 4176,
+            "outputTokens": 7,
+            "reasoningTokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "cachedTokens": 0,
+      "case": "changed tool surface",
+      "correct": true,
+      "failure": null,
+      "inputTokens": 4194,
+      "keySent": true,
+      "label": "G1",
+      "latencyMs": 1158,
+      "model": {
+        "effort": "medium",
+        "family": "luna",
+        "modelId": "gpt-6-luna"
+      },
+      "session": 5,
+      "status": "completed",
+      "usage": [
+        {
+          "quota": {
+            "limits": [
+              {
+                "hasCredits": false,
+                "limitId": "codex",
+                "primary": {
+                  "resetsAt": 1795063374000,
+                  "usedPercent": 70.0,
+                  "windowMinutes": 300
+                },
+                "secondary": {
+                  "resetsAt": 1795650174000,
+                  "usedPercent": 11.0,
+                  "windowMinutes": 10080
+                }
+              }
+            ]
+          },
+          "servedModel": null,
+          "usage": {
+            "cacheWriteTokens": 0,
+            "cachedInputTokens": 0,
+            "inputTokens": 4194,
+            "outputTokens": 8,
+            "reasoningTokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "cachedTokens": 0,
+      "case": "same prefix and key, fresh history, again",
+      "correct": true,
+      "failure": null,
+      "inputTokens": 4176,
+      "keySent": true,
+      "label": "H1",
+      "latencyMs": 1068,
+      "model": {
+        "effort": "medium",
+        "family": "luna",
+        "modelId": "gpt-6-luna"
+      },
+      "session": 6,
+      "status": "completed",
+      "usage": [
+        {
+          "quota": {
+            "limits": [
+              {
+                "hasCredits": false,
+                "limitId": "codex",
+                "primary": {
+                  "resetsAt": 1795063374000,
+                  "usedPercent": 70.0,
+                  "windowMinutes": 300
+                },
+                "secondary": {
+                  "resetsAt": 1795650174000,
+                  "usedPercent": 11.0,
+                  "windowMinutes": 10080
+                }
+              }
+            ]
+          },
+          "servedModel": null,
+          "usage": {
+            "cacheWriteTokens": 0,
+            "cachedInputTokens": 0,
+            "inputTokens": 4176,
+            "outputTokens": 8,
+            "reasoningTokens": 0
+          }
+        }
+      ]
+    }
+  ]
+}

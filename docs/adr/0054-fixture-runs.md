@@ -41,6 +41,6 @@ The rows before them still apply: paused, outside the workspace, budget. Fixture
 ## Consequences
 
 - `skill.confirm` can verify a version once its cases passed on three distinct sources and the user confirms.
-- Synthetic fixtures name a synthetic source. They satisfy the gate's shape but are not real runs. S-105 replaces them with cases from real runs (D-21, D-22).
+- Synthetic fixtures name a synthetic source and exercise the readiness path in tests. Evidence for verifying a deployed skill comes from distinct real runs (§9.2, ADR-0057).
 - No client method starts a fixture check yet. The publish flow (S-113) runs it from the learning session, and the daemon exposes the runner (`Daemon::skill_runner`) to tests and embedders.
 - A re-run after a fix replaces each case's earlier result. A new version starts with no results, because the content hash differs.

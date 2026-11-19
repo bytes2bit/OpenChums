@@ -225,11 +225,13 @@ Source inspection/extraction feasibility may run earlier as a bounded spike, but
 | ID | Step | Done when | Spec |
 | --- | --- | --- | --- |
 | S-100 | Skill runner: execute skill scripts in the task workspace with declared inputs and outputs, run checks, record provenance. | A failing check stops the task with a plain-language reason. | §9.1, INV-12 |
-| S-101 | `skills/example-quantity-report`: a complete example skill with a stand-in transformation script and three synthetic fixture cases. | Its checks pass on all fixtures. | §14.1 |
+| S-101 | `skills/example-quantity-report`: a complete example skill with a deterministic transformation script and three synthetic fixture cases. | Its checks pass on all fixtures. | §14.1 |
 | S-102 | Wire the attended flow: the user asks for the report in `openchums chat`; the Chum checks inputs, runs the skill, presents the result, proposes each external action separately. | End-to-end test with the fake engine. | §14.1 |
 | S-103 | Morning briefing task, with forecasts and observations labelled. | Briefing test asserts the labels. | §14.2 |
-| S-104 | Scenarios SC-14 and SC-15. | Pass. **M5 with synthetic data.** | §16 |
-| S-105 🔒 | Replace the stand-in script with the owner's real algorithm and add fixtures from real runs. Blocked on the algorithm, sample files and D-22. Fallback: none; record as blocked. | Real fixtures pass. **M5.** | D-21, D-22 |
+| S-104 | Scenarios SC-14 and SC-15 using the synthetic report fixtures. | Both pass. | §16 |
+| S-105 | Record M5 acceptance using the synthetic example. | The attended CLI test and SC-14/SC-15 pass. The progress log records the tested platform and any pending native verification. | D-21, §16, ADR-0057 |
+
+The user's real report is an optional deployment through learning or skill import (M6), with authorized connectors as needed. Use of employer data remains subject to D-22.
 
 ### Phase 10 — Learning and concurrent work → **M6**
 
@@ -275,7 +277,7 @@ Do not start this phase's implementation steps until their gate is recorded as r
 | M2 | S-070 – S-078 | SC-04 – SC-11 |
 | M3 | S-080 – S-085; routing/cache primitives S-024/S-025 | SC-27, SC-28, SC-31; SC-06 and auth/model access live |
 | M4 | S-090 – S-097 | SC-12, SC-13, SC-24, SC-29, SC-30; cache replay live |
-| M5 | S-100 – S-105 | SC-14, SC-15 |
+| M5 | S-100 – S-105 | SC-14, SC-15 and the attended CLI test, using synthetic data |
 | M6 | S-110 – S-114 | SC-16 – SC-20 |
 | M7 | S-120 – S-126 | SC-21 – SC-23, SC-32 |
 | M8 | S-130 – S-134 | SC-25, SC-26 |
@@ -288,10 +290,11 @@ Offline memory/context/accounting work in Phase 8 can proceed against the fake e
 | --- | --- | --- |
 | Before first public push | Distribution/licence choice for OpenChums-authored code; preserve upstream licence/notices from extraction onward | D-28 |
 | S-080, S-085, S-097 | Reference deployment OS; owner signs in to an eligible ChatGPT test account through the protected auth flow for live harness/cache checks | D-27, D-33–D-35 |
-| S-105 | The existing algorithm, sample input and output files, and employer clearance for real data | D-21, D-22 |
 | S-125 | Gmail or Outlook, and account type | D-26 |
 | S-131 | SAP environment details | D-23 |
 | S-133 | The original attachment `Dots Remake (chamchoma).md` | D-30, D-31 |
+
+An optional real company workflow needs the user's procedure or examples and employer clearance for the data and inference option (D-22).
 
 ---
 

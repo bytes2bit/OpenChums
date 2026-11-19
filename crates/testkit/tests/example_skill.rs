@@ -1,8 +1,7 @@
 //! The example skill `skills/example-quantity-report` (PLAN S-101, SPEC §14.1): its package is complete,
 //! and on Unix its real scripts pass every declared check on all three fixture cases, produce the
 //! expected report as a task, and stop a task with a plain-language reason on bad input (INV-12,
-//! ADR-0053, ADR-0054). The scripts are POSIX `sh` and `awk`, a stand-in for the owner's algorithm
-//! (S-105).
+//! ADR-0053, ADR-0054). The synthetic example uses POSIX `sh` and `awk`.
 use openchums_core::*;
 use openchums_protocol::*;
 use openchums_testkit::*;

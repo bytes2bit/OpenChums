@@ -415,12 +415,12 @@ skills/<name>/<version>/
   skill.meta.json    inputs, outputs, checks, needed tools, status history, provenance, run
   scripts/           deterministic steps
   templates/
-  fixtures/<case>/   inputs/ and expected/ from real runs
+  fixtures/<case>/   inputs/ and expected/
 ```
 
 `SKILL.md` stays in the standard format so skills remain portable. OpenChums metadata lives beside it. Versions are immutable and content-hashed.
 
-`[DEFAULT]` (ADR-0054): a fixture case holds `inputs/<input>` for each declared input, `expected/<output>` for each declared output, and `fixture.json` naming the real run it came from (`source`). The runtime runs the version's steps on each case and records the checks' results and whether every output equals its expected file.
+`[DEFAULT]` (ADR-0054): a fixture case holds `inputs/<input>` for each declared input, `expected/<output>` for each declared output, and `fixture.json` naming its source run (`source`). The runtime runs the version's steps on each case and records the checks' results and whether every output equals its expected file. Synthetic cases exercise this path in development. A deployed skill needs evidence from real runs to reach `verified` (§9.2).
 
 `[DEFAULT]` (ADR-0053): `run` names the script's command and one command per declared check, each running `before` or `after` the script. Arguments name the staged version, the run's folder and the declared inputs and outputs by placeholder. The content hash covers `run`. The runtime runs the task's pinned version step by step in sandboxed workers, as the worker-run policy allows (ADR-0052). A failing step stops the task with a plain-language reason. Outputs are stored as artifacts with their provenance (§14.1 step 7).
 
@@ -681,12 +681,14 @@ Select a Chum; see what it is doing; speak or type; invoke frequent requests; vi
 
 The reference user is the owner's father, a warehouse supervisor who processes spreadsheets and exchanges work email. The owner has an existing algorithm that turns certain input spreadsheets into the required output spreadsheets. The example steers the design; nothing in the core is warehouse-specific. `[OWNER]`
 
+`[DEFAULT]` (ADR-0057): M5 exercises the attended workflow with a synthetic example skill and known outputs. For an optional real deployment, the Chum learns or imports the user's procedure as its own skill (§9.4) and uses any connectors the user has authorized (§11). Use of real company inputs or examples is gated by D-22 (§14.4).
+
 ### 14.1 Daily quantity report (first end-to-end deliverable, D-21)
 
 1. The user says "let's do today's quantity report", or a schedule fires.
 2. The Chum recognizes the skill and states what it needs: "Put the input files in the usual folder", or stages them itself if it has read access.
 3. Preconditions are checked by script: files present, expected sheets and columns, date range matches today's period.
-4. The existing algorithm runs as a skill script inside the task workspace (INV-12).
+4. The pinned skill's deterministic script runs inside the task workspace (INV-12).
 5. Output checks run: totals reconcile with inputs, no invalid values, period correct.
 6. The Chum presents the result with any anomalies, and proposes the external actions separately: save to the output folder; create an email draft; send. Each follows §10.
 7. Provenance is recorded: input hashes, script hash, skill version, output hash.
@@ -714,7 +716,7 @@ A skill does not create access. A server-hosted runtime reaches SAP only through
 
 ### 14.4 Data governance `[OPEN]` (D-22)
 
-v0.2 did not address this, and it gates the reference deployment. The reference user handles **employer** mail and SAP data. Running it through a personal assistant sends that data to a model provider. Before any real company data is used, the employer's IT and data-handling rules must permit it, or the deployment must use an inference option the employer accepts. Development and tests use synthetic fixtures only.
+This decision gates any deployment that uses real company data, including teaching a skill with company examples. The reference user handles **employer** mail and SAP data. Running it through a personal assistant sends that data to a model provider. Before any real company data is used, the employer's IT and data-handling rules must permit it, or the deployment must use an inference option the employer accepts. Development and tests use synthetic fixtures only.
 
 ---
 
@@ -794,12 +796,12 @@ Each scenario has an offline test using the fake engine/connectors or local buil
 | M2 | Enforcement and control: gateway, policy, grants, Client API, CLI | SC-04 to SC-11 |
 | M3 | Extracted Codex harness with ChatGPT auth, dynamic models and usage telemetry | E1–E6 contract suite; SC-27, SC-28, SC-31; SC-06 and auth smoke live |
 | M4 | Memory, bounded context and measured OpenAI-tuned caching | SC-12, SC-13, SC-24, SC-29, SC-30; subscription cache evidence and metric limits recorded |
-| M5 | **First deliverable**: daily quantity report from files, attended, via CLI | SC-14, SC-15 |
+| M5 | Attended report workflow from synthetic files via CLI | SC-14, SC-15 and the attended CLI test |
 | M6 | Learning and concurrent work | SC-16 to SC-20 |
 | M7 | Standard MCP compatibility, optional connector SDK; mail, calendar and notification connectors | SC-21 to SC-23, SC-32 |
 | M8 | Device agents; SAP if feasible; rich clients | SC-25, SC-26 |
 
-The order differs from v0.2 on purpose. Enforcement (M2) comes before the real engine (M3), so the model never runs in a system that cannot yet contain it. A working responsibility (M5) comes before learning, connectors and interface polish.
+The order differs from v0.2 on purpose. Enforcement (M2) comes before the real engine (M3), so the model never runs in a system that cannot yet contain it. The synthetic reference workflow (M5) comes before learning, real mail and calendar connectors, and interface polish.
 
 ---
 
@@ -841,13 +843,13 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 | D-18 | `[DEFAULT]` | 90-day transcript retention; outputs and provenance kept; immediate user deletion. | M4 |
 | D-19 | `[DEFAULT]` | Chums are fully isolated from each other; sharing is explicit. | M4 |
 | D-20 | `[DEFAULT]` | Numeric defaults: 6,000-token assembled context packet; 10% routine token-use drift target for equivalent routes/inputs; 24-hour approval expiry; 90-day grant expiry. Full request budgets and cold/warm results are tracked separately. | Tuned by measurement |
-| D-21 | `[DEFAULT]` | First end-to-end deliverable is the daily quantity report from files, attended, through the CLI. | M5 |
+| D-21 | `[DEFAULT]` | First end-to-end deliverable is the attended report workflow from synthetic files through the CLI (ADR-0057). | M5 |
 
 ### Open
 
 | ID | Question | Blocks |
 | --- | --- | --- |
-| D-22 | Does the employer permit this use of company mail and SAP data, and with which inference option? | Any real data; M5 with real files |
+| D-22 | Does the employer permit this use of company data, and with which inference option? | Use of real company data, including teaching and any reference deployment |
 | D-23 | Which SAP interface and access methods exist? | SAP work in M8 |
 | D-24 | Quiet hours, alert priority, and whether approvals can be given from notification channels | Notification connector polish in M7 |
 | D-25 | Container isolation for untrusted connector code | Third-party connector distribution |

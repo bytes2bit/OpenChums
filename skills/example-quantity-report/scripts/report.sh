@@ -1,6 +1,6 @@
 #!/bin/sh
-# Stand-in for the owner's algorithm (S-105). From the movements ($1) of the day in the period file ($2),
-# writes each item's totals in, out and net to the report ($3) and the day's anomalies to $4.
+# From the movements ($1) of the day in the period file ($2), write each item's totals in, out and net
+# to the report ($3) and the day's anomalies to $4.
 set -eu
 LC_ALL=C
 export LC_ALL

@@ -5,8 +5,8 @@ description: Daily quantity report. Totals each item's quantities in and out for
 
 # Daily quantity report
 
-This is the example skill for the reference workflow (SPEC §14.1). Its script is a stand-in for the
-owner's own algorithm, which replaces it later. The fixtures are synthetic.
+This example skill exercises the reference workflow (SPEC §14.1) with synthetic fixtures and a
+deterministic report script.
 
 ## What it needs
 

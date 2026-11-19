@@ -32,4 +32,4 @@ The task brief shows the request as the task's scope. A task carries no authorit
 - The attended flow runs on the existing coordinator, gateway, policy and approval paths. Nothing in it is specific to the example skill.
 - The model passes the report's bytes into the save and the draft. The approval card shows those exact bytes and the approval binds to their hash, but the action does not record which artifact they came from. A gateway that resolves artifact references in arguments is left open.
 - `openchums chat` prints the conversation's reply ("started the report as a task"). The task's presentation reaches the user through the history and the approval cards, not through the `chat` command's wait.
-- The example skill's scripts need POSIX `sh` and `awk`, so the end-to-end test runs on Unix only. S-105 replaces the stand-in and must choose an interpreter each reference OS's worker provides.
+- The example skill's scripts need POSIX `sh` and `awk`, so this CLI test runs on Unix. See the progress log for the separate Windows M5 verification.

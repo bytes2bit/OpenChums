@@ -68,3 +68,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0060](0060-artifact-references-in-action-arguments.md) Artifact references in action arguments | §10.4, §10.5, §14.1, INV-03, INV-12 / S-102j | Default |
 | [0061](0061-learning-session-entry.md) Learning session entry and consent | D-15, §7.3, §9.3, INV-07, INV-15, INV-18 / S-110 | Default |
 | [0062](0062-lesson-owned-drafts.md) Lesson-owned drafts | §7.1, §9.4, INV-10 / S-111 | Default |
+| [0063](0063-targeted-corrections.md) Targeted corrections | D-16, §9.5, INV-10, INV-11 / S-112 | Default |

@@ -294,7 +294,11 @@ pub fn session_context_packet(c: &SessionContext<'_>, budgets: ContextBudgets) -
         objective: t.title.to_string(),
         state: enum_name(&t.state),
         // The user's request for a task started from a conversation (ADR-0055).
-        scope: crate::task_request(t).map(str::to_owned),
+        scope: match (crate::task_request(t), crate::task_correction_note(t)) {
+            (Some(request), Some(note)) => Some(format!("{request}\n\n{note}")),
+            (None, Some(note)) => Some(note),
+            (request, None) => request.map(str::to_owned),
+        },
         // The user's own words from the turn that started it (S-102b).
         user_words: crate::task_user_words(t)
             .into_iter()

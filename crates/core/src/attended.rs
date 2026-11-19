@@ -103,6 +103,63 @@ pub fn task_outcome_note(before: &Task, after: &Task) -> Option<String> {
     })
 }
 
+const TASK_CORRECTIONS_KEY: &str = "corrections";
+const MAX_TASK_CORRECTIONS: usize = 8;
+
+/// The user's task-only exceptions, separate from the version's instructions.
+pub fn task_corrections(task: &Task) -> Vec<TaskUserWords> {
+    task.input
+        .as_ref()
+        .and_then(|i| i.get(TASK_CORRECTIONS_KEY))
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|w| {
+            Some(TaskUserWords {
+                message_id: w.get("messageId")?.as_str()?.to_owned(),
+                text: w.get("text")?.as_str()?.to_owned(),
+            })
+        })
+        .collect()
+}
+
+pub fn add_task_correction(task: &mut Task, message: &Message, now: EpochMs) -> PortResult<()> {
+    let input = task.input.get_or_insert_with(JsonObject::new);
+    let corrections = input
+        .entry(TASK_CORRECTIONS_KEY.to_owned())
+        .or_insert_with(|| json!([]));
+    let Some(corrections) = corrections.as_array_mut() else {
+        return Err(
+            ErrorEnvelope::new(ErrorCode::Conflict, "The task's corrections could not be read.")
+                .expect("plain message"),
+        );
+    };
+    if corrections.len() >= MAX_TASK_CORRECTIONS {
+        return Err(ErrorEnvelope::new(
+            ErrorCode::ResourceExhausted,
+            "This task already has eight corrections.",
+        )
+        .expect("plain message"));
+    }
+    corrections.push(json!({"messageId": message.id, "text": message_text(message)}));
+    task.updated_at = now;
+    Ok(())
+}
+
+pub fn task_correction_note(task: &Task) -> Option<String> {
+    let corrections = task_corrections(task);
+    (!corrections.is_empty()).then(|| {
+        format!(
+            "User corrections for this task only:\n{}",
+            corrections
+                .iter()
+                .map(|w| w.text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    })
+}
+
 /// The request a task carries in its input, if any.
 pub fn task_request(task: &Task) -> Option<&str> {
     task.input

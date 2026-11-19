@@ -518,7 +518,12 @@ impl Coordinator {
         let prompt = if resumed {
             let actions = self.task_actions(&task)?;
             let results = self.action_results(&task, &session, &actions)?;
-            task_resume_prompt(&pending, &actions, &results)
+            let mut prompt = task_resume_prompt(&pending, &actions, &results);
+            if let Some(note) = task_correction_note(&task) {
+                prompt.push_str("\n\n");
+                prompt.push_str(&note);
+            }
+            prompt
         } else {
             TASK_START_PROMPT.to_owned()
         };

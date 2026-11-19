@@ -181,3 +181,179 @@ async fn s_111_only_the_owning_learning_session_can_run_its_visible_draft() {
     c.close().await;
     local.stop().await;
 }
+
+fn install_report(local: &Local, chum: &ChumId, status: SkillStatus) -> SkillVersion {
+    let package = draft();
+    let meta: SkillMeta = serde_json::from_value(json!({
+        "description": package["description"], "inputs": package["inputs"], "outputs": package["outputs"],
+        "checks": package["checks"], "neededTools": package["neededTools"], "run": package["run"],
+        "statusHistory": [], "provenance": []
+    }))
+    .unwrap();
+    let mut files: std::collections::BTreeMap<_, _> = package["files"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(path, value)| (path.clone(), value.as_str().unwrap().as_bytes().to_vec()))
+        .collect();
+    files.insert("SKILL.md".into(), b"---\nname: quantity-report\ndescription: Report the supplied quantity.\n---\n\nUse the quantity file.\n".to_vec());
+    let skill = SkillVersion {
+        chum_id: chum.clone(),
+        name: SkillName::new("quantity-report").unwrap(),
+        version: PositiveInt::new(1).unwrap(),
+        content_hash: openchums_store::skill_content_hash(&meta, &files).unwrap(),
+        status,
+        meta,
+        created_at: local.clock.now(),
+    };
+    local.daemon.repos.skills.put(&skill, &files).unwrap();
+    skill
+}
+
+async fn correct(
+    c: &Client,
+    chum: &ChumId,
+    target: CorrectionTarget,
+    text: &str,
+    scope: Option<CorrectionScope>,
+) -> ConversationSent {
+    c.call::<ConversationCorrect>(ConversationCorrectParams {
+        chum_id: chum.clone(),
+        target,
+        text: Text::new(text).unwrap(),
+        scope,
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn s_112_corrections_are_scoped_by_runtime_and_keep_existing_pins() {
+    use openchums_core::{message_text, plan_session, task_corrections};
+    let local = local_daemon(|_| {}).await;
+    let c = local.sdk().await;
+    let chum = create(&c, "Ledger").await;
+    let skill = install_report(&local, &chum, SkillStatus::Verified);
+    let pin = SkillPin {
+        name: skill.name.clone(),
+        version: skill.version,
+    };
+    let now = local.clock.now();
+    let id = TaskId::new("task_corret").unwrap();
+    let session_id = SessionId::new("ses_corret").unwrap();
+    let task: Task = serde_json::from_value(json!({
+        "id":id, "chumId":chum, "title":"Daily report", "idempotencyKey":"correction-test", "state":"waiting_input",
+        "skillPin":pin, "ownerSessionId":session_id, "leases":[], "budget":{}, "routePolicy":{},
+        "createdAt":now, "updatedAt":now,
+    })).unwrap();
+    let session = plan_session(session_id, &chum, SessionKind::Task, Some(&task), None, now);
+    local.daemon.repos.tasks.insert_if_new(&task).unwrap();
+    local.daemon.repos.sessions.insert(&session).unwrap();
+    let target = CorrectionTarget::Task { task_id: id.clone() };
+    let unclear = correct(&c, &chum, target.clone(), "Use cases instead of items.", None).await;
+    assert_eq!(
+        message_text(&unclear.reply.unwrap()),
+        "Should that apply this time only, or every time?"
+    );
+    assert_eq!(local.daemon.repos.tasks.get(&id).unwrap().unwrap(), task);
+    assert_eq!(
+        local.daemon.repos.skills.list(&chum, None).unwrap(),
+        vec![skill.clone()]
+    );
+
+    let one_off = c
+        .call::<ConversationSend>(ConversationSendParams {
+            chum_id: chum.clone(),
+            task_id: Some(id.clone()),
+            text: Text::new("Only for today, show cases.").unwrap(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(one_off.route, ConversationRoute::Task);
+    assert_eq!(one_off.session_id, session.id);
+    let current = local.daemon.repos.tasks.get(&id).unwrap().unwrap();
+    assert_eq!(current.skill_pin.as_ref(), Some(&pin));
+    assert_eq!(task_corrections(&current)[0].text, "Only for today, show cases.");
+    assert_eq!(
+        task_corrections(&current)[0].message_id,
+        one_off.message.id.to_string()
+    );
+
+    let revised = correct(
+        &c,
+        &chum,
+        target,
+        "Use cases instead of items.",
+        Some(CorrectionScope::Standing),
+    )
+    .await;
+    let versions = c
+        .call::<SkillListMethod>(SkillListParams {
+            chum_id: chum.clone(),
+            name: None,
+        })
+        .await
+        .unwrap()
+        .skills;
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[0], skill);
+    assert_eq!(versions[1].status, SkillStatus::Draft);
+    assert_ne!(versions[1].content_hash, versions[0].content_hash);
+    assert_eq!(
+        versions[1].meta.provenance[0].r#ref.as_str(),
+        revised.session_id.as_str()
+    );
+    let detail = c
+        .call::<SkillInspect>(SkillRef {
+            chum_id: chum.clone(),
+            name: skill.name,
+            version: versions[1].version,
+        })
+        .await
+        .unwrap();
+    assert!(
+        detail
+            .instructions
+            .as_str()
+            .contains("Use cases instead of items.")
+    );
+    assert!(!detail.instructions.as_str().contains("Only for today"));
+    assert_eq!(
+        local.daemon.repos.tasks.get(&id).unwrap().unwrap().skill_pin,
+        Some(pin)
+    );
+
+    let subject_key = SubjectKey::new("report.display").unwrap();
+    let preference = CorrectionTarget::Preference {
+        subject_key: subject_key.clone(),
+    };
+    let first = correct(&c, &chum, preference.clone(), "I like tables.", None).await;
+    assert_eq!(
+        message_text(&first.reply.unwrap()),
+        "I'll remember that preference."
+    );
+    let memory = local
+        .daemon
+        .repos
+        .memories
+        .active_for(&chum, subject_key.as_str())
+        .unwrap()
+        .unwrap();
+    assert_eq!(memory.kind, MemoryKind::Preference);
+    assert_eq!(memory.epistemic, EpistemicLabel::UserStated);
+    assert_eq!(memory.provenance[0].r#ref.as_str(), first.message.id.as_str());
+    correct(&c, &chum, preference, "I prefer plain text.", None).await;
+    assert!(
+        local
+            .daemon
+            .repos
+            .memories
+            .get(&memory.id)
+            .unwrap()
+            .unwrap()
+            .superseded_by
+            .is_some()
+    );
+    c.close().await;
+    local.stop().await;
+}

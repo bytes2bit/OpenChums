@@ -407,6 +407,37 @@ record!(ConversationSendParams, ConversationSendParamsWire, |_:&ConversationSend
     #[schemars(with="TaskId")]
     task_id:Option<TaskId>,
 });
+/// The target the user selected for a correction (SPEC §9.5).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum CorrectionTarget {
+    Task { task_id: TaskId },
+    Skill { skill: SkillPin },
+    Preference { subject_key: SubjectKey },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CorrectionScope {
+    Once,
+    Standing,
+}
+
+record!(ConversationCorrectParams, ConversationCorrectParamsWire, |_:&ConversationCorrectParams| Ok(()), {
+    chum_id:ChumId,
+    target:CorrectionTarget,
+    text:Text<1,1000>,
+    /// The user's explicit choice, including after a clarification question.
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="CorrectionScope")]
+    scope:Option<CorrectionScope>,
+});
+
 record!(ConversationSent, ConversationSentWire, |_:&ConversationSent| Ok(()), {
     /// The stored user message.
     message:Message,
@@ -735,6 +766,8 @@ client_methods! {
     /// Send the user's message: status questions are answered from the store, lesson requests park or
     /// resume learning, an answer with `taskId` resumes that task, everything else goes to the foreground session.
     ConversationSend = "conversation.send" (ConversationSendParams) -> ConversationSent;
+    /// Apply a correction to a task, skill or preference, or ask the user to choose its scope.
+    ConversationCorrect = "conversation.correct" (ConversationCorrectParams) -> ConversationSent;
     /// A Chum's messages across all its sessions, oldest first, after a sequence number.
     ConversationHistoryMethod = "conversation.history" (ConversationHistoryParams) -> ConversationHistory;
     /// Resume a parked session and make it the foreground session.

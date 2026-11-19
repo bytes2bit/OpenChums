@@ -13,6 +13,12 @@ pub trait ConversationControl: Send + Sync {
         client: &ClientId,
         p: ConversationSendParams,
     ) -> BoxFuture<'_, PortResult<ConversationSent>>;
+    /// Apply or clarify an authenticated user's correction.
+    fn correct(
+        &self,
+        client: &ClientId,
+        p: ConversationCorrectParams,
+    ) -> BoxFuture<'_, PortResult<ConversationSent>>;
     /// Resume a parked session into the foreground.
     fn resume(
         &self,
@@ -29,6 +35,11 @@ pub fn conversation_methods(c: Arc<dyn ConversationControl>) -> MethodTable {
     t.add::<ConversationSend, _, _>(move |caller: Caller, p| {
         let x = x.clone();
         async move { x.send(&caller.client_id, p).await }
+    });
+    let x = c.clone();
+    t.add::<ConversationCorrect, _, _>(move |caller, p| {
+        let x = x.clone();
+        async move { x.correct(&caller.client_id, p).await }
     });
     let x = c.clone();
     t.add::<ConversationHistoryMethod, _, _>(move |_, p| {

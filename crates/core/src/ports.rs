@@ -307,6 +307,12 @@ pub enum ReconcileOutcome {
 /// Saves a version owned by the calling learning session.
 pub trait SkillDrafts: Send + Sync {
     fn save(&self, session: &SessionId, request: crate::DraftSkillRequest) -> PortResult<SkillVersion>;
+    fn read(&self, session: &SessionId, path: Option<&str>) -> PortResult<serde_json::Value>;
+}
+
+/// Copies a version into a new lesson with a standing correction attributed to the user.
+pub trait SkillRevisions: Send + Sync {
+    fn revise(&self, session: &SessionId, pin: &SkillPin, correction: &Message) -> PortResult<SkillVersion>;
 }
 
 /// Runs the calling session's pinned skill (`chum.skill.run`, ADR-0053). The composition root

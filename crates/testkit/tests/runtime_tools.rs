@@ -13,6 +13,7 @@ fn runtime_surface_is_sorted_and_only_read_or_internal() {
             "chum.memory.search",
             "chum.skill.draft",
             "chum.skill.preview",
+            "chum.skill.read_draft",
             "chum.skill.run",
             "chum.task.start",
             "chum.task.update"

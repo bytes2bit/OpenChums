@@ -480,6 +480,11 @@ impl Daemon {
                 }
             }),
         });
+        let draft_author = Arc::new(DraftAuthor {
+            db: db.clone(),
+            repos: repos.clone(),
+            clock: clock.clone(),
+        });
         let runtime_tools = RuntimeToolsDeps {
             clock: clock.clone(),
             ids: ids.clone(),
@@ -503,11 +508,7 @@ impl Daemon {
             }),
             notifier: None,
             skill_runs: Some(skill_runs.clone()),
-            skill_drafts: Some(Arc::new(DraftAuthor {
-                db: db.clone(),
-                repos: repos.clone(),
-                clock: clock.clone(),
-            })),
+            skill_drafts: Some(draft_author.clone()),
             task_starts: Some(task_starts),
         };
         let live = connectors.clone();
@@ -562,7 +563,10 @@ impl Daemon {
                     });
                 } else {
                     tools.retain(|tool| {
-                        !matches!(tool.name.as_str(), "chum.skill.draft" | "chum.skill.preview")
+                        !matches!(
+                            tool.name.as_str(),
+                            "chum.skill.draft" | "chum.skill.preview" | "chum.skill.read_draft"
+                        )
                     });
                 }
                 if let Some(id) = &session.task_id {
@@ -750,6 +754,7 @@ impl Daemon {
         let runtime = tokio::runtime::Handle::current();
         let wake = Arc::downgrade(&coordinator);
         let conversations = Conversations::new(ConversationDeps {
+            revisions: Some(draft_author),
             tx: Arc::new(db.clone()),
             chums: repos.chums.clone(),
             briefing_chums: config.runtime.briefing_chums.iter().cloned().collect(),
@@ -1681,6 +1686,15 @@ impl ConversationControl for ConversationHandle {
         let client = client.clone();
         Box::pin(async move { self.0.send(&client, &p).await })
     }
+    fn correct(
+        &self,
+        client: &ClientId,
+        p: ConversationCorrectParams,
+    ) -> BoxFuture<'_, PortResult<ConversationSent>> {
+        let client = client.clone();
+        Box::pin(async move { self.0.correct(&client, &p).await })
+    }
+
     fn resume(
         &self,
         client: &ClientId,

@@ -172,3 +172,20 @@ fn the_status_answer_comes_from_runtime_state() {
     assert_eq!(lesson_title(None), "learning session");
     assert_eq!(lesson_title(Some(&"x".repeat(70))).chars().count(), 61);
 }
+
+#[test]
+fn d_16_scope_words_leave_ambiguous_and_conflicting_corrections_open() {
+    for text in [
+        "Only today, do X.",
+        "Do X just this once.",
+        "Only for today, do X.",
+    ] {
+        assert_eq!(correction_scope(text), Some(CorrectionScope::Once));
+    }
+    for text in ["From now on, use X.", "Always do X.", "Never use X."] {
+        assert_eq!(correction_scope(text), Some(CorrectionScope::Standing));
+    }
+    for text in ["Use X.", "Always use X only today.", "I opened it once."] {
+        assert_eq!(correction_scope(text), None);
+    }
+}

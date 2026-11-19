@@ -134,6 +134,13 @@ args!(DraftArgs {
     run: SkillRunSpec,
     files: std::collections::BTreeMap<String, String>
 });
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReadDraftArgs {
+    #[serde(default, deserialize_with = "present")]
+    #[schemars(with = "Text<1,512>")]
+    path: Option<Text<1, 512>>,
+}
 fn schema<T: JsonSchema>() -> Value {
     let mut v = serde_json::to_value(schema_for!(T)).expect("argument schema");
     v.as_object_mut().unwrap().remove("$schema");
@@ -182,6 +189,12 @@ pub fn runtime_tools() -> Vec<ToolDescriptor> {
             "Run a draft owned by this lesson on its fixture cases in this session's sandbox.",
             schema::<SkillPin>(),
             EffectClass::Internal,
+        ),
+        (
+            "chum.skill.read_draft",
+            "List this lesson's latest draft metadata and file paths, or read one text file by path.",
+            schema::<ReadDraftArgs>(),
+            EffectClass::Read,
         ),
         (
             "chum.skill.run",
@@ -481,6 +494,14 @@ impl RuntimeClient {
                     }
                     Err(reason) => fail(reason),
                 })
+            }
+            "chum.skill.read_draft" => {
+                let a = parse!(ReadDraftArgs);
+                let Some(drafts) = &self.d.skill_drafts else {
+                    return Ok(fail("Drafts are unavailable."));
+                };
+                let value = drafts.read(&self.s.session_id, a.path.as_ref().map(|p| p.as_str()))?;
+                Ok(text(value.to_string(), false, Some(value)))
             }
             "chum.skill.run" => {
                 let a = parse!(SkillRunArgs);

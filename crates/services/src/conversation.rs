@@ -24,6 +24,7 @@ pub struct ConversationDeps {
     pub sessions: Arc<dyn SessionRepository>,
     pub messages: Arc<dyn MessageRepository>,
     pub memories: Arc<dyn MemoryRepository>,
+    pub revisions: Option<Arc<dyn SkillRevisions>>,
     pub usage: Arc<dyn UsageRepository>,
     pub audit: Arc<dyn AuditLog>,
     /// None when no engine is configured: messages are stored and wait with `model_unavailable`.
@@ -306,6 +307,23 @@ impl Conversations {
         let chum = self.chum(&p.chum_id)?;
         let text = p.text.to_string();
         if let Some(task) = &p.task_id {
+            if (correction_scope(&text).is_some() || text.to_ascii_lowercase().starts_with("correction:"))
+                && let Ok(text) = Text::new(&text)
+            {
+                return self
+                    .correct(
+                        client,
+                        &ConversationCorrectParams {
+                            chum_id: chum.id,
+                            target: CorrectionTarget::Task {
+                                task_id: task.clone(),
+                            },
+                            text,
+                            scope: None,
+                        },
+                    )
+                    .await;
+            }
             return self.answer_task(client, &chum, task, &text);
         }
         let intent = classify_message(&text);
@@ -666,6 +684,224 @@ impl Conversations {
             parked_session_id: None,
             blocked: self.d.manager.is_none().then(no_engine_block),
         })
+    }
+
+    /// Apply a targeted user correction without asking the model to assign its scope (D-16).
+    pub async fn correct(
+        self: &Arc<Self>,
+        client: &ClientId,
+        p: &ConversationCorrectParams,
+    ) -> PortResult<ConversationSent> {
+        let chum = self.chum(&p.chum_id)?;
+        let signaled = correction_scope(p.text.as_str());
+        if let (Some(chosen), Some(signaled)) = (p.scope, signaled)
+            && chosen != signaled
+        {
+            return Err(err(
+                ErrorCode::InvalidArgument,
+                "The selected scope conflicts with the correction's wording.",
+            ));
+        }
+        let scope = p.scope.or(signaled);
+        let mut result = None;
+        self.d.tx.transaction(&mut || {
+            let task = match &p.target {
+                CorrectionTarget::Task { task_id } => Some(self.d.tasks.get(task_id)?
+                    .filter(|t| t.chum_id == chum.id)
+                    .ok_or_else(|| err(ErrorCode::NotFound, "The correction's task was not found."))?),
+                _ => None,
+            };
+            let routed = match (&p.target, scope) {
+                (CorrectionTarget::Preference { subject_key }, None | Some(CorrectionScope::Standing)) => {
+                    let routed = self.correction_reply(client, p, "I'll remember that preference.")?;
+                    self.remember_preference(client, &routed.message, subject_key, &p.text)?;
+                    routed
+                }
+                (_, None) => self.correction_reply(client, p, "Should that apply this time only, or every time?")?,
+                (CorrectionTarget::Task { .. }, Some(CorrectionScope::Once)) => {
+                    self.correct_task_once(client, p, task.expect("task target was read"))?
+                }
+                (_, Some(CorrectionScope::Once)) => {
+                    return Err(err(ErrorCode::InvalidArgument, "Select the current task for a one-time correction."));
+                }
+                (target, Some(CorrectionScope::Standing)) => {
+                    let pin = match target {
+                        CorrectionTarget::Skill { skill } => Some(skill),
+                        _ => task.as_ref().and_then(|t| t.skill_pin.as_ref()),
+                    }.ok_or_else(|| err(ErrorCode::FailedPrecondition, "Select a skill or a task pinned to a skill."))?;
+                    let revisions = self.d.revisions.as_ref().ok_or_else(|| {
+                        err(ErrorCode::Unavailable, "Skill revision is unavailable.")
+                    })?;
+                    let previous = self.foreground(&chum.id)?.filter(|s| s.kind == SessionKind::Learning);
+                    let source = format!("Revise the skill {}@{} using the user's standing correction. Read the copied draft with chum.skill.read_draft before changing its rules.", pin.name, pin.version.get());
+                    let lesson = self.start_lesson(client, &chum.id, previous.as_ref(), Some(&source), |id| {
+                        self.append(&chum.id, id, MessageRole::User, p.text.as_str(), Some(client))
+                    })?;
+                    revisions.revise(&lesson.session, pin, &lesson.message)?;
+                    lesson
+                }
+            };
+            result = Some(routed);
+            Ok(())
+        })?;
+        let routed = result.expect("correction committed");
+        if let Some(parked) = &routed.parked {
+            self.detach(parked).await;
+        }
+        if routed.deliver {
+            self.deliver(routed.session.clone());
+        }
+        if routed.route == ConversationRoute::Task {
+            (self.d.wake)();
+        }
+        Ok(ConversationSent {
+            message: routed.message,
+            route: routed.route,
+            session_id: routed.session,
+            reply: routed.reply,
+            parked_session_id: routed.parked,
+            blocked: (routed.deliver && self.d.manager.is_none()).then(no_engine_block),
+        })
+    }
+
+    fn correction_reply(
+        &self,
+        client: &ClientId,
+        p: &ConversationCorrectParams,
+        reply: &str,
+    ) -> PortResult<Routed> {
+        let conversation = self.conversation_session(&p.chum_id)?;
+        let message = self.append(
+            &p.chum_id,
+            &conversation.id,
+            MessageRole::User,
+            p.text.as_str(),
+            Some(client),
+        )?;
+        let reply = self.append(&p.chum_id, &conversation.id, MessageRole::System, reply, None)?;
+        Ok(Routed {
+            message,
+            route: ConversationRoute::Answered,
+            session: conversation.id,
+            reply: Some(reply),
+            parked: None,
+            deliver: false,
+        })
+    }
+
+    fn correct_task_once(
+        &self,
+        client: &ClientId,
+        p: &ConversationCorrectParams,
+        mut task: Task,
+    ) -> PortResult<Routed> {
+        if !matches!(
+            task.state,
+            TaskState::Queued | TaskState::Ready | TaskState::WaitingInput
+        ) {
+            return Err(err(
+                ErrorCode::FailedPrecondition,
+                "This task cannot take a correction while running, awaiting approval, blocked, or finished.",
+            ));
+        }
+        let waiting = task.state == TaskState::WaitingInput;
+        let session = match (&task.owner_session_id, waiting) {
+            (Some(id), true) => id.clone(),
+            (_, true) => {
+                return Err(err(
+                    ErrorCode::FailedPrecondition,
+                    "This task has no session to answer.",
+                ));
+            }
+            _ => self.conversation_session(&p.chum_id)?.id,
+        };
+        let message = self.append(
+            &p.chum_id,
+            &session,
+            MessageRole::User,
+            p.text.as_str(),
+            Some(client),
+        )?;
+        let now = self.d.clock.now();
+        add_task_correction(&mut task, &message, now)?;
+        if waiting {
+            task = transition_task(
+                &task,
+                TaskState::Running,
+                TransitionOptions {
+                    at: now,
+                    blocked: None,
+                },
+            )?
+            .task;
+        }
+        self.d.tasks.update(&task)?;
+        self.audit(client, "conversation.correct_once", &session)?;
+        let reply = if waiting {
+            None
+        } else {
+            Some(self.append(
+                &p.chum_id,
+                &session,
+                MessageRole::System,
+                "I'll apply that only to this task.",
+                None,
+            )?)
+        };
+        Ok(Routed {
+            message,
+            route: ConversationRoute::Task,
+            session,
+            reply,
+            parked: None,
+            deliver: false,
+        })
+    }
+
+    fn remember_preference(
+        &self,
+        client: &ClientId,
+        message: &Message,
+        subject: &SubjectKey,
+        statement: &Text<1, 1000>,
+    ) -> PortResult<()> {
+        let proposal = MemoryProposal {
+            kind: MemoryKind::Preference,
+            subject_key: subject.clone(),
+            statement: statement.clone(),
+            epistemic: EpistemicLabel::UserStated,
+            provenance: vec![ProvenanceRef {
+                kind: ProvenanceKind::Message,
+                r#ref: Text::new(message.id.as_str()).expect("message id fits"),
+            }],
+            scope: MemoryScope::new("chum").expect("Chum scope"),
+        };
+        let source = ProposalSource {
+            tainted: false,
+            user_message_ids: [message.id.to_string()].into_iter().collect(),
+        };
+        let current = self.d.memories.active_for(&message.chum_id, subject.as_str())?;
+        if current.as_ref().is_some_and(|m| m.kind != MemoryKind::Preference) {
+            return Err(err(
+                ErrorCode::Conflict,
+                "This subject is already used for a different kind of memory.",
+            ));
+        }
+        let id = self
+            .d
+            .ids
+            .next()
+            .map_err(|_| err(ErrorCode::Internal, "A memory id could not be generated."))?;
+        let write = plan_memory_write(
+            &message.chum_id,
+            current.as_ref(),
+            &proposal,
+            &source,
+            id,
+            self.d.clock.now(),
+        )?;
+        self.d.memories.apply(&write)?;
+        self.audit(client, "conversation.remember_preference", &message.session_id)
     }
 
     /// The user's correction of a memory (§8, INV-11): stored as their message in the conversation, then

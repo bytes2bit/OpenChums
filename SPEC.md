@@ -465,6 +465,8 @@ Supplementary methods: matching input/output examples; importing an existing scr
 | Unclear, and it changes a skill's rules | — | The Chum asks one question: this time only, or every time? |
 | Unclear, low-stakes preference | `standing` | Stored as `user_stated` memory; the Chum says it will remember; trivially reversible. |
 
+`[DEFAULT]` (ADR-0063): `conversation.correct` takes a task, skill version or preference as its target. If the runtime asks about scope, the client submits the correction with the user’s choice. Task-addressed chat also accepts explicit scope phrases and the `Correction:` opener. One-off task corrections apply before its next turn, at queueing or while waiting for input. A standing rule change opens a learning session with a copy of the selected version, its fixtures and the attributed correction.
+
 A standing correction to a `verified` skill creates a new draft. Running tasks keep their pinned version (INV-10). The new version re-enters the readiness gate; existing fixtures count toward it if they still pass.
 
 ### 9.6 Skills carry no authority

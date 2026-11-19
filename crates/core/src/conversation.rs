@@ -412,6 +412,35 @@ pub fn lesson_parked_answer(title: &str) -> String {
     )
 }
 
+/// D-16 scope words, with word boundaries. Conflicting signals leave the scope unclear.
+pub fn correction_scope(text: &str) -> Option<CorrectionScope> {
+    let normalized = normalize(text);
+    let words: Vec<&str> = normalized
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|part| !part.is_empty())
+        .collect();
+    let contains = |phrase: &[&str]| words.windows(phrase.len()).any(|group| group == phrase);
+    let once = [
+        &["only", "today"][..],
+        &["only", "for", "today"],
+        &["just", "this", "once"],
+        &["this", "time", "only"],
+        &["this", "task", "only"],
+    ]
+    .iter()
+    .any(|phrase| contains(phrase));
+    let standing = contains(&["from", "now", "on"])
+        || words.first().is_some_and(|w| matches!(*w, "always" | "never"))
+        || words
+            .get(..2)
+            .is_some_and(|w| matches!(w, ["please", "always" | "never"]));
+    match (once, standing) {
+        (true, false) => Some(CorrectionScope::Once),
+        (false, true) => Some(CorrectionScope::Standing),
+        _ => None,
+    }
+}
+
 /// The prompt that delivers a session's unanswered user messages in a conversation or learning turn.
 pub fn conversation_prompt(pending: &[Message]) -> String {
     pending.iter().map(message_text).collect::<Vec<_>>().join("\n\n")

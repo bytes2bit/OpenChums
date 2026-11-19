@@ -3098,6 +3098,415 @@
       },
       "summary": "Update a connector to a new package; a running one needs the user's decision for its hash."
     },
+    "conversation.correct": {
+      "params": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "chumId": {
+            "pattern": "^chum_[0-9a-z]{6,48}$",
+            "type": "string"
+          },
+          "scope": {
+            "allOf": [
+              {
+                "enum": [
+                  "once",
+                  "standing"
+                ],
+                "type": "string"
+              }
+            ],
+            "description": "The user's explicit choice, including after a clarification question."
+          },
+          "target": {
+            "description": "The target the user selected for a correction (SPEC §9.5).",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "task"
+                    ],
+                    "type": "string"
+                  },
+                  "task_id": {
+                    "pattern": "^task_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "task_id"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "skill"
+                    ],
+                    "type": "string"
+                  },
+                  "skill": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                        "type": "string"
+                      },
+                      "version": {
+                        "format": "uint64",
+                        "maximum": 9007199254740991,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "version"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "skill"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "preference"
+                    ],
+                    "type": "string"
+                  },
+                  "subject_key": {
+                    "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "subject_key"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "text": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string",
+            "x-length-unit": "utf16"
+          }
+        },
+        "required": [
+          "chumId",
+          "target",
+          "text"
+        ],
+        "title": "ConversationCorrectParams",
+        "type": "object"
+      },
+      "result": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "allOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "message": {
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "reason": {
+                    "description": "Why a request is blocked, always paired with a plain-language message (SPEC §6.1).",
+                    "enum": [
+                      "connector_unavailable",
+                      "device_offline",
+                      "lease_held",
+                      "budget_exhausted",
+                      "missing_input",
+                      "auth_required",
+                      "model_unavailable",
+                      "subscription_limited"
+                    ],
+                    "type": "string"
+                  },
+                  "retryAt": {
+                    "allOf": [
+                      {
+                        "format": "int64",
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    ],
+                    "description": "When the provider said work may resume (a subscription reset or retry guidance, ADR-0042)."
+                  }
+                },
+                "required": [
+                  "message",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "Why no session will reply for now (`model_unavailable` without an engine)."
+          },
+          "message": {
+            "allOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "chumId": {
+                    "pattern": "^chum_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "clientId": {
+                    "pattern": "^client_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "text": {
+                            "maxLength": 32000,
+                            "type": "string",
+                            "x-length-unit": "utf16"
+                          }
+                        },
+                        "required": [
+                          "text"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "ref": {
+                            "pattern": "^[0-9a-f]{64}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "ref"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "createdAt": {
+                    "format": "int64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "id": {
+                    "pattern": "^msg_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "role": {
+                    "enum": [
+                      "user",
+                      "chum",
+                      "system"
+                    ],
+                    "type": "string"
+                  },
+                  "seq": {
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "sessionId": {
+                    "pattern": "^ses_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "chumId",
+                  "content",
+                  "createdAt",
+                  "id",
+                  "role",
+                  "seq",
+                  "sessionId"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "The stored user message."
+          },
+          "parkedSessionId": {
+            "allOf": [
+              {
+                "pattern": "^ses_[0-9a-z]{6,48}$",
+                "type": "string"
+              }
+            ],
+            "description": "The learning session this message parked."
+          },
+          "reply": {
+            "allOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "chumId": {
+                    "pattern": "^chum_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "clientId": {
+                    "pattern": "^client_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "content": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "text": {
+                            "maxLength": 32000,
+                            "type": "string",
+                            "x-length-unit": "utf16"
+                          }
+                        },
+                        "required": [
+                          "text"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "ref": {
+                            "pattern": "^[0-9a-f]{64}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "ref"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "createdAt": {
+                    "format": "int64",
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "id": {
+                    "pattern": "^msg_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  },
+                  "role": {
+                    "enum": [
+                      "user",
+                      "chum",
+                      "system"
+                    ],
+                    "type": "string"
+                  },
+                  "seq": {
+                    "format": "uint64",
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "sessionId": {
+                    "pattern": "^ses_[0-9a-z]{6,48}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "chumId",
+                  "content",
+                  "createdAt",
+                  "id",
+                  "role",
+                  "seq",
+                  "sessionId"
+                ],
+                "type": "object"
+              }
+            ],
+            "description": "A reply the runtime wrote from the store."
+          },
+          "route": {
+            "description": "Where `conversation.send` took a message (§7.3, ADR-0028).",
+            "oneOf": [
+              {
+                "description": "To the foreground session; its reply follows as a `message.created` event.",
+                "enum": [
+                  "session"
+                ],
+                "type": "string"
+              },
+              {
+                "description": "The answer to a task waiting for input; the task runs again.",
+                "enum": [
+                  "task"
+                ],
+                "type": "string"
+              },
+              {
+                "description": "Answered from the store with no model call (status questions, lesson choices).",
+                "enum": [
+                  "answered"
+                ],
+                "type": "string"
+              },
+              {
+                "description": "A parked learning session was resumed and is now the foreground session.",
+                "enum": [
+                  "resumed"
+                ],
+                "type": "string"
+              },
+              {
+                "description": "The learning session in the foreground was parked; the message went to the conversation session.",
+                "enum": [
+                  "parked"
+                ],
+                "type": "string"
+              }
+            ]
+          },
+          "sessionId": {
+            "allOf": [
+              {
+                "pattern": "^ses_[0-9a-z]{6,48}$",
+                "type": "string"
+              }
+            ],
+            "description": "The session the message went to."
+          }
+        },
+        "required": [
+          "message",
+          "route",
+          "sessionId"
+        ],
+        "title": "ConversationSent",
+        "type": "object"
+      },
+      "summary": "Apply a correction to a task, skill or preference, or ask the user to choose its scope."
+    },
     "conversation.history": {
       "params": {
         "$schema": "http://json-schema.org/draft-07/schema#",

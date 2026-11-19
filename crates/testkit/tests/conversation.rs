@@ -83,6 +83,7 @@ impl Rig {
             })
         });
         let conv = Conversations::new(ConversationDeps {
+            revisions: None,
             tx: Arc::new(sc.db.clone()),
             chums: sc.repos.chums.clone(),
             briefing_chums: Default::default(),

@@ -435,6 +435,9 @@ pub(crate) async fn run(
     if session.worker.is_some() {
         functions.push(exec_function());
     }
+    // What the model said across the turn's samples: text before a tool call is part of the turn's
+    // message too, so nothing it showed the user is lost (S-102l, ADR-0038).
+    let mut said = String::new();
     for _ in 0..MAX_SAMPLING_REQUESTS {
         let mut request = ResponsesRequest::new(
             model.model_id.to_string(),
@@ -517,9 +520,16 @@ pub(crate) async fn run(
             })
             .await;
         history.extend(items);
+        let text = text.trim();
+        if !text.is_empty() {
+            if !said.is_empty() {
+                said.push_str("\n\n");
+            }
+            said.push_str(text);
+        }
         if calls.is_empty() {
-            if !text.is_empty() {
-                events.emit(EngineEvent::Message { text }).await;
+            if !said.is_empty() {
+                events.emit(EngineEvent::Message { text: said }).await;
             }
             return turn_end(TurnStatus::Completed, None);
         }

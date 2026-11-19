@@ -364,6 +364,47 @@ async fn sc_27_a_headless_turn_streams_calls_the_gateway_and_samples_again() {
 }
 
 #[tokio::test]
+async fn s_102l_text_said_before_a_tool_call_stays_in_the_turns_message() {
+    let (endpoint, _gateway) = gateway().await;
+    let (addr, _) = responses(vec![
+        vec![
+            json!({"type":"response.output_text.delta","delta":"The report: 204 in, 176 out.\n"}),
+            json!({"type":"response.output_item.done","item":{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"The report: 204 in, 176 out.\n"}]}}),
+            json!({"type":"response.output_item.done","item":{"type":"function_call","id":"fc_1","call_id":"call-1","name":"chum__status","arguments":"{}"}}),
+            completed("resp-1", 40),
+        ],
+        vec![
+            json!({"type":"response.output_item.done","item":{"type":"function_call","id":"fc_2","call_id":"call-2","name":"chum__status","arguments":"{}"}}),
+            completed("resp-2", 50),
+        ],
+        vec![
+            json!({"type":"response.output_text.delta","delta":"Saving it waits for your approval."}),
+            json!({"type":"response.completed","response":{"id":"resp-3"}}),
+        ],
+    ])
+    .await;
+    let mut daemon = bridge(addr);
+    daemon.send(1, json!({"op":"start","spec":spec(&endpoint)})).await;
+    assert!(matches!(daemon.next().await.body, BridgeReply::Ack {}));
+    daemon
+        .send(2, json!({"op":"send","sessionId":"ses_000001","input":{"turnId":"turn_000001","text":"Report, please."}}))
+        .await;
+    let messages: Vec<String> = daemon
+        .turn(2)
+        .await
+        .into_iter()
+        .filter_map(|e| match e {
+            EngineEvent::Message { text } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        messages,
+        ["The report: 204 in, 176 out.\n\nSaving it waits for your approval."]
+    );
+}
+
+#[tokio::test]
 async fn e5_interrupt_ends_the_turn_and_the_session_continues() {
     let (endpoint, _) = gateway().await;
     let (addr, bodies) = responses(vec![

@@ -21,3 +21,7 @@ The signed-out binary still refuses `start`; sign-in reaches the bridge at S-084
 ## Revision: whole tool results (S-102a, 2026-11-19)
 
 An MCP result may carry content blocks, a structured result, or both. The bridge used to forward only the structured result when one existed. So `chum.artifact.get`, which returns the artifact's text as content and its metadata as the structured result, gave the model the metadata without the text. The model now receives both parts. Text alone or a structured result alone passes unchanged. When both are present, the output is `{"content": <text>, "structuredContent": <value>}`, unless the text is only the structured value's own JSON. The gateway still applies its size limit, taint record and redaction before the result leaves it, and an error result still fails the call.
+
+## Revision: text said before a tool call (S-102l, 2026-11-19)
+
+The bridge sent a `message` event only for the turn's last sample, the one without tool calls. Text the model wrote in a sample that also called a tool streamed as `text_delta`, but no stored turn result ever held it. In the S-105b live run on `9762ae0`, the task wrote the report and the pallets anomaly, then called `files.create` in the same sample, and finished with "The report and anomaly are shown above." That last sentence was all the user's history got. The bridge now collects each sample's trimmed text across the turn and sends one `message` at the end, joining the parts with a blank line. A turn still has at most one `message`, so the event contract is unchanged.

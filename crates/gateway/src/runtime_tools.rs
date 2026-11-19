@@ -1,4 +1,4 @@
-//! Six session-scoped runtime tools. No secret, grant or policy repositories are reachable here.
+//! Seven session-scoped runtime tools. No secret, grant or policy repositories are reachable here.
 use crate::{
     GatewaySession, TaintSource, TaintTracker,
     pipeline::{decode, fault, text},
@@ -27,6 +27,8 @@ pub struct RuntimeToolsDeps {
     pub taint: TaintTracker,
     pub is_user_message: UserMessageCheck,
     pub notifier: Option<Arc<dyn Notifier>>,
+    /// Runs the session's pinned skill (`chum.skill.run`, ADR-0053); `None` where no engine runs.
+    pub skill_runs: Option<Arc<dyn SkillRuns>>,
 }
 fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
@@ -89,6 +91,13 @@ struct UpdateArgs {
     #[schemars(with = "Vec<Sha256>")]
     artifacts: Option<Vec<Sha256>>,
 }
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SkillRunArgs {
+    /// Each declared input of the pinned skill, bound to a file path relative to your workspace.
+    #[schemars(length(max = 32))]
+    inputs: std::collections::BTreeMap<String, Text<1, 512>>,
+}
 fn schema<T: JsonSchema>() -> Value {
     let mut v = serde_json::to_value(schema_for!(T)).expect("argument schema");
     v.as_object_mut().unwrap().remove("$schema");
@@ -125,6 +134,12 @@ pub fn runtime_tools() -> Vec<ToolDescriptor> {
             "Search your memories. Results carry how each one is known.",
             schema::<SearchArgs>(),
             EffectClass::Read,
+        ),
+        (
+            "chum.skill.run",
+            "Run your task's pinned skill on files in your workspace: its checks on the inputs, its script, then its checks on the outputs. Outputs are stored as artifacts. A failing step stops the task.",
+            schema::<SkillRunArgs>(),
+            EffectClass::Internal,
         ),
         (
             "chum.task.update",
@@ -364,6 +379,50 @@ impl RuntimeClient {
                     false,
                     Some(json!({"memories":items})),
                 ))
+            }
+            "chum.skill.run" => {
+                let a = parse!(SkillRunArgs);
+                if a.inputs.len() > 32 {
+                    return Ok(fail("Invalid arguments: too many inputs."));
+                }
+                let Some(runs) = &self.d.skill_runs else {
+                    return Ok(fail("Skills cannot run here: no engine runs workers."));
+                };
+                let request = SkillRunRequest {
+                    inputs: a
+                        .inputs
+                        .into_iter()
+                        .map(|(k, v)| (k, v.as_str().to_owned()))
+                        .collect(),
+                };
+                Ok(match runs.run(&self.s.session_id, request).await? {
+                    SkillRunOutcome::Succeeded {
+                        run_dir,
+                        outputs,
+                        checks,
+                    } => {
+                        let mut lines = vec![format!(
+                            "The skill ran in {run_dir}; {} check(s) passed.",
+                            checks.len()
+                        )];
+                        lines.extend(outputs.iter().map(|(n, h)| format!("- {n}: artifact {h}")));
+                        text(
+                            lines.join("\n"),
+                            false,
+                            Some(json!({
+                                "runDir": run_dir,
+                                "checks": checks,
+                                "outputs": outputs.iter().map(|(n, h)| json!({"name": n, "sha256": h})).collect::<Vec<_>>(),
+                            })),
+                        )
+                    }
+                    SkillRunOutcome::Failed { reason } => text(
+                        format!("{reason} The task is stopped."),
+                        true,
+                        Some(json!({"taskStopped": true, "reason": reason})),
+                    ),
+                    SkillRunOutcome::Refused { reason } => fail(reason),
+                })
             }
             "chum.task.update" => {
                 let a = parse!(UpdateArgs);

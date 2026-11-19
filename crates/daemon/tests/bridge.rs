@@ -372,3 +372,122 @@ async fn e6_sign_in_through_the_client_api_keeps_the_credentials_in_the_secret_s
     c.close().await;
     l.stop().await;
 }
+
+/// A verified skill whose scripts sum a CSV's quantities; `off_by` skews the report's total.
+#[cfg(target_os = "linux")]
+fn quantity_skill(l: &Local, chum: &ChumId, name: &str, off_by: i64) {
+    let report = format!(
+        "awk -F, 'NR>1{{t+=$2}} END{{print \"item,qty\"; print \"total,\" t-({off_by})}}' \"$1\" > \"$2\"\n"
+    );
+    let totals = "i=$(awk -F, 'NR>1{t+=$2} END{print t}' \"$1\")\no=$(awk -F, '$1==\"total\"{print $2}' \"$2\")\n[ \"$i\" = \"$o\" ] || { echo \"report total $o does not match input total $i\" >&2; exit 1; }\n";
+    let files = std::collections::BTreeMap::from([
+        ("SKILL.md".to_owned(), b"# Quantity report\n".to_vec()),
+        ("scripts/report.sh".to_owned(), report.into_bytes()),
+        ("scripts/totals.sh".to_owned(), totals.as_bytes().to_vec()),
+    ]);
+    let meta: SkillMeta = serde_json::from_value(json!({"description": "Daily quantity report",
+        "inputs": [{"name": "stock", "description": "The stock export"}],
+        "outputs": [{"name": "report.csv", "description": "The report"}],
+        "checks": [{"name": "totals", "description": "totals reconcile with the inputs"}],
+        "neededTools": [], "statusHistory": [], "provenance": [],
+        "run": {"command": ["sh", "{skill}/scripts/report.sh", "{input:stock}", "{output:report.csv}"],
+            "checks": {"totals": {"phase": "after",
+                "command": ["sh", "{skill}/scripts/totals.sh", "{input:stock}", "{output:report.csv}"]}}}}))
+    .unwrap();
+    let skill: SkillVersion = serde_json::from_value(json!({"chumId": chum, "name": name, "version": 1,
+        "contentHash": openchums_store::skill_content_hash(&meta, &files).unwrap(), "status": "verified",
+        "meta": meta, "createdAt": l.clock.now()}))
+    .unwrap();
+    l.daemon.repos.skills.put(&skill, &files).unwrap();
+}
+
+/// Starts a task pinned to `skill` and waits until it stops running.
+#[cfg(target_os = "linux")]
+async fn run_skill_task(l: &Local, chum: &ChumId, skill: &str) -> Task {
+    let d = &l.daemon;
+    let now = l.clock.now();
+    let id = d.ids.next::<TaskId>().unwrap();
+    let t: Task = serde_json::from_value(json!({"id": id, "chumId": chum,
+        "idempotencyKey": format!("k-{id}"), "title": format!("Run {skill}"), "state": "queued",
+        "leases": [], "budget": {}, "routePolicy": {}, "skillPin": {"name": skill, "version": 1},
+        "createdAt": now, "updatedAt": now}))
+    .unwrap();
+    d.repos.tasks.insert_if_new(&t).unwrap();
+    for _ in 0..1500 {
+        let _ = d.coordinator.tick();
+        let t = d.repos.tasks.get(&id).unwrap().unwrap();
+        if !matches!(t.state, TaskState::Queued | TaskState::Ready | TaskState::Running) {
+            return t;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("task {id} never stopped running");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn inv_12_skills_run_in_the_bridges_sandbox_and_a_failing_check_stops_the_task() {
+    // The task session asks for its pinned skill once, then reports what came back. Before asking, the
+    // stock export is put in each session workspace, as the user or a files connector would.
+    let workspaces: Arc<std::sync::Mutex<Option<std::path::PathBuf>>> = Arc::default();
+    let root = workspaces.clone();
+    let responses = SyntheticResponses::start(Arc::new(move |request: &Value| {
+        let outputs: Vec<_> = request["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["type"] == "function_call_output")
+            .collect();
+        match outputs.first() {
+            None => {
+                let root = root.lock().unwrap().clone().unwrap();
+                for dir in std::fs::read_dir(root).unwrap().flatten() {
+                    std::fs::create_dir_all(dir.path().join("in")).unwrap();
+                    std::fs::write(dir.path().join("in/stock.csv"), "item,qty\nbolts,5\nnuts,8\n").unwrap();
+                }
+                Reply::Events(function_call(
+                    "call-1",
+                    "chum__skill__run",
+                    json!({"inputs": {"stock": "in/stock.csv"}}),
+                ))
+            }
+            Some(out) => Reply::Events(answer(out["output"].as_str().unwrap_or("done"))),
+        }
+    }))
+    .await;
+    let l = local_daemon(|o| o.engine = Some(bridge_engine(&o.home, &responses))).await;
+    let c = l.sdk().await;
+    let chum = c
+        .call::<ChumCreate>(ChumCreateParams {
+            name: Text::new("Ledger").unwrap(),
+            timezone: TimeZone::new("Europe/Paris").unwrap(),
+            locale: Locale::new("en-GB").unwrap(),
+            appearance: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let workspace = l.daemon.home.chums.join(chum.as_str()).join("workspace");
+    *workspaces.lock().unwrap() = Some(workspace);
+
+    quantity_skill(&l, &chum, "report-ok", 0);
+    let ok = run_skill_task(&l, &chum, "report-ok").await;
+    assert_eq!(ok.state, TaskState::Succeeded, "{:?}", ok.outcome);
+    let ran = l.daemon.repos.audit.list(None).unwrap();
+    let ran: Vec<_> = ran.iter().filter(|e| e.what.as_str() == "skill.ran").collect();
+    assert_eq!(ran.len(), 1);
+    let report = ran[0].hashes.last().unwrap();
+    let stored = l.daemon.repos.artifacts.get(&chum, report).unwrap().unwrap();
+    assert_eq!(stored.bytes, b"item,qty\ntotal,13\n");
+    assert_eq!(stored.artifact.provenance.task_id, Some(ok.id.clone()));
+
+    quantity_skill(&l, &chum, "report-bad", 1);
+    let bad = run_skill_task(&l, &chum, "report-bad").await;
+    assert_eq!(bad.state, TaskState::Failed);
+    assert_eq!(
+        bad.outcome.unwrap().summary,
+        "Stopped while running report-bad@1: The check \"totals\" (totals reconcile with the inputs) failed: report total 12 does not match input total 13"
+    );
+    c.close().await;
+    l.stop().await;
+}

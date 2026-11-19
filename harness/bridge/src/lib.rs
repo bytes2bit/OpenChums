@@ -260,6 +260,9 @@ async fn read_loop(
                     None => error(ErrorCode::NotFound, "No approval is pending."),
                 })
             }
+            BridgeCommand::RunWorker { session_id, command } => {
+                run_worker(sessions.get(&session_id).cloned(), tx, id, command)
+            }
             BridgeCommand::Close { session_id } => Some(match sessions.remove(&session_id) {
                 Some(session) => {
                     if let Some(turn) = session.active.lock().expect("turn lock").take() {
@@ -275,6 +278,47 @@ async fn read_loop(
             send_frame(tx, reply(id, body)).await?;
         }
     }
+}
+
+/// Runs one command for the runtime in the session's sandboxed worker (ADR-0053). The runtime has
+/// already decided the run (ADR-0052), so nothing is asked; the answer follows when the worker ends.
+fn run_worker(
+    session: Option<Arc<Session>>,
+    tx: &Out,
+    id: PositiveInt,
+    command: Vec<String>,
+) -> Option<BridgeReply> {
+    let Some(session) = session else {
+        return Some(error(ErrorCode::NotFound, "Engine session is unavailable."));
+    };
+    let Some(worker) = session.worker.clone() else {
+        return Some(error(
+            ErrorCode::FailedPrecondition,
+            "This host cannot confine workers, so none run.",
+        ));
+    };
+    if command.is_empty() {
+        return Some(error(ErrorCode::InvalidArgument, "The command is empty."));
+    }
+    let workspace = std::path::PathBuf::from(session.spec.workspace_dir.as_str());
+    if !workspace.is_dir() {
+        return Some(error(
+            ErrorCode::FailedPrecondition,
+            "The task workspace does not exist.",
+        ));
+    }
+    let tx = tx.clone();
+    tokio::spawn(async move {
+        let out = worker.run(&workspace, &command, worker::WORKER_TIMEOUT).await;
+        let result = WorkerResult {
+            exit_code: out.exit_code,
+            stdout: out.stdout,
+            stderr: out.stderr,
+            timed_out: out.timed_out,
+        };
+        let _ = send_frame(&tx, reply(id, BridgeReply::WorkerResult { result })).await;
+    });
+    None
 }
 
 async fn send_frame(tx: &Out, frame: BridgeFrame<BridgeReply>) -> io::Result<()> {

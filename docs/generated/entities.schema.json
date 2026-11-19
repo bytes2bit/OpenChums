@@ -2015,6 +2015,58 @@
               },
               "type": "array"
             },
+            "run": {
+              "additionalProperties": false,
+              "properties": {
+                "checks": {
+                  "additionalProperties": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "command": {
+                        "items": {
+                          "maxLength": 1024,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-length-unit": "utf16"
+                        },
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "phase": {
+                        "description": "When a skill check runs: on the inputs before the script, or on its outputs after it (§9.1).",
+                        "enum": [
+                          "before",
+                          "after"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "command",
+                      "phase"
+                    ],
+                    "type": "object"
+                  },
+                  "default": {},
+                  "description": "One command per declared check, by its name.",
+                  "type": "object"
+                },
+                "command": {
+                  "items": {
+                    "maxLength": 1024,
+                    "minLength": 1,
+                    "type": "string",
+                    "x-length-unit": "utf16"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "command"
+              ],
+              "type": "object"
+            },
             "statusHistory": {
               "items": {
                 "additionalProperties": false,

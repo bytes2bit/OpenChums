@@ -923,6 +923,30 @@ record!(SkillStatusEntry, SkillStatusEntryWire, |_:&SkillStatusEntry| Ok(()), {
     note:Option<String>,
 });
 
+/// When a skill check runs: on the inputs before the script, or on its outputs after it (§9.1).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillCheckPhase {
+    Before,
+    After,
+}
+
+record!(SkillCheckCommand, SkillCheckCommandWire, |v:&SkillCheckCommand| check(!v.command.is_empty()), {
+    phase:SkillCheckPhase,
+    #[schemars(length(min=1))]
+    command:Vec<Text<1,1024>>,
+});
+
+// How a skill runs in the task workspace (ADR-0053). Arguments may name `{skill}` (the staged
+// version), `{run}` (the run's folder), `{input:NAME}` and `{output:NAME}`.
+record!(SkillRunSpec, SkillRunSpecWire, |v:&SkillRunSpec| check(!v.command.is_empty() && v.checks.keys().all(|k| !k.is_empty())), {
+    #[schemars(length(min=1))]
+    command:Vec<Text<1,1024>>,
+    /// One command per declared check, by its name.
+    #[serde(default)]
+    checks:BTreeMap<String,SkillCheckCommand>,
+});
+
 record!(SkillMeta, SkillMetaWire, |_:&SkillMeta| Ok(()), {
     description:Text<1,1000>,
     inputs:Vec<NamedDescription>,
@@ -931,6 +955,9 @@ record!(SkillMeta, SkillMetaWire, |_:&SkillMeta| Ok(()), {
     needed_tools:Vec<ToolName>,
     status_history:Vec<SkillStatusEntry>,
     provenance:Vec<ProvenanceRef>,
+    #[serde(default,skip_serializing_if="Option::is_none",deserialize_with="present")]
+    #[schemars(with="SkillRunSpec")]
+    run:Option<SkillRunSpec>,
 });
 
 record!(SkillVersion, SkillVersionWire, |_:&SkillVersion| Ok(()), {

@@ -900,3 +900,74 @@ async fn sc_30_each_model_keeps_its_own_continuation_and_the_base_survives_a_spe
     assert_eq!(bodies[1]["prompt_cache_key"], sol_key.as_str());
     assert!(bodies[2].get("prompt_cache_key").is_none());
 }
+
+#[tokio::test]
+async fn a_runtime_worker_run_needs_a_live_session_and_a_confining_host() {
+    let (endpoint, _) = gateway().await;
+    let (addr, _) = responses(Vec::new()).await;
+    let workspace = tempfile::tempdir().unwrap();
+    let mut daemon = bridge(addr);
+    daemon
+        .send(
+            1,
+            json!({"op":"run_worker","sessionId":"ses_000001","command":["true"]}),
+        )
+        .await;
+    let BridgeReply::Error { error } = daemon.next().await.body else {
+        panic!()
+    };
+    assert_eq!(error.code(), ErrorCode::NotFound);
+    daemon
+        .send(
+            2,
+            json!({"op":"start","spec":spec_in(&endpoint, workspace.path().to_str().unwrap())}),
+        )
+        .await;
+    assert!(matches!(daemon.next().await.body, BridgeReply::Ack {}));
+    daemon
+        .send(
+            3,
+            json!({"op":"run_worker","sessionId":"ses_000001","command":["true"]}),
+        )
+        .await;
+    let BridgeReply::Error { error } = daemon.next().await.body else {
+        panic!()
+    };
+    assert_eq!(error.code(), ErrorCode::FailedPrecondition);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_runtime_worker_run_executes_in_the_workspace_without_an_approval_request() {
+    let (endpoint, _) = gateway().await;
+    let (addr, _) = responses(Vec::new()).await;
+    let workspace = tempfile::tempdir().unwrap();
+    let mut daemon = bridge_with_workers(addr);
+    daemon
+        .send(
+            1,
+            json!({"op":"start","spec":spec_in(&endpoint, workspace.path().to_str().unwrap())}),
+        )
+        .await;
+    assert!(matches!(daemon.next().await.body, BridgeReply::Ack {}));
+    daemon
+        .send(
+            2,
+            json!({"op":"run_worker","sessionId":"ses_000001","command":
+                ["sh","-c","echo made > out.txt; echo hello; echo warn >&2; echo x > /tmp/x || echo TMP_DENIED; exit 3"]}),
+        )
+        .await;
+    let frame = daemon.next().await;
+    assert_eq!(frame.request_id.get(), 2);
+    let BridgeReply::WorkerResult { result } = frame.body else {
+        panic!("{:?}", frame.body)
+    };
+    assert_eq!(result.exit_code, Some(3));
+    assert!(!result.timed_out);
+    assert_eq!(result.stdout, "hello\nTMP_DENIED\n");
+    assert!(result.stderr.starts_with("warn\n"), "{}", result.stderr);
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join("out.txt")).unwrap(),
+        "made\n"
+    );
+}

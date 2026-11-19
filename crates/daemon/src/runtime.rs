@@ -431,6 +431,7 @@ impl Daemon {
             audit: repos.audit.clone(),
         };
         let messages = repos.messages.clone();
+        let skill_runs = Arc::new(LateSkillRuns::default());
         let runtime_tools = RuntimeToolsDeps {
             clock: clock.clone(),
             ids: ids.clone(),
@@ -453,6 +454,7 @@ impl Daemon {
                     .unwrap_or(false)
             }),
             notifier: None,
+            skill_runs: Some(skill_runs.clone()),
         };
         let live = connectors.clone();
         let served = in_process.clone();
@@ -546,6 +548,24 @@ impl Daemon {
                 workers: Some(workers.clone()),
             })
         });
+
+        // Pinned skills run as sandboxed worker steps the policy table allowed (ADR-0053).
+        if let Some(manager) = &sessions {
+            let runner: Arc<dyn SkillRuns> = SkillRunner::new(SkillRunnerDeps {
+                tx: Arc::new(db.clone()),
+                sessions: repos.sessions.clone(),
+                tasks: repos.tasks.clone(),
+                leases: repos.leases.clone(),
+                skills: repos.skills.clone(),
+                artifacts: repos.artifacts.clone(),
+                audit: repos.audit.clone(),
+                ids: ids.clone(),
+                clock: clock.clone(),
+                manager: manager.clone(),
+                gate: workers.clone(),
+            });
+            let _ = skill_runs.0.set(runner);
+        }
 
         // Tasks run in task sessions within the concurrency limits, once their leases are held (§6).
         let runtime = tokio::runtime::Handle::current();
@@ -808,6 +828,27 @@ fn routing_for(models: &crate::config::ModelsSection) -> RoutingConfig {
     routing.specialist_code.model_id = models.specialist_code.clone();
     routing.specialist_analysis.model_id = models.specialist_analysis.clone();
     routing
+}
+
+/// Skill runs need the session manager, which is composed after the gateway's runtime tools.
+#[derive(Default)]
+struct LateSkillRuns(std::sync::OnceLock<Arc<dyn SkillRuns>>);
+
+impl SkillRuns for LateSkillRuns {
+    fn run(
+        &self,
+        session: &SessionId,
+        request: SkillRunRequest,
+    ) -> BoxFuture<'_, PortResult<SkillRunOutcome>> {
+        match self.0.get() {
+            Some(runner) => runner.run(session, request),
+            None => Box::pin(async {
+                Ok(SkillRunOutcome::Refused {
+                    reason: "Skills cannot run here: no engine runs workers.".into(),
+                })
+            }),
+        }
+    }
 }
 
 /// Gives each session its own workspace under its Chum and its own gateway endpoint (§7.1, D-13).

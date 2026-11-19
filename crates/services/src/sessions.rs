@@ -79,6 +79,8 @@ struct Live {
     prefix_hash: Sha256,
     cache: CachePlanState,
     fresh: Fresh,
+    /// The session's workspace on this host, where its workers run.
+    workspace: std::path::PathBuf,
 }
 
 /// The changing part of the start-up context (task brief, memories, dialogue) is read from the store when
@@ -282,6 +284,7 @@ impl SessionManager {
             }
         };
         let prefix_hash = packet.fingerprint.prefix_hash.clone();
+        let workspace = std::path::PathBuf::from(env.workspace_dir.as_str());
         let spec = SessionSpec {
             session_id: session.id.clone(),
             chum_id: session.chum_id.clone(),
@@ -308,6 +311,7 @@ impl SessionManager {
                     prefix_hash,
                     cache,
                     fresh,
+                    workspace,
                 },
                 prefix_version,
             }),
@@ -532,6 +536,33 @@ impl SessionManager {
 
     /// Run one turn. The session's start-up context goes ahead of its first turn. Afterwards the turn is
     /// counted, and a session at its turn or token limit is rotated (§7.2).
+    /// Where a live session's workers run, on this host.
+    pub fn workspace(&self, id: &SessionId) -> Option<std::path::PathBuf> {
+        self.live
+            .lock()
+            .expect("live sessions")
+            .get(id)
+            .map(|l| l.workspace.clone())
+    }
+
+    /// Whether the engine confines its workers to the workspace (ADR-0040).
+    pub async fn workers_confined(&self) -> PortResult<bool> {
+        Ok(self.capabilities().await?.sandbox.workers_enforced)
+    }
+
+    /// Runs one command in a live session's worker for the runtime (ADR-0053). The caller decides the
+    /// run with the worker gate first.
+    pub async fn run_worker(&self, id: &SessionId, command: Vec<String>) -> PortResult<WorkerResult> {
+        let engine = self
+            .live
+            .lock()
+            .expect("live sessions")
+            .get(id)
+            .map(|l| l.engine.clone())
+            .ok_or_else(|| err(ErrorCode::Unavailable, format!("Session {id} is not running.")))?;
+        engine.run_worker(command).await
+    }
+
     pub async fn send(&self, id: &SessionId, text: &str, handlers: TurnHandlers) -> PortResult<SessionTurn> {
         self.ensure_live(id).await?;
         let caps = self.capabilities().await?;

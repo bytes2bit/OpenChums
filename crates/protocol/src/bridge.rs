@@ -151,6 +151,14 @@ pub enum BridgeCommand {
     Close {
         session_id: SessionId,
     },
+    /// Runs one command in the session's sandboxed worker for the runtime itself (a skill step,
+    /// ADR-0053). The runtime decides before asking; the bridge asks nothing and answers
+    /// `worker_result`.
+    RunWorker {
+        session_id: SessionId,
+        #[schemars(length(min = 1))]
+        command: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -176,6 +184,9 @@ pub enum BridgeReply {
         credentials: EngineCredentials,
     },
     Ack {},
+    WorkerResult {
+        result: WorkerResult,
+    },
     Event {
         turn_id: TurnId,
         event: EngineEvent,

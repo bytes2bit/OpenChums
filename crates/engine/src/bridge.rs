@@ -26,6 +26,8 @@ use tokio::{
 
 /// How long a request other than a turn may wait for its answer.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(60);
+/// A worker stops itself after 60 seconds (ADR-0040); its answer may take a little longer.
+const WORKER_REPLY_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// Where the ChatGPT credentials are kept in the runtime's secret store (ADR-0041).
 pub const CHATGPT_CREDENTIALS_KEY: &str = "engine:chatgpt:credentials";
@@ -174,10 +176,14 @@ impl Connection {
     }
 
     async fn request(&self, body: BridgeCommand) -> PortResult<BridgeReply> {
+        self.request_within(body, REPLY_TIMEOUT).await
+    }
+
+    async fn request_within(&self, body: BridgeCommand, wait: Duration) -> PortResult<BridgeReply> {
         let (tx, rx) = oneshot::channel();
         let id = self.register(Waiter::Reply(tx))?;
         self.write(id, body).await?;
-        match tokio::time::timeout(REPLY_TIMEOUT, rx).await {
+        match tokio::time::timeout(wait, rx).await {
             Ok(Ok(reply)) => Ok(reply),
             Ok(Err(_)) => Err(unavailable("The engine bridge stopped.")),
             Err(_) => {
@@ -415,6 +421,31 @@ impl EngineEventStream for BridgeEvents {
 }
 
 impl EngineSession for BridgeSession {
+    fn run_worker(&self, command: Vec<String>) -> BoxFuture<'_, PortResult<WorkerResult>> {
+        Box::pin(async move {
+            let reply = self
+                .connection
+                .request_within(
+                    BridgeCommand::RunWorker {
+                        session_id: self.session_id.clone(),
+                        command,
+                    },
+                    WORKER_REPLY_TIMEOUT,
+                )
+                .await?;
+            match reply {
+                BridgeReply::WorkerResult { result } => Ok(result),
+                BridgeReply::Error { error } => Err(error),
+                _ => {
+                    self.connection.die();
+                    Err(contract_error(
+                        "the bridge answered a worker run with the wrong reply",
+                    ))
+                }
+            }
+        })
+    }
+
     fn send(&self, input: TurnInput) -> Box<dyn EngineEventStream> {
         *self.turn.lock().expect("turn") = Some(input.turn_id.clone());
         Box::new(BridgeEvents {

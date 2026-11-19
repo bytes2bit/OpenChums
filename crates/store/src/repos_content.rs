@@ -28,8 +28,17 @@ fn manifest(files: &BTreeMap<String, Vec<u8>>) -> StoreResult<Vec<ManifestEntry>
 }
 pub fn skill_content_hash(meta: &SkillMeta, files: &BTreeMap<String, Vec<u8>>) -> StoreResult<Sha256> {
     Ok(hash_canonical(
-        &serde_json::json!({"v":1,"files":manifest(files)?,"meta":{"description":meta.description,"inputs":meta.inputs,"outputs":meta.outputs,"checks":meta.checks,"neededTools":meta.needed_tools}}),
+        &serde_json::json!({"v":1,"files":manifest(files)?,"meta":skill_hashed_meta(meta)}),
     ))
+}
+/// The metadata a version's content hash covers. How it runs is part of its content (ADR-0053); a
+/// version without a run spec hashes as before.
+fn skill_hashed_meta(meta: &SkillMeta) -> serde_json::Value {
+    let mut m = serde_json::json!({"description":meta.description,"inputs":meta.inputs,"outputs":meta.outputs,"checks":meta.checks,"neededTools":meta.needed_tools});
+    if let Some(run) = &meta.run {
+        m["run"] = serde_json::to_value(run).expect("run spec JSON");
+    }
+    m
 }
 #[derive(Clone)]
 pub struct SqliteSkillStore {
@@ -140,6 +149,25 @@ impl SkillStore for SqliteSkillStore {
             ));
         }
         Ok(())
+    }
+    fn files(&self, id: &ChumId, name: &str, version: u64) -> StoreResult<Vec<(String, Sha256)>> {
+        let manifest: Option<String> = self.db.with_conn(|c| {
+            c.query_row(
+                "SELECT files FROM skill_versions WHERE chum_id=? AND name=? AND version=?",
+                params![id.as_str(), name, version as i64],
+                |r| r.get(0),
+            )
+            .optional()
+        })?;
+        let manifest: Vec<ManifestEntry> = decode(&manifest.ok_or_else(|| store_error("Skill not found."))?)?;
+        manifest
+            .into_iter()
+            .map(|e| {
+                Sha256::new(e.sha256)
+                    .map(|h| (e.path, h))
+                    .map_err(|_| store_error("Skill manifest is corrupt."))
+            })
+            .collect()
     }
     fn read_file(&self, id: &ChumId, name: &str, version: u64, path: &str) -> StoreResult<Vec<u8>> {
         let manifest: Option<String> = self.db.with_conn(|c| {

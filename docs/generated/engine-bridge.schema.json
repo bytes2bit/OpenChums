@@ -411,6 +411,47 @@
           {
             "additionalProperties": false,
             "properties": {
+              "result": {
+                "additionalProperties": false,
+                "description": "What one sandboxed worker run returned (ADR-0040): its exit code (none when it was stopped), its bounded output and whether it ran out of time.",
+                "properties": {
+                  "exitCode": {
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "stderr": {
+                    "type": "string"
+                  },
+                  "stdout": {
+                    "type": "string"
+                  },
+                  "timedOut": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "stderr",
+                  "stdout",
+                  "timedOut"
+                ],
+                "type": "object"
+              },
+              "type": {
+                "enum": [
+                  "worker_result"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "result",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
               "event": {
                 "oneOf": [
                   {
@@ -1436,6 +1477,35 @@
               }
             },
             "required": [
+              "op",
+              "session_id"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Runs one command in the session's sandboxed worker for the runtime itself (a skill step, ADR-0053). The runtime decides before asking; the bridge asks nothing and answers `worker_result`.",
+            "properties": {
+              "command": {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "op": {
+                "enum": [
+                  "run_worker"
+                ],
+                "type": "string"
+              },
+              "session_id": {
+                "pattern": "^ses_[0-9a-z]{6,48}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "command",
               "op",
               "session_id"
             ],

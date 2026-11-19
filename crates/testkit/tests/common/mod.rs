@@ -237,6 +237,7 @@ impl Fixture {
                     .any(|m| m.id.as_str() == id && m.role == MessageRole::User)
             }),
             notifier: None,
+            skill_runs: None,
         }
     }
     pub fn runtime_client(&self) -> Arc<dyn ConnectorClient> {

@@ -200,7 +200,7 @@ Self-hosting concerns the daemon and store. Initial inference still runs on Open
 For each session the runtime serves a loopback MCP endpoint with a bearer token scoped to that session and revoked at close.
 
 - The tool list is the intersection of: tools enabled for the Chum, tools the task's skill declares it needs, and tools policy does not deny. Installing a connector MUST NOT add its tools to every session.
-- Tools are namespaced `connector.tool`. Runtime-provided tools use the `chum.` namespace: `chum.memory.search`, `chum.memory.propose`, `chum.task.update`, `chum.artifact.put`, `chum.artifact.get`, `chum.ask_user`.
+- Tools are namespaced `connector.tool`. Runtime-provided tools use the `chum.` namespace: `chum.memory.search`, `chum.memory.propose`, `chum.task.update`, `chum.artifact.put`, `chum.artifact.get`, `chum.ask_user`, `chum.skill.run` (ADR-0053).
 - There is no tool for approving an action, creating a grant or reading a credential (INV-04, INV-05).
 - Every call runs the action pipeline in §10.
 - Discovery and tool schemas are deterministically ordered and pinned for a session's capability version (§7.6). Policy is checked on every call; revocations take effect immediately even when a cached prompt describes an older scope.
@@ -412,13 +412,15 @@ Permissions, grants and credentials are not memory. They live in protected confi
 ```
 skills/<name>/<version>/
   SKILL.md           standard format: name + description frontmatter, then instructions
-  skill.meta.json    inputs, outputs, checks, needed tools, status history, provenance
+  skill.meta.json    inputs, outputs, checks, needed tools, status history, provenance, run
   scripts/           deterministic steps
   templates/
   fixtures/<case>/   inputs/ and expected/ from real runs
 ```
 
 `SKILL.md` stays in the standard format so skills remain portable. OpenChums metadata lives beside it. Versions are immutable and content-hashed.
+
+`[DEFAULT]` (ADR-0053): `run` names the script's command and one command per declared check, each running `before` or `after` the script. Arguments name the staged version, the run's folder and the declared inputs and outputs by placeholder. The content hash covers `run`. The runtime runs the task's pinned version step by step in sandboxed workers, as the worker-run policy allows (ADR-0052). A failing step stops the task with a plain-language reason. Outputs are stored as artifacts with their provenance (§14.1 step 7).
 
 ### 9.2 Lifecycle
 
@@ -858,6 +860,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — the skill runner (2026-11-19, S-100)
+
+§9.1 `skill.meta.json` gains `run`: how the script and each check start, with placeholders for the staged version, inputs and outputs. ADR-0053 runs a pinned skill through `chum.skill.run`. Each step runs in the bridge's sandboxed worker once the policy table allows it. A failing step stops the task with a plain-language reason. The outputs are stored with input, script, skill and task provenance.
 
 ### v0.6 clarification — worker-run policy (2026-11-19, S-100a)
 

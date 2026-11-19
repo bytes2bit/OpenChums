@@ -47,12 +47,16 @@ pub struct FakeReports {
     pub cached_input_tokens: bool,
     pub reasoning_tokens: bool,
 }
+/// Stands in for the sandboxed worker: what a run of `command` in the session's workspace returns.
+pub type FakeWorker = Arc<dyn Fn(&SessionSpec, &[String]) -> WorkerResult + Send + Sync>;
 #[derive(Clone)]
 pub struct FakeEngineOptions {
     pub script: FakeScript,
     pub invoke_tool: Option<ToolInvoker>,
     pub capabilities: Option<EngineCapabilities>,
     pub reports: FakeReports,
+    /// `None`: the fake engine runs no workers, as its capabilities say.
+    pub worker: Option<FakeWorker>,
 }
 impl Default for FakeEngineOptions {
     fn default() -> Self {
@@ -61,6 +65,7 @@ impl Default for FakeEngineOptions {
             invoke_tool: None,
             capabilities: None,
             reports: FakeReports::default(),
+            worker: None,
         }
     }
 }
@@ -159,6 +164,18 @@ impl EngineSession for FakeSession {
         self.state.lock().unwrap().interrupted = true;
         self.notify.notify_waiters();
         Box::pin(async { Ok(()) })
+    }
+    fn run_worker(&self, command: Vec<String>) -> BoxFuture<'_, PortResult<WorkerResult>> {
+        let result = match &self.engine.opts.worker {
+            Some(worker) if !self.state.lock().unwrap().closed => Ok(worker(&self.spec, &command)),
+            Some(_) => {
+                Err(ErrorEnvelope::new(ErrorCode::NotFound, "Engine session is unavailable.").unwrap())
+            }
+            None => Err(
+                ErrorEnvelope::new(ErrorCode::FailedPrecondition, "This engine runs no workers.").unwrap(),
+            ),
+        };
+        Box::pin(async move { result })
     }
     fn close(&self) -> BoxFuture<'_, PortResult<()>> {
         self.state.lock().unwrap().closed = true;

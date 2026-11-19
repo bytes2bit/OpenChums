@@ -35,3 +35,7 @@ correction keeps its epistemic label, and where a package comes from.
 ## Consequences
 - `SPEC.md` §12.2's `connector.*` row gains list, update and classify.
 - Verifying a skill becomes possible once fixture results are recorded (S-100, S-113); nothing here changes then.
+
+## Revision (S-100, 2026-11-19)
+
+The skill runner (ADR-0053) records task runs but not fixture results. Fixture runs and their `FixtureResult`s come with the example skill (S-101) and the publish flow (S-113). Until then, `skill.confirm` is still refused for missing fixtures.

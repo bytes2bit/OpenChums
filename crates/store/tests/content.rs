@@ -173,3 +173,48 @@ fn safe_paths_match_archive_normalization_and_rejection() {
         assert!(safe_relative_path(p).is_err(), "{p}")
     }
 }
+#[test]
+fn a_run_spec_is_part_of_a_versions_content_and_versions_without_one_hash_as_before() {
+    let base = skill();
+    let f = files();
+    // Without `run`, the hash is the one earlier releases computed.
+    let manifest: Vec<_> = f
+        .iter()
+        .map(|(p, b)| serde_json::json!({"path": p, "sha256": sha256_hex(b)}))
+        .collect();
+    let m = &base.meta;
+    let earlier = hash_canonical(&serde_json::json!({"v": 1, "files": manifest, "meta": {
+        "description": m.description, "inputs": m.inputs, "outputs": m.outputs, "checks": m.checks,
+        "neededTools": m.needed_tools}}));
+    assert_eq!(base.content_hash, earlier);
+    let mut meta = base.meta.clone();
+    meta.run = Some(parse(serde_json::json!({
+        "command": ["python3", "{skill}/scripts/report.py", "{input:stock}", "{output:report}"],
+        "checks": {"totals": {"phase": "after", "command": ["python3", "{skill}/scripts/report.py"]}}
+    })));
+    let with_run = skill_content_hash(&meta, &f).unwrap();
+    assert_ne!(with_run, base.content_hash);
+    let mut changed = meta.clone();
+    changed.run.as_mut().unwrap().command[0] = Text::new("python").unwrap();
+    assert_ne!(skill_content_hash(&changed, &f).unwrap(), with_run);
+    let mut phase = meta.clone();
+    phase
+        .run
+        .as_mut()
+        .unwrap()
+        .checks
+        .get_mut("totals")
+        .unwrap()
+        .phase = SkillCheckPhase::Before;
+    assert_ne!(skill_content_hash(&phase, &f).unwrap(), with_run);
+}
+#[test]
+fn a_versions_file_list_carries_the_stored_hashes() {
+    let fx = Fixture::new();
+    let s = skill_store(&fx.db, &fx.home);
+    s.put(&skill(), &files()).unwrap();
+    let listed = s.files(&id(A), "quantity-report", 1).unwrap();
+    let expected: Vec<_> = files().into_iter().map(|(p, b)| (p, sha256_hex(b))).collect();
+    assert_eq!(listed, expected);
+    assert!(s.files(&id(A), "quantity-report", 2).is_err());
+}

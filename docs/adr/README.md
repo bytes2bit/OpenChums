@@ -58,3 +58,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0050](0050-maintenance-and-retention.md) Maintenance work and transcript retention | D-18, §8.2, §15.4, INV-15 / S-093 | Default |
 | [0051](0051-cache-keys-and-continuations.md) Cache keys, continuation records and boundaries | D-35, §7.6, INV-17, SC-29, SC-30 / S-096 | Default |
 | [0052](0052-worker-run-policy-table.md) Worker-run policy table | E3, §10.1, §15.2, INV-02, INV-03, INV-04 / S-100a | Shape (owner); rows default |
+| [0053](0053-skill-runner.md) The skill runner | §9.1, §14.1, INV-10, INV-12 / S-100 | Default |

@@ -277,7 +277,7 @@ String length constraints retain UTF-16 code-unit bounds (`x-length-unit`); stan
 | `chumId` | string (`^chum_[0-9a-z]{6,48}$`) | yes |
 | `contentHash` | string (`^[0-9a-f]{64}$`) | yes |
 | `createdAt` | integer | yes |
-| `meta` | { checks, description, inputs, neededTools, outputs, provenance, statusHistory } | yes |
+| `meta` | { checks, description, inputs, neededTools, outputs, provenance, run, statusHistory } | yes |
 | `name` | string (`^[a-z0-9][a-z0-9-]{0,63}$`) | yes |
 | `status` | `draft` \| `provisional` \| `verified` \| `retired` | yes |
 | `version` | integer | yes |

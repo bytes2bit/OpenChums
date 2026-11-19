@@ -139,6 +139,8 @@ pub trait SkillStore: Send + Sync {
     fn get(&self, id: &ChumId, name: &str, version: u64) -> PortResult<Option<SkillVersion>>;
     fn list(&self, id: &ChumId, name: Option<&str>) -> PortResult<Vec<SkillVersion>>;
     fn update_status(&self, skill: &SkillVersion) -> PortResult<()>;
+    /// The version's files and their hashes, sorted by path.
+    fn files(&self, id: &ChumId, name: &str, version: u64) -> PortResult<Vec<(String, Sha256)>>;
     fn read_file(&self, id: &ChumId, name: &str, version: u64, path: &str) -> PortResult<Vec<u8>>;
 }
 #[derive(Clone, Debug)]
@@ -230,6 +232,17 @@ pub trait EngineSession: Send + Sync {
     fn answer_approval(&self, request_id: &str, decision: ApprovalDecision) -> BoxFuture<'_, PortResult<()>>;
     fn interrupt(&self) -> BoxFuture<'_, PortResult<()>>;
     fn close(&self) -> BoxFuture<'_, PortResult<()>>;
+    /// Runs one command in the session's sandboxed worker for the runtime itself, after the runtime
+    /// decided the run (ADR-0052, ADR-0053). Engines without workers refuse.
+    fn run_worker(&self, command: Vec<String>) -> BoxFuture<'_, PortResult<WorkerResult>> {
+        let _ = command;
+        Box::pin(async {
+            Err(
+                ErrorEnvelope::new(ErrorCode::FailedPrecondition, "This engine runs no workers.")
+                    .expect("static error"),
+            )
+        })
+    }
 }
 /// What a live session gets from outside the runtime services: its own workspace and gateway endpoint
 /// (§7.1, D-13). The composition root implements it over the home layout and the gateway.
@@ -290,6 +303,15 @@ pub enum ReconcileOutcome {
     Succeeded,
     NotFound,
     Unknown,
+}
+/// Runs the calling session's pinned skill (`chum.skill.run`, ADR-0053). The composition root
+/// implements it over the session manager and the worker gate.
+pub trait SkillRuns: Send + Sync {
+    fn run(
+        &self,
+        session: &SessionId,
+        request: crate::SkillRunRequest,
+    ) -> BoxFuture<'_, PortResult<crate::SkillRunOutcome>>;
 }
 pub trait ConnectorClient: Send + Sync {
     fn call_tool(&self, call: ConnectorToolCall) -> BoxFuture<'_, PortResult<ToolCallResult>>;

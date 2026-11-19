@@ -1,7 +1,7 @@
 mod common;
 use common::*;
 #[test]
-fn runtime_surface_exactly_six_sorted_read_internal_tools() {
+fn runtime_surface_exactly_seven_sorted_read_internal_tools() {
     let tools = runtime_tools();
     assert_eq!(
         tools.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
@@ -11,6 +11,7 @@ fn runtime_surface_exactly_six_sorted_read_internal_tools() {
             "chum.ask_user",
             "chum.memory.propose",
             "chum.memory.search",
+            "chum.skill.run",
             "chum.task.update"
         ]
     );

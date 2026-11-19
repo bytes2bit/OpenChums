@@ -137,8 +137,10 @@ pub enum TurnVerdict {
 
 /// The verdict for a turn, given whether the task still has actions waiting for approval. A turn that ended
 /// (or was interrupted) while an approval is pending leaves the task waiting for it, never `succeeded`.
+/// So does a turn that reported `waiting_input` and then proposed an action: approvals, not an answer,
+/// resume it (S-102e; ADR-0055).
 pub fn task_turn_verdict(task: &Task, result: &crate::TurnResult, awaiting_approval: bool) -> TurnVerdict {
-    if task.state == TaskState::Running
+    if matches!(task.state, TaskState::Running | TaskState::WaitingInput)
         && awaiting_approval
         && matches!(result.status, TurnStatus::Completed | TurnStatus::Interrupted)
     {
@@ -305,7 +307,13 @@ pub fn apply_verdict(task: &Task, verdict: &TurnVerdict, at: EpochMs) -> Result<
         TurnVerdict::Requeue => (TaskState::Ready, None),
         TurnVerdict::AwaitApproval => (TaskState::WaitingApproval, None),
     };
-    let mut next = transition_task(task, to, TransitionOptions { at, blocked })?.task;
+    // A task the turn left waiting for input goes back through `running` (§6.1 has no direct move).
+    let from = if task.state == TaskState::WaitingInput && to == TaskState::WaitingApproval {
+        transition_task(task, TaskState::Running, TransitionOptions { at, blocked: None })?.task
+    } else {
+        task.clone()
+    };
+    let mut next = transition_task(&from, to, TransitionOptions { at, blocked })?.task;
     match verdict {
         TurnVerdict::Succeed(o) => next.outcome = Some(o.clone()),
         TurnVerdict::Fail(m) => {

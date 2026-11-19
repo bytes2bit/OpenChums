@@ -432,3 +432,121 @@ async fn s_102c_the_resumed_task_sends_the_draft_the_connector_created_across_a_
     c.close().await;
     l.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn s_102e_a_task_that_says_it_waits_before_proposing_still_resumes_on_the_approval() {
+    let seen: Seen = Arc::default();
+    let s = seen.clone();
+    let engine = Arc::new(FakeEngine::new(FakeEngineOptions {
+        script: Arc::new(move |input: &TurnInput, ctx: &FakeTurnContext| {
+            s.lock().unwrap().push((ctx.spec.kind, input.text.clone()));
+            if ctx.spec.kind == SessionKind::Conversation {
+                return vec![
+                    call(
+                        "chum.task.start",
+                        json!({"skill": SKILL, "title": "Daily quantity report", "request": "Save the report."}),
+                    ),
+                    FakeStep::Say("Started.".into()),
+                ];
+            }
+            if input.text.contains("What became of your actions") {
+                return vec![
+                    call(
+                        "chum.task.update",
+                        json!({"status": "succeeded", "summary": "Saved."}),
+                    ),
+                    FakeStep::Say("Saved.".into()),
+                ];
+            }
+            // As seen live: the task says it waits for the user, then proposes the action.
+            vec![
+                call(
+                    "chum.task.update",
+                    json!({"status": "waiting_input", "summary": "Waiting for your approval."}),
+                ),
+                call(
+                    "files.create",
+                    json!({"path": "/srv/reports/quantity-2026-11-17.csv", "content": REPORT}),
+                ),
+                FakeStep::Say(format!("The report:\n{REPORT}Saving it waits for your approval.")),
+            ]
+        }),
+        invoke_tool: Some(mcp_tool_invoker()),
+        ..Default::default()
+    }));
+    let mail = Arc::new(FakeConnector::new());
+    let files = Arc::new(FakeConnector::new());
+    let (m, f) = (mail.clone(), files.clone());
+    let l = local_daemon(move |o| {
+        o.engine = Some(engine);
+        connectors(o, &m, &f);
+    })
+    .await;
+    let c = l.sdk().await;
+    let chum = c
+        .call::<ChumCreate>(ChumCreateParams {
+            name: Text::new("Ledger").unwrap(),
+            timezone: TimeZone::new("Europe/Paris").unwrap(),
+            locale: Locale::new("en-GB").unwrap(),
+            appearance: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let (meta, pkg) = load_skill_package(&repository_skills_dir().join(SKILL));
+    let skill: SkillVersion = serde_json::from_value(json!({"chumId": chum, "name": SKILL, "version": 1,
+        "contentHash": openchums_store::skill_content_hash(&meta, &pkg).unwrap(), "status": "provisional",
+        "meta": meta, "createdAt": l.clock.now()}))
+    .unwrap();
+    l.daemon.repos.skills.put(&skill, &pkg).unwrap();
+    c.call::<ConversationSend>(ConversationSendParams {
+        chum_id: chum.clone(),
+        text: Text::new("Please save today's report.").unwrap(),
+        task_id: None,
+    })
+    .await
+    .unwrap();
+    let repos = l.daemon.repos.clone();
+    let task = until("the task to wait for the approval", || {
+        repos
+            .tasks
+            .list_by_state(&[TaskState::WaitingApproval], Some(&chum))
+            .unwrap()
+            .into_iter()
+            .next()
+    })
+    .await;
+    // The result was presented to the user before the decision.
+    assert!(
+        repos
+            .messages
+            .list_by_chum(&chum, None, None)
+            .unwrap()
+            .iter()
+            .any(|m| m.role == MessageRole::Chum && message_text(m).contains("2026-11-17,TOTAL,204,176,28"))
+    );
+    let save = repos
+        .actions
+        .list_by_state(&[ActionState::AwaitingApproval], Some(&chum))
+        .unwrap()
+        .remove(0);
+    c.call::<ActionApprove>(ActionApproveParams {
+        action_id: save.id.clone(),
+        payload_hash: save.payload_hash.clone(),
+    })
+    .await
+    .unwrap();
+    let done = until("the task to resume and succeed", || {
+        repos
+            .tasks
+            .list_by_state(&[TaskState::Succeeded], Some(&chum))
+            .unwrap()
+            .into_iter()
+            .next()
+    })
+    .await;
+    assert_eq!(done.id, task.id);
+    assert_eq!(files.effects().len(), 1);
+    c.close().await;
+    l.stop().await;
+}

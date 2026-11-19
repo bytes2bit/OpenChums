@@ -48,3 +48,7 @@ The words are the user's own, so they carry no taint. A tainted conversation sti
 ## Revision: waiting for approvals (S-102d, 2026-11-19)
 
 In the first live run after S-102c, the task presented the report and proposed the save and the draft. Then it reported `chum.task.update` with `waiting_input` to say it was waiting for the user. A `waiting_input` task resumes only when the user answers its question, and approvals are not answers, so the task would never have continued. Now, when a task reports `waiting_input` while any of its own actions are `proposed` or `awaiting_approval`, the runtime records `waiting_approval` and tells the session to end its turn. As at the end of any turn with pending approvals (ADR-0024, ADR-0029), the task resumes once those actions are decided. With no pending action, `waiting_input` is unchanged.
+
+## Revision: waiting decided at the end of the turn (S-102e, 2026-11-19)
+
+The second live run showed a different order. The task reported `waiting_input` and then proposed the draft in the same turn, so the S-102d check found no pending action at the time of the report. The coordinator now applies the same rule at the end of the turn. A task that the turn left in `waiting_input` with its own actions awaiting approval waits in `waiting_approval`. It moves through `running` (§6.1 has no direct move), and its text is stored as its presentation. Either order now resumes the task on the approvals.

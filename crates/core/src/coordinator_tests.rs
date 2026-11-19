@@ -167,9 +167,22 @@ fn a_pending_approval_holds_the_task_instead_of_finishing_it() {
     assert!(waiting.outcome.is_none());
     // A task the session already moved keeps its state.
     assert_eq!(
-        task_turn_verdict(&task("waiting_input", json!({})), &done, true),
+        task_turn_verdict(&task("failed", json!({})), &done, true),
         TurnVerdict::Keep
     );
+    assert_eq!(
+        task_turn_verdict(&task("waiting_input", json!({})), &done, false),
+        TurnVerdict::Keep
+    );
+    // S-102e: a turn that reported waiting for input and then proposed an action waits for the
+    // approval, which resumes it; an answer never would.
+    let asked = task("waiting_input", json!({}));
+    assert_eq!(task_turn_verdict(&asked, &done, true), TurnVerdict::AwaitApproval);
+    let next = apply_verdict(&asked, &TurnVerdict::AwaitApproval, at(6))
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.state, TaskState::WaitingApproval);
+    assert!(next.outcome.is_none());
 }
 
 #[test]

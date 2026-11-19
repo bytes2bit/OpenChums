@@ -107,6 +107,8 @@ pub struct ContextTask {
     pub objective: String,
     pub state: String,
     pub scope: Option<String>,
+    /// The user's own messages from the turn that started the task, `(message ID, text)`, verbatim.
+    pub user_words: Vec<(String, String)>,
     pub blockers: Vec<String>,
     pub budget: Option<String>,
     pub handoff: Option<HandoffNote>,
@@ -320,6 +322,17 @@ pub fn assemble_context(
         ];
         if let Some(s) = t.scope.as_ref().filter(|s| !s.is_empty()) {
             parts.push(format!("Scope: {s}"));
+        }
+        if !t.user_words.is_empty() {
+            parts.push(format!(
+                "The user's own words when the task was started (exact; take paths, dates, names and \
+                 recipients from here):\n{}",
+                t.user_words
+                    .iter()
+                    .map(|(id, text)| format!("- message {id}: {text}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            ));
         }
         if !t.blockers.is_empty() {
             parts.push(format!("Blockers:\n{}", bullets(&t.blockers)));

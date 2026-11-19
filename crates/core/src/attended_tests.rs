@@ -30,6 +30,7 @@ fn req() -> TaskStartRequest {
         skill: "quantity-report".into(),
         title: "Today's quantity report".into(),
         request: "Let's do today's quantity report.".into(),
+        user_words: vec![],
     }
 }
 
@@ -84,4 +85,119 @@ fn tasks_do_not_start_tasks_and_unrunnable_or_unknown_skills_are_refused() {
         "{e}"
     );
     assert!(e.contains("retired"), "{e}");
+}
+
+fn message(id: &str, chum: &str, session: &str, seq: u64, role: MessageRole, text: &str) -> Message {
+    serde_json::from_value(json!({"id": id, "chumId": chum, "sessionId": session, "seq": seq,
+        "role": role, "content": {"text": text}, "createdAt": seq}))
+    .unwrap()
+}
+
+const ASKED: &str = "Let's do the daily quantity report for 2026-11-17. The movements CSV is at \
+/srv/in/movements.csv. Save it to /srv/out/quantity-2026-11-17.csv and email it to boss@example.test.";
+
+#[test]
+fn s_102b_the_task_carries_the_users_own_words_even_when_the_summary_omits_them() {
+    let s = session(None, false);
+    let mut r = req();
+    r.request = "Prepare and send the daily quantity report.".into();
+    r.user_words = vec![
+        message(
+            "msg_000002",
+            "chum_000001",
+            "ses_000001",
+            2,
+            MessageRole::User,
+            ASKED,
+        ),
+        // Not the user's own words in this session of this Chum: never carried.
+        message(
+            "msg_000003",
+            "chum_000001",
+            "ses_000001",
+            3,
+            MessageRole::Chum,
+            "On it.",
+        ),
+        message(
+            "msg_000004",
+            "chum_000001",
+            "ses_000002",
+            4,
+            MessageRole::User,
+            "Other session.",
+        ),
+        message(
+            "msg_000005",
+            "chum_000002",
+            "ses_000001",
+            5,
+            MessageRole::User,
+            "Other Chum.",
+        ),
+    ];
+    let t = plan_attended_task(
+        &s,
+        &[version(1, "provisional")],
+        &r,
+        TaskId::new("task_000009").unwrap(),
+        EpochMs::new(5).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        task_user_words(&t),
+        [TaskUserWords {
+            message_id: "msg_000002".into(),
+            text: ASKED.into()
+        }]
+    );
+    // The summary stays the scope; the exact words come with it.
+    assert_eq!(
+        task_request(&t),
+        Some("Prepare and send the daily quantity report.")
+    );
+    // A task started without them stores none, as before.
+    assert!(
+        plan(&s, &[version(1, "provisional")])
+            .unwrap()
+            .input
+            .unwrap()
+            .get(TASK_USER_WORDS_KEY)
+            .is_none()
+    );
+}
+
+#[test]
+fn s_102b_carried_words_are_bounded_newest_first_and_cut_on_a_character() {
+    let s = session(None, false);
+    let mut r = req();
+    r.user_words = (1..=10)
+        .map(|n| {
+            let text = if n == 10 {
+                "é".repeat(5000)
+            } else {
+                format!("message {n}")
+            };
+            message(
+                &format!("msg_{n:06}"),
+                "chum_000001",
+                "ses_000001",
+                n,
+                MessageRole::User,
+                &text,
+            )
+        })
+        .collect();
+    let t = plan_attended_task(
+        &s,
+        &[version(1, "provisional")],
+        &r,
+        TaskId::new("task_000009").unwrap(),
+        EpochMs::new(5).unwrap(),
+    )
+    .unwrap();
+    let words = task_user_words(&t);
+    assert_eq!(words.len(), MAX_TASK_USER_WORDS);
+    assert_eq!(words[0].text, "message 3");
+    assert_eq!(words[7].text.encode_utf16().count(), MAX_TASK_USER_WORD_UNITS);
 }

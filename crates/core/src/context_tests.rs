@@ -41,6 +41,7 @@ fn base() -> ContextInputs {
             objective: "Prepare today's quantity report".into(),
             state: "running".into(),
             scope: None,
+            user_words: vec![],
             blockers: vec![],
             budget: None,
             handoff: None,
@@ -303,4 +304,21 @@ fn small_total_shrinks_changing_sections_and_handoff_is_carried() {
     };
     let p = assemble_context(&i, budgets, &APPROX_TOKEN_ESTIMATOR);
     assert!(p.assembled_tokens <= 500);
+}
+#[test]
+fn s_102b_the_brief_shows_the_users_own_words_after_the_scope() {
+    let mut i = base();
+    let t = i.task.as_mut().unwrap();
+    t.scope = Some("Prepare the report.".into());
+    t.user_words = vec![(
+        "msg_000002".into(),
+        "Use /srv/in/movements.csv for 2026-11-17 and email boss@example.test.".into(),
+    )];
+    let p = assemble(&i);
+    let scope = p.suffix.find("Scope: Prepare the report.").unwrap();
+    let words = p
+        .suffix
+        .find("- message msg_000002: Use /srv/in/movements.csv for 2026-11-17 and email boss@example.test.")
+        .unwrap();
+    assert!(scope < words, "{}", p.suffix);
 }

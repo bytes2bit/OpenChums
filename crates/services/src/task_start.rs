@@ -2,7 +2,48 @@
 //! pins the skill, queues the task, audits the start and wakes the coordinator. Plain code (INV-15).
 use openchums_core::*;
 use openchums_protocol::*;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{Arc, Mutex},
+};
+
+/// The user messages each running turn answers, by session (S-102b). The conversation service records
+/// them before it sends a turn and forgets them when the turn ends, so `chum.task.start` attaches the
+/// words of the turn that called it. A message that arrives while the turn runs waits for the next turn
+/// and is never recorded for this one.
+#[derive(Default)]
+pub struct TurnMessages {
+    by_session: Mutex<HashMap<SessionId, Vec<Message>>>,
+}
+
+impl TurnMessages {
+    pub fn new() -> Arc<Self> {
+        Arc::default()
+    }
+
+    /// The turn about to run in `session` answers `messages`.
+    pub fn begin(&self, session: &SessionId, messages: &[Message]) {
+        self.by_session
+            .lock()
+            .expect("turn messages")
+            .insert(session.clone(), messages.to_vec());
+    }
+
+    /// The turn in `session` ended.
+    pub fn end(&self, session: &SessionId) {
+        self.by_session.lock().expect("turn messages").remove(session);
+    }
+
+    /// The messages the running turn in `session` answers; none when no turn runs there.
+    pub fn answered(&self, session: &SessionId) -> Vec<Message> {
+        self.by_session
+            .lock()
+            .expect("turn messages")
+            .get(session)
+            .cloned()
+            .unwrap_or_default()
+    }
+}
 
 pub struct TaskStarterDeps {
     pub tx: Arc<dyn Transactor>,
@@ -12,6 +53,8 @@ pub struct TaskStarterDeps {
     pub audit: Arc<dyn AuditLog>,
     pub ids: Arc<dyn IdGen>,
     pub clock: Arc<dyn Clock>,
+    /// The user messages each running conversation turn answers.
+    pub turn_messages: Arc<TurnMessages>,
     /// Run a coordinator pass: the new task can start.
     pub wake: Arc<dyn Fn() + Send + Sync>,
 }
@@ -39,7 +82,9 @@ impl TaskStarter {
 }
 
 impl TaskStarts for TaskStarter {
-    fn start(&self, session: &SessionId, request: TaskStartRequest) -> PortResult<Result<Task, String>> {
+    fn start(&self, session: &SessionId, mut request: TaskStartRequest) -> PortResult<Result<Task, String>> {
+        // The user's own words come from the runtime's record of the calling turn, never from the model.
+        request.user_words = self.d.turn_messages.answered(session);
         let mut out = None;
         self.d.tx.transaction(&mut || {
             let Some(s) = self.d.sessions.get(session)? else {

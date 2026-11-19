@@ -33,3 +33,14 @@ The task brief shows the request as the task's scope. A task carries no authorit
 - The model passes the report's bytes into the save and the draft. The approval card shows those exact bytes and the approval binds to their hash, but the action does not record which artifact they came from. A gateway that resolves artifact references in arguments is left open.
 - `openchums chat` prints the conversation's reply ("started the report as a task"). The task's presentation reaches the user through the history and the approval cards, not through the `chat` command's wait.
 - The example skill's scripts need POSIX `sh` and `awk`, so this CLI test runs on Unix. See the progress log for the separate Windows M5 verification.
+
+## Revision: the user's own words (S-102b, 2026-11-19)
+
+In a live run, the Chum summarized the request in `chum.task.start` and left out the file path. The task then looked for a file it could not find and ran nothing. The model's summary is still the task's scope, but it is no longer the only record of the request:
+
+- The conversation service records the user messages each turn answers while that turn runs (`services::TurnMessages`) and clears them when the turn ends.
+- `chum.task.start` attaches those messages to the task input as `userWords`, verbatim with their message IDs. The model cannot supply or change them. Only the user's own messages in the calling session of the same Chum are kept, the newest 8, each cut at 4,000 UTF-16 units.
+- A message that arrives while the turn runs waits for the next turn. It is not recorded for the running turn, so it never attaches to a task that turn starts.
+- The task brief shows the words after the scope, attributed to their messages, as the source for paths, dates, names and recipients.
+
+The words are the user's own, so they carry no taint. A tainted conversation still starts a tainted task. Tasks stored without `userWords` render as before.

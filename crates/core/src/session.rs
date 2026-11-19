@@ -265,6 +265,11 @@ pub fn session_context_packet(c: &SessionContext<'_>, budgets: ContextBudgets) -
         state: enum_name(&t.state),
         // The user's request for a task started from a conversation (ADR-0055).
         scope: crate::task_request(t).map(str::to_owned),
+        // The user's own words from the turn that started it (S-102b).
+        user_words: crate::task_user_words(t)
+            .into_iter()
+            .map(|w| (w.message_id, w.text))
+            .collect(),
         blockers: t.blocked.iter().map(|b| b.message.to_string()).collect(),
         budget: None,
         handoff: c.handoff.cloned(),
@@ -275,6 +280,7 @@ pub fn session_context_packet(c: &SessionContext<'_>, budgets: ContextBudgets) -
             objective: h.goal.clone(),
             state: "continuing".into(),
             scope: None,
+            user_words: vec![],
             blockers: vec![],
             budget: None,
             handoff: Some(h.clone()),

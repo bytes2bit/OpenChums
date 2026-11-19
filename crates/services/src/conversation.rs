@@ -32,6 +32,8 @@ pub struct ConversationDeps {
     pub spawn: Spawner,
     /// A task can run again (an answered question): run a coordinator pass.
     pub wake: Arc<dyn Fn() + Send + Sync>,
+    /// Where each running turn's answered user messages are recorded, for `chum.task.start` (S-102b).
+    pub turn_messages: Arc<crate::TurnMessages>,
 }
 
 pub struct Conversations {
@@ -785,9 +787,11 @@ impl Conversations {
                 return;
             };
             delivered = last;
+            self.d.turn_messages.begin(id, &pending);
             let outcome = manager
                 .send(id, &conversation_prompt(&pending), TurnHandlers::default())
                 .await;
+            self.d.turn_messages.end(id);
             let now = self.d.clock.now();
             let reply = match outcome {
                 Ok(turn) => {

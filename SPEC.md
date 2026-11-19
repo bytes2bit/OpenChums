@@ -695,7 +695,7 @@ The reference user is the owner's father, a warehouse supervisor who processes s
 
 Preparing, publishing and emailing are three distinct actions.
 
-`[DEFAULT]` (ADR-0055): when the user asks in a conversation, the Chum starts the work with `chum.task.start`, which queues an attended task pinned to the newest version of the skill that may run while the user watches; a tainted conversation starts a tainted task. Files the task stages and values it stores are artifacts, which `chum.skill.run` takes as inputs. What the task says before its actions wait for approval is stored as its message, so the user reads the result and its anomalies before deciding.
+`[DEFAULT]` (ADR-0055): when the user asks in a conversation, the Chum starts the work with `chum.task.start`, which queues an attended task pinned to the newest version of the skill that may run while the user watches; a tainted conversation starts a tainted task. The task also carries, verbatim, the user's messages that the starting turn answered, recorded by the runtime rather than passed by the model, and its brief shows them with the Chum's summary (S-102b). Files the task stages and values it stores are artifacts, which `chum.skill.run` takes as inputs. What the task says before its actions wait for approval is stored as its message, so the user reads the result and its anomalies before deciding.
 
 ### 14.2 Morning briefing
 
@@ -868,6 +868,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — the user's own words in attended tasks (2026-11-19, S-102b)
+
+§14.1: an attended task carries the user's messages from the turn that started it, verbatim, alongside the Chum's summary. See ADR-0055.
 
 ### v0.6 clarification — live M5 acceptance (2026-11-19, S-105a)
 

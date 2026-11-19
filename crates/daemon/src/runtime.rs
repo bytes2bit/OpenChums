@@ -438,6 +438,8 @@ impl Daemon {
         // A conversation starts attended skill tasks; the coordinator, composed later, runs them (ADR-0055).
         let coordinator_slot: Arc<std::sync::OnceLock<std::sync::Weak<Coordinator>>> = Arc::default();
         let slot = coordinator_slot.clone();
+        // The user messages each conversation turn answers, for the tasks those turns start (S-102b).
+        let turn_messages = TurnMessages::new();
         let task_starts: Arc<dyn TaskStarts> = TaskStarter::new(TaskStarterDeps {
             tx: Arc::new(db.clone()),
             sessions: repos.sessions.clone(),
@@ -446,6 +448,7 @@ impl Daemon {
             audit: repos.audit.clone(),
             ids: ids.clone(),
             clock: clock.clone(),
+            turn_messages: turn_messages.clone(),
             wake: Arc::new(move || {
                 if let Some(c) = slot.get().and_then(std::sync::Weak::upgrade) {
                     let _ = c.tick();
@@ -718,6 +721,7 @@ impl Daemon {
                     let _ = c.tick();
                 }
             }),
+            turn_messages,
         });
 
         // Clients reach the runtime last, once everything they can call is composed (§12, ADR-0027).

@@ -87,6 +87,7 @@ impl Rig {
                 tokio::spawn(f);
             }),
             wake: Arc::new(|| {}),
+            turn_messages: TurnMessages::new(),
         });
         let client = ClientId::new("client_000001").unwrap();
         Self {

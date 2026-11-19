@@ -34,6 +34,7 @@ fn rig() -> Rig {
         audit: sc.repos.audit.clone(),
         ids: sc.ids.clone(),
         clock: sc.clock.clone(),
+        turn_messages: TurnMessages::new(),
         wake: Arc::new(move || {
             w.fetch_add(1, Ordering::SeqCst);
         }),
@@ -83,6 +84,7 @@ impl Rig {
                     skill: "quantity-report".into(),
                     title: "Today's quantity report".into(),
                     request: "Let's do today's quantity report.".into(),
+                    user_words: vec![],
                 },
             )
             .unwrap()

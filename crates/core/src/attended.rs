@@ -9,6 +9,13 @@ use serde_json::json;
 pub const TASK_REQUEST_KEY: &str = "request";
 /// The task input key naming the session the task was started from.
 pub const TASK_FROM_SESSION_KEY: &str = "fromSession";
+/// The task input key holding the user's own messages that the starting turn answered, verbatim
+/// (S-102b): `[{"messageId", "text"}]`.
+pub const TASK_USER_WORDS_KEY: &str = "userWords";
+/// The most user messages a task carries from the turn that started it (the newest are kept).
+pub const MAX_TASK_USER_WORDS: usize = 8;
+/// The longest a carried user message may be, in UTF-16 code units; longer ones are cut.
+pub const MAX_TASK_USER_WORD_UNITS: usize = 4000;
 
 /// What `chum.task.start` asks for.
 #[derive(Clone, Debug, PartialEq)]
@@ -17,6 +24,59 @@ pub struct TaskStartRequest {
     pub title: String,
     /// The user's request, in the Chum's words.
     pub request: String,
+    /// The user's messages that the calling turn answers, as the runtime delivered them. The model
+    /// never supplies these: the runtime records which messages each turn delivers.
+    pub user_words: Vec<Message>,
+}
+
+/// One user message a task carries, attributed by its message ID.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TaskUserWords {
+    pub message_id: String,
+    pub text: String,
+}
+
+/// The user's own words a task carries from the turn that started it, oldest first.
+pub fn task_user_words(task: &Task) -> Vec<TaskUserWords> {
+    task.input
+        .as_ref()
+        .and_then(|i| i.get(TASK_USER_WORDS_KEY))
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|w| {
+            Some(TaskUserWords {
+                message_id: w.get("messageId")?.as_str()?.to_owned(),
+                text: w.get("text")?.as_str()?.to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// The user's messages in `session`, newest [`MAX_TASK_USER_WORDS`], each cut to
+/// [`MAX_TASK_USER_WORD_UNITS`]. Anything that is not the user's own message in this session of this
+/// Chum is left out, so another session's or another Chum's words never reach the task.
+fn carried_user_words(session: &Session, messages: &[Message]) -> Vec<serde_json::Value> {
+    let mut own: Vec<&Message> = messages
+        .iter()
+        .filter(|m| m.role == MessageRole::User && m.chum_id == session.chum_id && m.session_id == session.id)
+        .collect();
+    own.sort_by_key(|m| m.seq.get());
+    let skip = own.len().saturating_sub(MAX_TASK_USER_WORDS);
+    own[skip..]
+        .iter()
+        .map(|m| {
+            let mut units = 0;
+            let text: String = message_text(m)
+                .chars()
+                .take_while(|c| {
+                    units += c.len_utf16();
+                    units <= MAX_TASK_USER_WORD_UNITS
+                })
+                .collect();
+            json!({"messageId": m.id, "text": text})
+        })
+        .collect()
 }
 
 /// The request a task carries in its input, if any.
@@ -67,6 +127,15 @@ pub fn plan_attended_task(
     if request.is_empty() || request.encode_utf16().count() > 2000 {
         return Err("The request must be 1 to 2,000 characters.".into());
     }
+    let mut input = json!({
+        TASK_REQUEST_KEY: request,
+        TASK_FROM_SESSION_KEY: session.id,
+        UNTRUSTED_INPUT_KEY: session.tainted,
+    });
+    let words = carried_user_words(session, &req.user_words);
+    if !words.is_empty() {
+        input[TASK_USER_WORDS_KEY] = json!(words);
+    }
     serde_json::from_value(json!({
         "id": id,
         "chumId": session.chum_id,
@@ -77,11 +146,7 @@ pub fn plan_attended_task(
         "leases": [],
         "budget": {},
         "routePolicy": {},
-        "input": {
-            TASK_REQUEST_KEY: request,
-            TASK_FROM_SESSION_KEY: session.id,
-            UNTRUSTED_INPUT_KEY: session.tainted,
-        },
+        "input": input,
         "createdAt": now,
         "updatedAt": now,
     }))

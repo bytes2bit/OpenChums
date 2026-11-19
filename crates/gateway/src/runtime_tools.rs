@@ -467,6 +467,8 @@ impl RuntimeClient {
                     skill: a.skill.to_string(),
                     title: a.title.to_string(),
                     request: a.request.to_string(),
+                    // Filled by the runtime from its record of the calling turn (S-102b).
+                    user_words: vec![],
                 };
                 Ok(match starts.start(&self.s.session_id, request)? {
                     Ok(task) => {

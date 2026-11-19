@@ -115,7 +115,7 @@ impl ActionPipeline {
             waiters: Mutex::new(BTreeMap::new()),
         }
     }
-    pub async fn handle(&self, call: GatewayCall) -> PortResult<ToolCallResult> {
+    pub async fn handle(&self, mut call: GatewayCall) -> PortResult<ToolCallResult> {
         let ns = tool_namespace(&call.tool.name);
         let Some(client) = (self.d.executor)(ns, &call.session) else {
             return Ok(text(
@@ -124,6 +124,26 @@ impl ActionPipeline {
                 Some(json!({"status":"blocked","blockedReason":"connector_unavailable"})),
             ));
         };
+        // A connector call may name the Chum's artifacts in its string arguments. Their text goes in before
+        // the call is classified, hashed, shown and run, so a skill's output reaches the action byte for
+        // byte (S-102j, ADR-0060).
+        let referenced = if is_runtime_tool(&call.tool.name) {
+            vec![]
+        } else {
+            artifact_references(&call.arguments)
+        };
+        if !referenced.is_empty() {
+            match self.artifact_texts(&call.session, &referenced)? {
+                Ok(texts) => call.arguments = resolve_artifact_references(&call.arguments, &texts),
+                Err(why) => {
+                    return Ok(text(
+                        format!("Nothing was done: {why}"),
+                        true,
+                        Some(json!({"status":"refused","reason":"artifact_reference"})),
+                    ));
+                }
+            }
+        }
         let content = action_content_of(&call.tool, &call.arguments);
         let observed = if let Some(o) = &self.d.observe_effect {
             o(call.tool.clone(), content.clone(), call.session.clone()).await?
@@ -179,7 +199,7 @@ impl ActionPipeline {
             self.run_internal(&call.session, &call.tool, &content, effect, &decision, client)
                 .await?
         } else {
-            let action = self.record(&call.session, &call.tool, &content, effect)?;
+            let action = self.record(&call.session, &call.tool, &content, effect, &referenced)?;
             self.advance(action, &call.tool, &content, decision, client, true)
                 .await?
         };
@@ -660,6 +680,7 @@ impl ActionPipeline {
         t: &ToolDescriptor,
         c: &ActionContent,
         effect: EffectClass,
+        inputs: &[Sha256],
     ) -> PortResult<Action> {
         let now = self.d.clock.now();
         let id = self.d.ids.next::<ActionId>().map_err(|_| fault("invalid id"))?;
@@ -687,7 +708,7 @@ impl ActionPipeline {
                 &bytes,
                 &ArtifactMetadata {
                     media_type: MediaType::new("application/json").unwrap(),
-                    provenance: decode(json!({"inputs":[],"taskId":s.task_id,"tainted":tainted}))?,
+                    provenance: decode(json!({"inputs":inputs,"taskId":s.task_id,"tainted":tainted}))?,
                     created_at: now,
                 },
             )?;
@@ -695,7 +716,10 @@ impl ActionPipeline {
                 return Err(fault("outbox payload hash mismatch"));
             }
             self.d.actions.insert(&a)?;
-            self.audit_action(&a, "action.propose", json!({"kind":"chum","id":s.session_id}))
+            // The artifacts the payload took in follow its hash (ADR-0060).
+            let mut hashes = vec![a.payload_hash.clone()];
+            hashes.extend(inputs.iter().cloned());
+            self.d.audit.append(&decode(json!({"id":self.d.ids.next::<AuditId>().map_err(|_|fault("invalid id"))?,"at":self.d.clock.now(),"actor":{"kind":"chum","id":s.session_id},"what":"action.propose","refs":{"actionId":a.id,"taskId":a.task_id,"sessionId":a.session_id,"tool":a.tool,"state":a.state},"hashes":hashes}))?)
         })?;
         Ok(a)
     }
@@ -1032,6 +1056,44 @@ impl ActionPipeline {
             }
         }
         Ok(())
+    }
+    /// The text of each referenced artifact of the session's Chum, or why the call cannot take them in
+    /// (ADR-0060). A tainted artifact taints the session first (§10.5).
+    fn artifact_texts(
+        &self,
+        s: &GatewaySession,
+        refs: &[Sha256],
+    ) -> PortResult<Result<BTreeMap<Sha256, String>, String>> {
+        if refs.len() > MAX_ARTIFACT_REFS {
+            return Ok(Err(format!(
+                "a call may name at most {MAX_ARTIFACT_REFS} artifacts."
+            )));
+        }
+        let mut texts = BTreeMap::new();
+        let mut total = 0;
+        for h in refs {
+            let Some(v) = self.d.artifacts.get(&s.chum_id, h)? else {
+                return Ok(Err(format!(
+                    "{ARTIFACT_REF_PREFIX}{h}{ARTIFACT_REF_SUFFIX} names no artifact of yours."
+                )));
+            };
+            let Ok(t) = String::from_utf8(v.bytes) else {
+                return Ok(Err(format!(
+                    "artifact {h} is not text, so it cannot go into an argument."
+                )));
+            };
+            total += t.len();
+            if total > MAX_RESOLVED_ARTIFACT_BYTES {
+                return Ok(Err(format!(
+                    "the named artifacts hold more than {MAX_RESOLVED_ARTIFACT_BYTES} bytes of text."
+                )));
+            }
+            if v.artifact.provenance.tainted {
+                self.d.taint.mark(&s.session_id, TaintSource::Artifact(h))?;
+            }
+            texts.insert(h.clone(), t);
+        }
+        Ok(Ok(texts))
     }
     fn audit_action(&self, a: &Action, what: &str, actor: Value) -> PortResult<()> {
         self.d.audit.append(&decode(json!({"id":self.d.ids.next::<AuditId>().map_err(|_|fault("invalid id"))?,"at":self.d.clock.now(),"actor":actor,"what":what,"refs":{"actionId":a.id,"taskId":a.task_id,"sessionId":a.session_id,"tool":a.tool,"state":a.state},"hashes":[a.payload_hash]}))?)

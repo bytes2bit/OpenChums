@@ -440,6 +440,10 @@ impl RuntimeClient {
                             checks.len()
                         )];
                         lines.extend(outputs.iter().map(|(n, h)| format!("- {n}: artifact {h}")));
+                        // How an action takes an output exactly (ADR-0060).
+                        lines.push(format!(
+                            "To put an output into an action's arguments exactly as the skill wrote it, write {ARTIFACT_REF_PREFIX}<sha256>{ARTIFACT_REF_SUFFIX} where its text goes; the runtime puts the artifact's text there before you are asked to approve. Never retype an output."
+                        ));
                         text(
                             lines.join("\n"),
                             false,

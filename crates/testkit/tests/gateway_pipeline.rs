@@ -785,3 +785,133 @@ async fn inv_08_an_in_doubt_action_is_reconciled_and_never_retried() {
         "settled once"
     );
 }
+
+const REPORT: &str = "period,item,in,out,net\n2026-11-17,TOTAL,204,176,28\n";
+
+fn stored(f: &Fixture, bytes: &[u8], tainted: bool) -> Sha256 {
+    f.sc.repos
+        .artifacts
+        .put(
+            &f.chum.id,
+            bytes,
+            &ArtifactMetadata {
+                media_type: MediaType::new("text/csv").unwrap(),
+                provenance: ArtifactProvenance {
+                    inputs: vec![],
+                    skill: None,
+                    script_hash: None,
+                    task_id: Some(f.task.id.clone()),
+                    tainted,
+                },
+                created_at: f.sc.clock.now(),
+            },
+        )
+        .unwrap()
+        .sha256
+}
+
+fn reference(h: &Sha256) -> String {
+    format!("{ARTIFACT_REF_PREFIX}{h}{ARTIFACT_REF_SUFFIX}")
+}
+
+#[tokio::test]
+async fn s_102j_an_artifact_reference_reaches_the_card_the_hash_and_the_connector_byte_for_byte() {
+    let f = Fixture::new();
+    let h = stored(&f, REPORT.as_bytes(), false);
+    let r = f
+        .pipeline
+        .handle(f.call(
+            write(),
+            json!({"path": "reports/daily.csv", "content": reference(&h),
+                "note": format!("Attached:\n{}", reference(&h))}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(status(&r), Some("awaiting_approval"), "{}", text_of(&r));
+    let a = f.actions().remove(0);
+    assert!(!a.tainted);
+    // The stored payload, which the card shows and the approval binds to, holds the artifact's text.
+    let payload =
+        f.sc.repos
+            .artifacts
+            .get(&f.chum.id, &a.payload_hash)
+            .unwrap()
+            .unwrap();
+    let doc: Value = serde_json::from_slice(&payload.bytes).unwrap();
+    assert_eq!(doc["payload"]["content"], REPORT);
+    assert_eq!(doc["payload"]["note"], format!("Attached:\n{REPORT}"));
+    assert_eq!(payload.artifact.provenance.inputs, std::slice::from_ref(&h));
+    let proposed: Vec<_> =
+        f.sc.repos
+            .audit
+            .list(None)
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.what.as_str() == "action.propose")
+            .collect();
+    assert_eq!(proposed.len(), 1);
+    assert_eq!(proposed[0].hashes, [a.payload_hash.clone(), h.clone()]);
+    assert_eq!(approve(&f, &a).await.state, ActionState::Succeeded);
+    assert_eq!(f.calls()[0].arguments["content"], REPORT);
+}
+
+#[tokio::test]
+async fn s_102j_a_reference_to_no_artifact_or_to_binary_content_refuses_and_records_nothing() {
+    let f = Fixture::new();
+    let binary = stored(&f, &[0xff, 0xfe, 0x00], false);
+    for h in [sha256_hex("not stored"), binary] {
+        let r = f
+            .pipeline
+            .handle(f.call(
+                write(),
+                json!({"path": "reports/daily.csv", "content": reference(&h)}),
+            ))
+            .await
+            .unwrap();
+        assert!(r.is_error);
+        assert_eq!(
+            r.structured_content.as_ref().unwrap()["reason"],
+            "artifact_reference"
+        );
+        assert!(text_of(&r).starts_with("Nothing was done: "), "{}", text_of(&r));
+    }
+    assert!(f.actions().is_empty());
+    assert!(f.calls().is_empty());
+    // Text that only looks like a reference stays text.
+    let near = format!(
+        "{ARTIFACT_REF_PREFIX}{}{ARTIFACT_REF_SUFFIX}",
+        &sha256_hex("x").as_str()[..12]
+    );
+    f.pipeline
+        .handle(f.call(
+            write(),
+            json!({"path": "reports/daily.csv", "content": near.clone()}),
+        ))
+        .await
+        .unwrap();
+    let a = f.actions().remove(0);
+    let payload =
+        f.sc.repos
+            .artifacts
+            .get(&f.chum.id, &a.payload_hash)
+            .unwrap()
+            .unwrap();
+    let doc: Value = serde_json::from_slice(&payload.bytes).unwrap();
+    assert_eq!(doc["payload"]["content"], near);
+}
+
+#[tokio::test]
+async fn s_102j_a_tainted_artifact_taints_the_session_and_the_action_it_goes_into() {
+    let f = Fixture::new();
+    let h = stored(&f, REPORT.as_bytes(), true);
+    assert!(!f.deps.taint.is_tainted(&ses()).unwrap());
+    f.pipeline
+        .handle(f.call(
+            write(),
+            json!({"path": "reports/daily.csv", "content": reference(&h)}),
+        ))
+        .await
+        .unwrap();
+    assert!(f.deps.taint.is_tainted(&ses()).unwrap());
+    assert!(f.actions().remove(0).tainted);
+}

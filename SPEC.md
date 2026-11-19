@@ -513,6 +513,8 @@ Modes: `allow` (read and internal only), `ask`, `notify`, `deny`. Evaluation ord
 
 An approval card shows tool, account, destination, a human-readable preview or diff, the payload hash, the originating task and a taint flag. The approval is valid for that hash only and expires (default 24 hours). A notification after execution is never treated as approval (INV-03).
 
+`[DEFAULT]` (ADR-0060): a string argument of a connector call may name one of the Chum's artifacts as `{{artifact:<sha256>}}`. The gateway puts the artifact's text there before it classifies the call, hashes the payload and shows the card, so the card, the hash and the connector all see the same bytes. A tainted artifact taints the session first (§10.5).
+
 ### 10.5 Taint
 
 A session becomes **tainted** when content from an untrusted origin enters its context: inbound mail bodies and attachments, web pages, documents authored by others.
@@ -870,6 +872,10 @@ The order differs from v0.2 on purpose. Enforcement (M2) comes before the real e
 ---
 
 ## 19. Revision history
+
+### v0.6 clarification — artifact references in actions (2026-11-19, S-102j)
+
+§10.4: a connector call's string arguments may name the Chum's artifacts, which the gateway resolves before hashing and showing the card. See ADR-0060.
 
 ### v0.6 clarification — the skill runs first (2026-11-19, S-102i)
 

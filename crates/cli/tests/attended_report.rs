@@ -186,13 +186,16 @@ fn script(inbox: PathBuf, reports: PathBuf) -> FakeScript {
             ),
             call("chum.artifact.get", json!({"sha256": sha256_hex(&report)})),
             call("chum.artifact.get", json!({"sha256": sha256_hex(&anomalies)})),
+            // The report goes into both actions by reference, never retyped (S-102j, ADR-0060).
             call(
                 "files.create",
-                json!({"path": saved.display().to_string(), "content": report}),
+                json!({"path": saved.display().to_string(),
+                    "content": format!("{{{{artifact:{}}}}}", sha256_hex(&report))}),
             ),
             call(
                 "mail.draft.create",
-                json!({"to": BOSS, "subject": "Quantity report 2026-11-17", "body": report}),
+                json!({"to": BOSS, "subject": "Quantity report 2026-11-17",
+                    "body": format!("Today's report:\n\n{{{{artifact:{}}}}}", sha256_hex(&report))}),
             ),
             FakeStep::Say(format!(
                 "Today's quantity report for {} is ready; all four checks passed.\n\n{report}\nAnomalies:\n{anomalies}\n\
@@ -427,8 +430,19 @@ async fn s_102_the_user_asks_for_the_report_in_chat_and_approves_each_action_sep
     assert_eq!(sent, ["draft.create", "send"]);
     assert_eq!(
         mail.effects()[0].arguments["body"],
-        json!(text("expected/report.csv"))
+        json!(format!("Today's report:\n\n{}", text("expected/report.csv")))
     );
+    // Both took the report by reference: the audit lists it after each payload's hash (ADR-0060).
+    let report_hash = sha256_hex(&report);
+    let took_report = daemon
+        .repos
+        .audit
+        .list(None)
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.what.as_str() == "action.propose" && e.hashes.get(1) == Some(&report_hash))
+        .count();
+    assert_eq!(took_report, 2);
     assert_eq!(mail.effects()[1].arguments["draftId"], json!(draft_id));
     // Three distinct actions, each approved by the user and executed once.
     let all = daemon

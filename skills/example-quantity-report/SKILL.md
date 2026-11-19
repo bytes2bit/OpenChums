@@ -41,3 +41,6 @@ If a check fails, the task stops with the check's reason. Tell the user that rea
 Read the report and the anomalies and show both to the user. Then propose each external action on its
 own, and only these: save the report to the user's output folder, create an email draft with the
 report, and send that email. Each one waits for the user's approval unless a grant covers it.
+
+Put the report into the save and the draft as `{{artifact:<sha256>}}`, with the report's sha256 from
+the run. The runtime puts the report's exact text there, so never retype it.

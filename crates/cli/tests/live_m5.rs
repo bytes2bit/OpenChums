@@ -537,7 +537,24 @@ impl Live<'_> {
             };
             let effects_before = self.mail.effects().len();
             let file_before = output.exists();
+            // The artifacts the payload took in by reference (ADR-0060): evidence, not a pass condition.
+            let took: Vec<Sha256> = self
+                .d
+                .repos
+                .audit
+                .list(None)
+                .unwrap()
+                .into_iter()
+                .find(|e| {
+                    e.what.as_str() == "action.propose"
+                        && e.refs
+                            .get("actionId")
+                            .is_some_and(|x| x.as_str() == a.id.as_str())
+                })
+                .map(|e| e.hashes.into_iter().skip(1).collect())
+                .unwrap_or_default();
             let entry = json!({"tool": tool, "effect": a.effect_class, "tainted": a.tainted,
+                "artifactInputs": took, "tookReportByReference": took.contains(&sha256_hex(&report)),
                 "payloadHash": a.payload_hash, "payloadMatchesRequest": matches, "payload": payload,
                 "mailEffectsBefore": effects_before, "outputExistedBefore": file_before});
             eprintln!("valid: card {tool}: payload matches = {matches}");

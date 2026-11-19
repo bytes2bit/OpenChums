@@ -158,9 +158,88 @@ pub fn next_surface(surface: &ToolSurface, current: &[ToolDescriptor]) -> ToolSu
     }
 }
 
+/// How a connector call's string argument names one of the Chum's artifacts (S-102j, ADR-0060). The
+/// gateway replaces each `{{artifact:<sha256>}}` with that artifact's text before the call is classified,
+/// hashed, shown on its approval card and run, so a skill's output reaches an action byte for byte.
+pub const ARTIFACT_REF_PREFIX: &str = "{{artifact:";
+pub const ARTIFACT_REF_SUFFIX: &str = "}}";
+/// The most distinct artifacts one call may reference.
+pub const MAX_ARTIFACT_REFS: usize = 8;
+/// The most bytes of artifact text one call may take in, all references together.
+pub const MAX_RESOLVED_ARTIFACT_BYTES: usize = 1 << 20;
+
+/// The references in `s`: (start, end, artifact). Text that only looks like a reference stays text.
+fn references_in(s: &str) -> Vec<(usize, usize, Sha256)> {
+    let mut found = vec![];
+    let mut from = 0;
+    while let Some(i) = s[from..].find(ARTIFACT_REF_PREFIX) {
+        let at = from + i + ARTIFACT_REF_PREFIX.len();
+        let end = at + 64;
+        match s.get(at..end).and_then(|h| Sha256::new(h).ok()) {
+            Some(hash) if s[end..].starts_with(ARTIFACT_REF_SUFFIX) => {
+                found.push((from + i, end + ARTIFACT_REF_SUFFIX.len(), hash));
+                from = end + ARTIFACT_REF_SUFFIX.len();
+            }
+            _ => from = at,
+        }
+    }
+    found
+}
+
+fn each_string(v: &Value, f: &mut impl FnMut(&str)) {
+    match v {
+        Value::String(s) => f(s),
+        Value::Array(a) => a.iter().for_each(|x| each_string(x, f)),
+        Value::Object(o) => o.values().for_each(|x| each_string(x, f)),
+        _ => {}
+    }
+}
+
+/// The distinct artifacts that string values in `args` reference, in order of first appearance. Object
+/// keys are never references.
+pub fn artifact_references(args: &Value) -> Vec<Sha256> {
+    let mut refs: Vec<Sha256> = vec![];
+    each_string(args, &mut |s| {
+        for (_, _, h) in references_in(s) {
+            if !refs.contains(&h) {
+                refs.push(h);
+            }
+        }
+    });
+    refs
+}
+
+/// `args` with each reference replaced by its artifact's text, in one pass: text that comes in from an
+/// artifact is never read for further references. A reference missing from `texts` is left as it is.
+pub fn resolve_artifact_references(args: &Value, texts: &BTreeMap<Sha256, String>) -> Value {
+    match args {
+        Value::String(s) => {
+            let mut out = String::with_capacity(s.len());
+            let mut last = 0;
+            for (start, end, h) in references_in(s) {
+                if let Some(t) = texts.get(&h) {
+                    out.push_str(&s[last..start]);
+                    out.push_str(t);
+                    last = end;
+                }
+            }
+            out.push_str(&s[last..]);
+            Value::String(out)
+        }
+        Value::Array(a) => Value::Array(a.iter().map(|x| resolve_artifact_references(x, texts)).collect()),
+        Value::Object(o) => Value::Object(
+            o.iter()
+                .map(|(k, x)| (k.clone(), resolve_artifact_references(x, texts)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sha256_hex;
     use serde_json::json;
     fn t(n: &str) -> ToolDescriptor {
         ToolDescriptor {
@@ -388,5 +467,45 @@ mod tests {
         );
         let a = t("files.read");
         assert!(action_content_of(&a, &json!({})).destination.is_none());
+    }
+
+    #[test]
+    fn s_102j_artifact_references_resolve_once_in_string_values_only() {
+        let a = sha256_hex("report");
+        let b = sha256_hex("anomalies");
+        let args = json!({
+            "path": "/out/report.csv",
+            "content": format!("{{{{artifact:{a}}}}}"),
+            "body": format!("Hi,\n\n{{{{artifact:{a}}}}}\nAnomalies:\n{{{{artifact:{b}}}}}\nBye"),
+            "list": [format!("{{{{artifact:{b}}}}}"), 3],
+            format!("{{{{artifact:{a}}}}}"): "keys are not references",
+            "near": format!("{{{{artifact:{}}}}} {{{{artifact:{a}}} {{{{artifact:XYZ}}}}", &a.as_str()[..63]),
+        });
+        assert_eq!(artifact_references(&args), [a.clone(), b.clone()]);
+        // Text from an artifact is not read for references.
+        let texts = BTreeMap::from([
+            (a.clone(), format!("period,TOTAL\n{{{{artifact:{b}}}}}")),
+            (b.clone(), "pallets: 2 more out".to_owned()),
+        ]);
+        let r = resolve_artifact_references(&args, &texts);
+        assert_eq!(r["path"], "/out/report.csv");
+        assert_eq!(r["content"], format!("period,TOTAL\n{{{{artifact:{b}}}}}"));
+        assert_eq!(
+            r["body"],
+            format!("Hi,\n\nperiod,TOTAL\n{{{{artifact:{b}}}}}\nAnomalies:\npallets: 2 more out\nBye")
+        );
+        assert_eq!(r["list"], json!(["pallets: 2 more out", 3]));
+        assert_eq!(r[format!("{{{{artifact:{a}}}}}")], "keys are not references");
+        assert_eq!(r["near"], args["near"]);
+        // A reference with no text stays as written.
+        let only_a = BTreeMap::from([(a.clone(), "A".to_owned())]);
+        assert_eq!(
+            resolve_artifact_references(
+                &json!(format!("{{{{artifact:{a}}}}}{{{{artifact:{b}}}}}")),
+                &only_a
+            ),
+            json!(format!("A{{{{artifact:{b}}}}}"))
+        );
+        assert!(artifact_references(&json!({"n": 1, "s": "plain"})).is_empty());
     }
 }

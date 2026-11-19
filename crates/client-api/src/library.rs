@@ -67,7 +67,13 @@ impl LibraryDeps {
             .skills
             .read_file(&r.chum_id, r.name.as_str(), r.version.get(), "SKILL.md")?;
         let text = String::from_utf8_lossy(&bytes);
-        let r = self.readiness(&skill, false)?;
+        let confirmed = skill.status == SkillStatus::Verified
+            || skill
+                .meta
+                .status_history
+                .iter()
+                .any(|s| s.status == SkillStatus::Verified);
+        let r = self.readiness(&skill, confirmed)?;
         Ok(SkillDetail {
             instructions: crate::text(text),
             readiness: SkillReadiness {

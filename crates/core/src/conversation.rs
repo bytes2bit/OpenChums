@@ -416,6 +416,8 @@ pub fn lesson_parked_answer(title: &str) -> String {
 pub fn correction_scope(text: &str) -> Option<CorrectionScope> {
     let normalized = normalize(text);
     let words: Vec<&str> = normalized
+        .strip_prefix("correction:")
+        .unwrap_or(&normalized)
         .split(|c: char| !c.is_alphanumeric() && c != '\'')
         .filter(|part| !part.is_empty())
         .collect();

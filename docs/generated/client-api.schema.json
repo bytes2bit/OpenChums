@@ -965,7 +965,8 @@
                         "missing_input",
                         "auth_required",
                         "model_unavailable",
-                        "subscription_limited"
+                        "subscription_limited",
+                        "skill_verification_required"
                       ],
                       "type": "string"
                     },
@@ -1072,7 +1073,8 @@
                         "missing_input",
                         "auth_required",
                         "model_unavailable",
-                        "subscription_limited"
+                        "subscription_limited",
+                        "skill_verification_required"
                       ],
                       "type": "string"
                     },
@@ -3239,7 +3241,8 @@
                       "missing_input",
                       "auth_required",
                       "model_unavailable",
-                      "subscription_limited"
+                      "subscription_limited",
+                      "skill_verification_required"
                     ],
                     "type": "string"
                   },
@@ -3894,7 +3897,8 @@
                       "missing_input",
                       "auth_required",
                       "model_unavailable",
-                      "subscription_limited"
+                      "subscription_limited",
+                      "skill_verification_required"
                     ],
                     "type": "string"
                   },
@@ -7818,7 +7822,8 @@
                   "missing_input",
                   "auth_required",
                   "model_unavailable",
-                  "subscription_limited"
+                  "subscription_limited",
+                  "skill_verification_required"
                 ],
                 "type": "string"
               },
@@ -8562,7 +8567,8 @@
                       "missing_input",
                       "auth_required",
                       "model_unavailable",
-                      "subscription_limited"
+                      "subscription_limited",
+                      "skill_verification_required"
                     ],
                     "type": "string"
                   },
@@ -9324,7 +9330,8 @@
                         "missing_input",
                         "auth_required",
                         "model_unavailable",
-                        "subscription_limited"
+                        "subscription_limited",
+                        "skill_verification_required"
                       ],
                       "type": "string"
                     },
@@ -9668,7 +9675,8 @@
                 "missing_input",
                 "auth_required",
                 "model_unavailable",
-                "subscription_limited"
+                "subscription_limited",
+                "skill_verification_required"
               ],
               "type": "string"
             },
@@ -9792,7 +9800,8 @@
                         "missing_input",
                         "auth_required",
                         "model_unavailable",
-                        "subscription_limited"
+                        "subscription_limited",
+                        "skill_verification_required"
                       ],
                       "type": "string"
                     },

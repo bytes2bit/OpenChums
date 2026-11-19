@@ -307,9 +307,15 @@ impl Conversations {
         let chum = self.chum(&p.chum_id)?;
         let text = p.text.to_string();
         if let Some(task) = &p.task_id {
-            if (correction_scope(&text).is_some() || text.to_ascii_lowercase().starts_with("correction:"))
-                && let Ok(text) = Text::new(&text)
+            if correction_scope(&text).is_some()
+                || text.trim_start().to_ascii_lowercase().starts_with("correction:")
             {
+                let text = Text::new(&text).map_err(|_| {
+                    err(
+                        ErrorCode::InvalidArgument,
+                        "Keep a correction to 1,000 characters.",
+                    )
+                })?;
                 return self
                     .correct(
                         client,
@@ -824,17 +830,6 @@ impl Conversations {
         )?;
         let now = self.d.clock.now();
         add_task_correction(&mut task, &message, now)?;
-        if waiting {
-            task = transition_task(
-                &task,
-                TaskState::Running,
-                TransitionOptions {
-                    at: now,
-                    blocked: None,
-                },
-            )?
-            .task;
-        }
         self.d.tasks.update(&task)?;
         self.audit(client, "conversation.correct_once", &session)?;
         let reply = if waiting {

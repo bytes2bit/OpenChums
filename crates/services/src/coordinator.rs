@@ -43,6 +43,9 @@ pub type CoordinatorObserver = Arc<dyn Fn(&CoordinatorEvent) + Send + Sync>;
 pub struct CoordinatorDeps {
     pub tx: Arc<dyn Transactor>,
     pub tasks: Arc<dyn TaskRepository>,
+    pub triggers: Arc<dyn TriggerRepository>,
+    pub skills: Arc<dyn SkillStore>,
+    pub alerts: Arc<dyn AlertRepository>,
     pub chums: Arc<dyn ChumRepository>,
     pub sessions: Arc<dyn SessionRepository>,
     pub leases: Arc<dyn LeaseRepository>,
@@ -135,24 +138,61 @@ impl Coordinator {
         let is_paused = |id: &ChumId| runtime_paused || paused.get(id).copied().unwrap_or(true);
 
         for task in self.d.tasks.list_by_state(&[TaskState::Queued], None)? {
-            if may_promote(&task, is_paused(&task.chum_id), now) {
-                let next = transition_task(
-                    &task,
-                    TaskState::Ready,
-                    TransitionOptions {
-                        at: now,
-                        blocked: None,
-                    },
-                )?
-                .task;
-                self.d.tasks.update(&next)?;
+            if !may_promote(&task, is_paused(&task.chum_id), now) {
+                continue;
             }
+            self.d.tx.transaction(&mut || {
+                if let Some(current) = self.d.tasks.get(&task.id)?
+                    && may_promote(&current, is_paused(&current.chum_id), now)
+                {
+                    let next = transition_task(
+                        &current,
+                        TaskState::Ready,
+                        TransitionOptions {
+                            at: now,
+                            blocked: None,
+                        },
+                    )?
+                    .task;
+                    self.d.tasks.update(&next)?;
+                }
+                Ok(())
+            })?;
+        }
+
+        // A correction may arrive before the turn that asked for input has finished. Only the
+        // coordinator resumes it, after that turn is out of flight. The flag survives a restart.
+        for task in self.d.tasks.list_by_state(&[TaskState::WaitingInput], None)? {
+            if !waits_to_resume_after_correction(&task)
+                || is_paused(&task.chum_id)
+                || self.is_running(&task.id)
+            {
+                continue;
+            }
+            self.d.tx.transaction(&mut || {
+                if let Some(current) = self.d.tasks.get(&task.id)?
+                    && waits_to_resume_after_correction(&current)
+                {
+                    let mut next = transition_task(
+                        &current,
+                        TaskState::Running,
+                        TransitionOptions {
+                            at: now,
+                            blocked: None,
+                        },
+                    )?
+                    .task;
+                    clear_correction_resume(&mut next);
+                    self.d.tasks.update(&next)?;
+                }
+                Ok(())
+            })?;
         }
 
         // A task that waited for the user continues once nothing is left to decide (§6.1).
         for task in self.d.tasks.list_by_state(&[TaskState::WaitingApproval], None)? {
             if !is_paused(&task.chum_id) && !self.waits_for_user(&task)? {
-                let next = transition_task(
+                let mut next = transition_task(
                     &task,
                     TaskState::Running,
                     TransitionOptions {
@@ -161,6 +201,7 @@ impl Coordinator {
                     },
                 )?
                 .task;
+                clear_correction_resume(&mut next);
                 self.d.tasks.update(&next)?;
             }
         }
@@ -222,41 +263,30 @@ impl Coordinator {
     /// (INV-07). If another task took a lease meanwhile, it waits like any other task. Returns whether it
     /// can run now.
     fn recover(&self, task: &Task, now: EpochMs) -> PortResult<bool> {
-        if self.d.manager.is_none() {
-            self.block(task, no_engine_block(), now)?;
-            return Ok(false);
-        }
-        let names = match task_lease_names(task) {
-            Ok(n) => n,
-            Err(e) => {
-                let blocked = BlockedInfo {
-                    reason: BlockedReason::MissingInput,
-                    message: NonEmpty::new(e.message()).expect("non-empty message"),
-                    retry_at: None,
-                };
-                self.block(task, blocked, now)?;
-                return Ok(false);
-            }
-        };
         let mut resumed = false;
         self.d.tx.transaction(&mut || {
-            resumed = false;
-            self.d.leases.release(&task.id)?;
-            if !names.is_empty()
-                && let AcquireResult::Conflicts(conflicts) =
-                    self.d
-                        .leases
-                        .acquire(&names, &task.id, now, self.d.limits.lease_ttl_ms)?
-            {
-                let first = &conflicts[0];
-                let holder = self.d.tasks.get(&first.holder_task_id)?;
-                let title = holder.as_ref().map(|h| h.title.to_string());
-                return self.block(task, lease_held_block(first, title.as_deref()), now);
+            let Some(mut current) = self
+                .d
+                .tasks
+                .get(&task.id)?
+                .filter(|t| t.state == TaskState::Running)
+            else {
+                return Ok(());
+            };
+            let old_pin = current.skill_pin.clone();
+            self.d.leases.release(&current.id)?;
+            if !self.admit_triggered_skill(&mut current, now)? {
+                return Ok(());
             }
-            if task.leases != names {
-                let mut next = task.clone();
-                next.leases = names.clone();
-                self.d.tasks.update(&next)?;
+            let Some(names) = self.start_requirements(&current, now)? else {
+                return Ok(());
+            };
+            if !self.acquire_for_start(&current, &names, now)? {
+                return Ok(());
+            }
+            if current.leases != names || current.skill_pin != old_pin {
+                current.leases = names;
+                self.d.tasks.update(&current)?;
             }
             resumed = true;
             Ok(())
@@ -321,12 +351,87 @@ impl Coordinator {
         })
     }
 
-    /// Start a task if it can run now: an engine exists, its budget is not spent and all its leases are
-    /// free. Otherwise it waits in `blocked` with the reason. Returns whether it moved to `running`.
-    fn try_start(&self, task: &Task, now: EpochMs) -> PortResult<bool> {
+    /// Resolve a scheduled or event trigger's released skill before inference. A running task
+    /// retains its pin. Drafts are never candidates for a new triggered run.
+    fn admit_triggered_skill(&self, task: &mut Task, now: EpochMs) -> PortResult<bool> {
+        let Some(trigger_id) = &task.trigger_id else {
+            return Ok(true);
+        };
+        let (name, skill) = if let Some(pin) = &task.skill_pin {
+            let skill = self
+                .d
+                .skills
+                .get(&task.chum_id, pin.name.as_str(), pin.version.get())?;
+            (pin.name.clone(), skill)
+        } else {
+            let Some(name) = self
+                .d
+                .triggers
+                .get(trigger_id)?
+                .filter(|t| t.chum_id == task.chum_id)
+                .and_then(|t| t.skill)
+            else {
+                return Ok(true);
+            };
+            let skill = self
+                .d
+                .skills
+                .list(&task.chum_id, Some(name.as_str()))?
+                .into_iter()
+                .filter(|s| matches!(s.status, SkillStatus::Provisional | SkillStatus::Verified))
+                .max_by_key(|s| s.version);
+            (name, skill)
+        };
+        if let Some(skill) = &skill {
+            task.skill_pin = Some(SkillPin {
+                name: skill.name.clone(),
+                version: skill.version,
+            });
+            if skill.status == SkillStatus::Verified {
+                return Ok(true);
+            }
+        }
+        let reason = match &skill {
+            Some(skill) if skill.status == SkillStatus::Provisional => {
+                format!(
+                    "{}@{} is provisional. Verify it to let it run on its own.",
+                    skill.name,
+                    skill.version.get()
+                )
+            }
+            _ => format!(
+                "The skill {name} has no runnable release for this trigger. Publish and verify it to let it run on its own."
+            ),
+        };
+        let message = NonEmpty::new(&reason).expect("plain message");
+        let blocked = BlockedInfo {
+            reason: BlockedReason::SkillVerificationRequired,
+            message,
+            retry_at: None,
+        };
+        self.block(task, blocked, now)?;
+        self.d.alerts.insert(&Alert {
+            id: self
+                .d
+                .ids
+                .next()
+                .map_err(|_| internal("An alert id could not be generated."))?,
+            chum_id: task.chum_id.clone(),
+            kind: AlertKind::Blocker,
+            action_id: None,
+            task_id: Some(task.id.clone()),
+            state: AlertState::Unread,
+            title: Title::new("Skill verification required").expect("plain title"),
+            body: Text::new(&reason).expect("plain message"),
+            created_at: now,
+        })?;
+        Ok(false)
+    }
+
+    fn start_requirements(&self, task: &Task, now: EpochMs) -> PortResult<Option<Vec<LeaseName>>> {
         if self.d.manager.is_none() {
             self.block(task, no_engine_block(), now)?;
-            return Ok(false);
+            return Ok(None);
         }
         let names = match task_lease_names(task) {
             Ok(n) => n,
@@ -337,29 +442,54 @@ impl Coordinator {
                     retry_at: None,
                 };
                 self.block(task, blocked, now)?;
-                return Ok(false);
+                return Ok(None);
             }
         };
-        if let Some(blocked) = check_task_budget(&task.budget, &self.budget_use(task, now)?) {
-            self.block(task, blocked, now)?;
+        Ok(Some(names))
+    }
+
+    fn acquire_for_start(&self, task: &Task, names: &[LeaseName], now: EpochMs) -> PortResult<bool> {
+        if !names.is_empty()
+            && let AcquireResult::Conflicts(conflicts) =
+                self.d
+                    .leases
+                    .acquire(names, &task.id, now, self.d.limits.lease_ttl_ms)?
+        {
+            let first = &conflicts[0];
+            let holder = self.d.tasks.get(&first.holder_task_id)?;
+            let title = holder.as_ref().map(|h| h.title.to_string());
+            self.block(task, lease_held_block(first, title.as_deref()), now)?;
             return Ok(false);
         }
+        Ok(true)
+    }
+
+    /// Start a task if its skill, model, budget and leases allow it.
+    fn try_start(&self, task: &Task, now: EpochMs) -> PortResult<bool> {
         let mut started = false;
         self.d.tx.transaction(&mut || {
-            started = false;
-            if !names.is_empty() {
-                let ttl = self.d.limits.lease_ttl_ms;
-                if let AcquireResult::Conflicts(conflicts) =
-                    self.d.leases.acquire(&names, &task.id, now, ttl)?
-                {
-                    let first = &conflicts[0];
-                    let holder = self.d.tasks.get(&first.holder_task_id)?;
-                    let title = holder.as_ref().map(|h| h.title.to_string());
-                    return self.block(task, lease_held_block(first, title.as_deref()), now);
-                }
+            let Some(mut current) = self
+                .d
+                .tasks
+                .get(&task.id)?
+                .filter(|t| is_startable(t) || limit_has_reset(t, now))
+            else {
+                return Ok(());
+            };
+            if !self.admit_triggered_skill(&mut current, now)? {
+                return Ok(());
+            }
+            let Some(names) = self.start_requirements(&current, now)? else {
+                return Ok(());
+            };
+            if let Some(blocked) = check_task_budget(&current.budget, &self.budget_use(&current, now)?) {
+                return self.block(&current, blocked, now);
+            }
+            if !self.acquire_for_start(&current, &names, now)? {
+                return Ok(());
             }
             let mut next = transition_task(
-                task,
+                &current,
                 TaskState::Running,
                 TransitionOptions {
                     at: now,
@@ -367,7 +497,7 @@ impl Coordinator {
                 },
             )?
             .task;
-            next.leases = names.clone();
+            next.leases = names;
             self.d.tasks.update(&next)?;
             started = true;
             Ok(())

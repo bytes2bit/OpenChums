@@ -1,4 +1,4 @@
-//! Learning through the Client API and the session's real MCP gateway (SPEC §9.4).
+//! M6 learning and concurrent work through the Client API and the real MCP gateway (SPEC §9, §16).
 mod common;
 
 use common::*;
@@ -512,9 +512,471 @@ async fn d_14_publication_and_verification_check_exact_fixtures_and_retain_failu
     assert!(detail.readiness.ready, "{detail:?}");
     assert_eq!(detail.readiness.missing, ["the user has not confirmed"]);
     assert_eq!(
-        c.call::<SkillConfirm>(revised).await.unwrap().status,
+        c.call::<SkillConfirm>(revised.clone()).await.unwrap().status,
         SkillStatus::Verified
     );
+    let verified = c.call::<SkillInspect>(revised).await.unwrap();
+    assert!(verified.readiness.ready && verified.readiness.missing.is_empty());
+    c.close().await;
+    local.stop().await;
+}
+
+fn report_engine(script: FakeScript) -> FakeEngineOptions {
+    let mut capabilities = fake_capabilities();
+    capabilities.sandbox.workers_enforced = true;
+    FakeEngineOptions {
+        script,
+        capabilities: Some(capabilities),
+        worker: Some(Arc::new(worker)),
+        invoke_tool: Some(mcp_tool_invoker()),
+        ..Default::default()
+    }
+}
+
+async fn report_version(c: &Client, chum: &ChumId, version: u64) -> SkillRef {
+    let r = SkillRef {
+        chum_id: chum.clone(),
+        name: SkillName::new("quantity-report").unwrap(),
+        version: PositiveInt::new(version).unwrap(),
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while c.call::<SkillInspect>(r.clone()).await.is_err() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("report draft was not saved");
+    r
+}
+
+fn run_report() -> FakeStep {
+    call(
+        "chum.skill.run",
+        json!({"inputs":{"quantity":{"artifact":sha256_hex(b"36\n")}}}),
+    )
+}
+
+fn store_work_input(local: &Local, chum: &ChumId) {
+    local
+        .daemon
+        .repos
+        .artifacts
+        .put(
+            chum,
+            b"36\n",
+            &openchums_core::ArtifactMetadata {
+                media_type: MediaType::new("text/plain").unwrap(),
+                provenance: ArtifactProvenance {
+                    inputs: vec![],
+                    skill: None,
+                    script_hash: None,
+                    task_id: None,
+                    tainted: false,
+                },
+                created_at: local.clock.now(),
+            },
+        )
+        .unwrap();
+}
+
+fn start_report() -> FakeStep {
+    call(
+        "chum.task.start",
+        json!({"skill":"quantity-report","title":"Daily quantity report","request":"Run the daily quantity report."}),
+    )
+}
+
+fn wait_on_report_input() -> FakeStep {
+    call(
+        "chum.task.update",
+        json!({"status":"waiting_input","summary":"Which unit should the report display?"}),
+    )
+}
+
+async fn task_in(c: &Client, chum: &ChumId, state: TaskState) -> Task {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let tasks = c
+                .call::<TaskListMethod>(TaskListParams {
+                    chum_id: Some(chum.clone()),
+                    states: Some(vec![state]),
+                })
+                .await
+                .unwrap();
+            if let Some(task) = tasks.tasks.into_iter().next() {
+                return task;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no report task reached {state:?}"))
+}
+
+async fn answer_report(c: &Client, task: &Task, text: &str) -> ConversationSent {
+    c.call::<ConversationSend>(ConversationSendParams {
+        chum_id: task.chum_id.clone(),
+        text: Text::new(text).unwrap(),
+        task_id: Some(task.id.clone()),
+    })
+    .await
+    .unwrap()
+}
+
+async fn teach_report(c: &Client, chum: &ChumId) -> (ConversationSent, SkillVersion) {
+    let lesson = send(
+        c,
+        chum,
+        "Let me teach you the quantity report. Copy the item count and check that the report is present.",
+    )
+    .await;
+    let r = report_version(c, chum, 1).await;
+    let published = c.call::<SkillPublish>(r).await.unwrap();
+    (lesson, published)
+}
+
+async fn fire_report_deadline(local: &Local, chum: &ChumId) -> TriggerId {
+    let id = local.daemon.ids.next::<TriggerId>().unwrap();
+    let trigger: Trigger = serde_json::from_value(json!({
+        "id": id, "chumId": chum, "title": "Daily quantity report", "skill": "quantity-report",
+        "spec": {"kind":"deadline","at":local.clock.now().get()+1000,"leadMs":0},
+    }))
+    .unwrap();
+    local.daemon.repos.triggers.insert(&trigger).unwrap();
+    local.daemon.scheduler.start().unwrap();
+    local.clock.advance(1000).await;
+    id
+}
+
+fn lesson_writes_report() -> FakeScript {
+    Arc::new(|_, ctx| {
+        assert_eq!(ctx.spec.kind, SessionKind::Learning);
+        vec![
+            call("chum.skill.draft", draft()),
+            FakeStep::Say("The quantity report draft is ready.".into()),
+        ]
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sc_16_teaching_a_report_produces_a_provisional_skill_with_passing_fixtures() {
+    let local =
+        local_daemon(|o| o.engine = Some(Arc::new(FakeEngine::new(report_engine(lesson_writes_report())))))
+            .await;
+    let c = local.sdk().await;
+    let chum = create(&c, "Ledger").await;
+    let (lesson, published) = teach_report(&c, &chum).await;
+    assert_eq!(published.status, SkillStatus::Provisional);
+    let detail = c
+        .call::<SkillInspect>(SkillRef {
+            chum_id: chum.clone(),
+            name: published.name,
+            version: published.version,
+        })
+        .await
+        .unwrap();
+    assert!(!detail.readiness.ready);
+    let history = c
+        .call::<ConversationHistoryMethod>(ConversationHistoryParams {
+            chum_id: chum.clone(),
+            after_seq: None,
+            limit: None,
+        })
+        .await
+        .unwrap();
+    assert!(history.foreground_session_id.is_none());
+    assert!(
+        history.messages.iter().any(|m| m.session_id == lesson.session_id
+            && openchums_core::message_text(m).contains("as provisional"))
+    );
+    let evidence = local
+        .daemon
+        .repos
+        .audit
+        .list(Some(&openchums_core::AuditFilter {
+            what: Some(openchums_core::FIXTURE_AUDIT_VERB.into()),
+            since: None,
+        }))
+        .unwrap();
+    assert_eq!(evidence.len(), 1);
+    assert_eq!(evidence[0].refs["check:nonempty"].as_str(), "pass");
+    assert_eq!(evidence[0].refs["expected"].as_str(), "match");
+    c.close().await;
+    local.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sc_17_a_one_time_correction_changes_only_the_current_task() {
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let mut options = report_engine(Arc::new(|input, ctx| match ctx.spec.kind {
+        SessionKind::Conversation => vec![start_report(), FakeStep::Say("I'll run it.".into())],
+        SessionKind::Task if ctx.turn_index == 0 => vec![
+            wait_on_report_input(),
+            call("chum.memory.search", json!({"query":"previous preferences"})),
+        ],
+        SessionKind::Task => {
+            assert!(input.text.contains("User corrections for this task only:"));
+            assert!(
+                input
+                    .text
+                    .contains("Only for today, display the quantity in cases.")
+            );
+            vec![
+                run_report(),
+                FakeStep::Say("The report is ready in cases for today's task.".into()),
+            ]
+        }
+        other => panic!("unexpected {other:?} turn"),
+    }));
+    let (started, proceed, invoke) = (entered.clone(), release.clone(), mcp_tool_invoker());
+    options.invoke_tool = Some(Arc::new(move |spec, name, args| {
+        let (started, proceed, invoke) = (started.clone(), proceed.clone(), invoke.clone());
+        Box::pin(async move {
+            if name == "chum.memory.search" {
+                started.notify_one();
+                proceed.notified().await;
+            }
+            invoke(spec, name, args).await
+        })
+    }));
+    let local = local_daemon(|o| o.engine = Some(Arc::new(FakeEngine::new(options)))).await;
+    let c = local.sdk().await;
+    let chum = create(&c, "Ledger").await;
+    let skill = install_report(&local, &chum, SkillStatus::Verified);
+    store_work_input(&local, &chum);
+    send(&c, &chum, "Run the quantity report.").await;
+    tokio::time::timeout(Duration::from_secs(10), entered.notified())
+        .await
+        .unwrap();
+    let waiting = task_in(&c, &chum, TaskState::WaitingInput).await;
+    let sent = answer_report(&c, &waiting, "Only for today, display the quantity in cases.").await;
+    assert_eq!(task_in(&c, &chum, TaskState::WaitingInput).await.id, waiting.id);
+    release.notify_one();
+    let done = task_in(&c, &chum, TaskState::Succeeded).await;
+    assert_eq!(done.id, waiting.id);
+    assert_eq!(
+        openchums_core::task_corrections(&done)[0].message_id,
+        sent.message.id.to_string()
+    );
+    assert!(done.outcome.unwrap().summary.contains("in cases"));
+    assert_eq!(local.daemon.repos.skills.list(&chum, None).unwrap(), vec![skill]);
+    c.close().await;
+    local.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sc_18_due_work_runs_in_a_separate_session_while_the_lesson_is_busy() {
+    use std::sync::Mutex;
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let specs: Arc<Mutex<Vec<SessionSpec>>> = Arc::default();
+    let seen = specs.clone();
+    let mut options = report_engine(Arc::new(move |_, ctx| {
+        seen.lock().unwrap().push(ctx.spec.clone());
+        match ctx.spec.kind {
+            SessionKind::Learning => vec![
+                call("chum.memory.search", json!({"query":"examples"})),
+                FakeStep::Say("Let's work through an example.".into()),
+            ],
+            SessionKind::Task => vec![
+                run_report(),
+                FakeStep::Say("The scheduled report is done.".into()),
+            ],
+            other => panic!("unexpected {other:?} turn"),
+        }
+    }));
+    let (started, proceed, invoke) = (entered.clone(), release.clone(), mcp_tool_invoker());
+    options.invoke_tool = Some(Arc::new(move |spec, name, args| {
+        let (started, proceed, invoke) = (started.clone(), proceed.clone(), invoke.clone());
+        Box::pin(async move {
+            if spec.kind == SessionKind::Learning {
+                started.notify_one();
+                proceed.notified().await;
+            }
+            invoke(spec, name, args).await
+        })
+    }));
+    let local = local_daemon(|o| o.engine = Some(Arc::new(FakeEngine::new(options)))).await;
+    let c = local.sdk().await;
+    let chum = create(&c, "Ledger").await;
+    let skill = install_report(&local, &chum, SkillStatus::Verified);
+    store_work_input(&local, &chum);
+    let lesson = send(&c, &chum, "Let me teach you a stock check.").await;
+    tokio::time::timeout(Duration::from_secs(10), entered.notified())
+        .await
+        .unwrap();
+    let trigger = fire_report_deadline(&local, &chum).await;
+    let done = task_in(&c, &chum, TaskState::Succeeded).await;
+    assert_eq!(done.trigger_id, Some(trigger));
+    assert_eq!(
+        done.skill_pin,
+        Some(SkillPin {
+            name: skill.name,
+            version: skill.version
+        })
+    );
+    assert_eq!(
+        local.daemon.repos.sessions.get_foreground(&chum).unwrap(),
+        Some(lesson.session_id.clone())
+    );
+    {
+        let specs = specs.lock().unwrap();
+        let [learning, job] = specs.as_slice() else {
+            panic!("wrong number of sessions")
+        };
+        assert_eq!(learning.session_id, lesson.session_id);
+        assert_eq!(job.kind, SessionKind::Task);
+        assert_ne!(job.workspace_dir, learning.workspace_dir);
+        assert_ne!(
+            job.gateway.as_ref().unwrap().token,
+            learning.gateway.as_ref().unwrap().token
+        );
+    }
+    release.notify_one();
+    c.close().await;
+    local.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sc_19_in_flight_work_executes_the_original_pin_after_a_revision_is_published() {
+    use std::sync::Mutex;
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let calls: Arc<Mutex<Vec<(SessionKind, String)>>> = Arc::default();
+    let seen = calls.clone();
+    let mut options = report_engine(Arc::new(|_, ctx| match ctx.spec.kind {
+        SessionKind::Conversation => vec![start_report(), FakeStep::Say("I'll run it.".into())],
+        SessionKind::Task => vec![
+            call("chum.memory.search", json!({"query":"report notes"})),
+            run_report(),
+            FakeStep::Say("This report is ready.".into()),
+        ],
+        SessionKind::Learning => {
+            let mut revision = draft();
+            revision["instructions"] = json!("Use the revised routine for future work.");
+            revision["run"]["command"][0] = json!("report-v2");
+            revision["files"]["scripts/report.txt"] = json!("A different script revision.");
+            vec![
+                call("chum.skill.draft", revision),
+                FakeStep::Say("I drafted the revision.".into()),
+            ]
+        }
+        other => panic!("unexpected {other:?} turn"),
+    }));
+    options.worker = Some(Arc::new(move |spec, command| {
+        seen.lock().unwrap().push((spec.kind, command[0].clone()));
+        let mut command = command.to_vec();
+        if command[0] == "report-v2" {
+            command[0] = "report-fixture".into();
+        }
+        worker(spec, &command)
+    }));
+    let (started, proceed, invoke) = (entered.clone(), release.clone(), mcp_tool_invoker());
+    options.invoke_tool = Some(Arc::new(move |spec, name, args| {
+        let (started, proceed, invoke) = (started.clone(), proceed.clone(), invoke.clone());
+        Box::pin(async move {
+            if spec.kind == SessionKind::Task && name == "chum.memory.search" {
+                started.notify_one();
+                proceed.notified().await;
+            }
+            invoke(spec, name, args).await
+        })
+    }));
+    let local = local_daemon(|o| o.engine = Some(Arc::new(FakeEngine::new(options)))).await;
+    let c = local.sdk().await;
+    let chum = create(&c, "Ledger").await;
+    let skill = install_report(&local, &chum, SkillStatus::Verified);
+    store_work_input(&local, &chum);
+    send(&c, &chum, "Run the quantity report.").await;
+    tokio::time::timeout(Duration::from_secs(10), entered.notified())
+        .await
+        .unwrap();
+    let running = task_in(&c, &chum, TaskState::Running).await;
+    correct(
+        &c,
+        &chum,
+        CorrectionTarget::Task {
+            task_id: running.id.clone(),
+        },
+        "From now on, revise how the routine handles units.",
+        None,
+    )
+    .await;
+    let revision = c
+        .call::<SkillPublish>(report_version(&c, &chum, 3).await)
+        .await
+        .unwrap();
+    assert_ne!(revision.content_hash, skill.content_hash);
+    assert_eq!(task_in(&c, &chum, TaskState::Running).await.id, running.id);
+    release.notify_one();
+    let done = task_in(&c, &chum, TaskState::Succeeded).await;
+    assert_eq!(done.id, running.id);
+    assert_eq!(done.skill_pin, running.skill_pin);
+    assert_eq!(done.skill_pin.unwrap().version, skill.version);
+    let recorded = calls.lock().unwrap().clone();
+    assert!(recorded.contains(&(SessionKind::Learning, "report-v2".into())));
+    assert!(recorded.contains(&(SessionKind::Task, "report-fixture".into())));
+    assert!(!recorded.contains(&(SessionKind::Task, "report-v2".into())));
+    c.close().await;
+    local.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sc_20_an_unattended_provisional_trigger_is_refused_and_requests_verification() {
+    let engine = FakeEngine::new(report_engine(lesson_writes_report()));
+    let model = engine.clone();
+    let local = local_daemon(|o| o.engine = Some(Arc::new(engine))).await;
+    let c = local.sdk().await;
+    let chum = create(&c, "Ledger").await;
+    let (lesson, published) = teach_report(&c, &chum).await;
+    let trigger = fire_report_deadline(&local, &chum).await;
+    let blocked = task_in(&c, &chum, TaskState::Blocked).await;
+    assert_eq!(blocked.trigger_id, Some(trigger));
+    assert_eq!(
+        blocked.skill_pin,
+        Some(SkillPin {
+            name: published.name,
+            version: published.version
+        })
+    );
+    assert_eq!(
+        blocked.blocked.unwrap().reason,
+        BlockedReason::SkillVerificationRequired
+    );
+    let alerts = c
+        .call::<AlertListMethod>(AlertListParams {
+            chum_id: chum.clone(),
+            states: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(alerts.alerts.len(), 1);
+    assert_eq!(alerts.alerts[0].task_id.as_ref(), Some(&blocked.id));
+    assert!(alerts.alerts[0].body.as_str().contains("Verify it"));
+    assert!(
+        model
+            .calls()
+            .iter()
+            .all(|call| call.session_id == lesson.session_id)
+    );
+    assert!(
+        local
+            .daemon
+            .repos
+            .sessions
+            .list_by_task(&blocked.id)
+            .unwrap()
+            .is_empty()
+    );
+    let actions = c
+        .call::<ActionListMethod>(ActionListParams {
+            chum_id: Some(chum),
+            states: Some(openchums_core::ALL_ACTION_STATES.to_vec()),
+        })
+        .await
+        .unwrap();
+    assert!(actions.actions.is_empty());
     c.close().await;
     local.stop().await;
 }

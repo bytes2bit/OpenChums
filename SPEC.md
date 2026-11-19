@@ -278,7 +278,7 @@ queued → ready → running ⇄ waiting_input | waiting_approval | blocked
 ```
 
 - A task has exactly one owner session at a time (INV-09).
-- `blocked` always carries a machine-readable reason (`connector_unavailable`, `device_offline`, `lease_held`, `budget_exhausted`, `missing_input`, `auth_required`, `model_unavailable`, `subscription_limited`) and a plain-language one.
+- `blocked` always carries a machine-readable reason (`connector_unavailable`, `device_offline`, `lease_held`, `budget_exhausted`, `missing_input`, `auth_required`, `model_unavailable`, `subscription_limited`, `skill_verification_required`) and a plain-language one.
 - Completed outputs are kept when a later step fails.
 - Cancellation releases leases and voids pending approvals.
 
@@ -291,6 +291,8 @@ All stages are plain code (INV-15). The task idempotency key is derived from tri
 **Schedules** `[DEFAULT]` (ADR-0022): each schedule and deadline trigger has a cursor. A scheduler tick evaluates the occurrences between the cursor and now, creates their `queued` tasks and moves the cursor, in one transaction. A trigger the scheduler has not seen before starts at that moment, with no backfill. After downtime only the most recent missed occurrence runs. The scheduler wakes at the next occurrence and at least once a minute.
 
 **Connector events** `[DEFAULT]` (ADR-0019): normalizing sets an event's source to the connector id and its identity to the value at the manifest event's dedupe key. One transaction per event records it unless (source, external_id) exists. It then creates a `queued` task for each matching trigger, or adds the event to the trigger's queued task with the same key. A batched task waits for its window to close. Payloads are stored as tainted artifacts and the task input is marked untrusted, so the task's sessions start tainted (§10.5).
+
+**Triggered skills** `[DEFAULT]` (ADR-0065). At admission the coordinator pins a trigger's skill to the newest published, non-retired version. A draft does not displace a release. The pinned version must be verified. If it is provisional or no published release exists, the task blocks with `skill_verification_required` and a verification alert before any session starts. Verification affects subsequent occurrences. In-flight work keeps its pin.
 
 ### 6.3 Leases
 

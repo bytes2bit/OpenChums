@@ -104,6 +104,7 @@ pub fn task_outcome_note(before: &Task, after: &Task) -> Option<String> {
 }
 
 const TASK_CORRECTIONS_KEY: &str = "corrections";
+const CORRECTION_RESUME_KEY: &str = "resumeAfterCorrection";
 const MAX_TASK_CORRECTIONS: usize = 8;
 
 /// The user's task-only exceptions, separate from the version's instructions.
@@ -142,8 +143,27 @@ pub fn add_task_correction(task: &mut Task, message: &Message, now: EpochMs) -> 
         .expect("plain message"));
     }
     corrections.push(json!({"messageId": message.id, "text": message_text(message)}));
+    if task.state == TaskState::WaitingInput {
+        input.insert(CORRECTION_RESUME_KEY.into(), json!(true));
+    }
     task.updated_at = now;
     Ok(())
+}
+
+pub fn waits_to_resume_after_correction(task: &Task) -> bool {
+    task.state == TaskState::WaitingInput
+        && task
+            .input
+            .as_ref()
+            .and_then(|i| i.get(CORRECTION_RESUME_KEY))
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+}
+
+pub fn clear_correction_resume(task: &mut Task) {
+    if let Some(input) = &mut task.input {
+        input.remove(CORRECTION_RESUME_KEY);
+    }
 }
 
 pub fn task_correction_note(task: &Task) -> Option<String> {

@@ -890,13 +890,16 @@ async fn skills(ctx: &mut Ctx<'_>, line: &Line) -> Result<(), CliError> {
                 d.skill.version.get(),
                 name_of(&d.skill.status)
             ))?;
-            if d.readiness.missing.is_empty() {
-                ctx.say("Ready for verification.")?;
-            } else {
-                ctx.say(format!(
+            match d.skill.status {
+                SkillStatus::Verified => ctx.say("Verified for unattended use.")?,
+                SkillStatus::Retired => {}
+                _ if d.readiness.ready => {
+                    ctx.say("Fixture evidence is ready. Confirm to verify this skill.")?
+                }
+                _ => ctx.say(format!(
                     "Before it can be verified: {}.",
                     d.readiness.missing.join("; ")
-                ))?;
+                ))?,
             }
             ctx.say(d.instructions.to_string())
         }

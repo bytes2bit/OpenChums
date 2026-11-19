@@ -88,6 +88,9 @@ impl Rig {
         });
         let events = self.events.clone();
         Coordinator::new(CoordinatorDeps {
+            triggers: self.sc.repos.triggers.clone(),
+            skills: self.sc.repos.skills.clone(),
+            alerts: self.sc.repos.alerts.clone(),
             tx: Arc::new(self.sc.db.clone()),
             tasks: self.sc.repos.tasks.clone(),
             chums: self.sc.repos.chums.clone(),

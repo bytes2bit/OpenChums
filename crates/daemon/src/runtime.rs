@@ -658,6 +658,9 @@ impl Daemon {
         let runtime = tokio::runtime::Handle::current();
         let coordinator_log = log.clone();
         let coordinator = Coordinator::new(CoordinatorDeps {
+            triggers: repos.triggers.clone(),
+            skills: repos.skills.clone(),
+            alerts: repos.alerts.clone(),
             tx: Arc::new(db.clone()),
             tasks: repos.tasks.clone(),
             chums: repos.chums.clone(),

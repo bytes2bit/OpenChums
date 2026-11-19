@@ -34,6 +34,7 @@ pub enum BlockedReason {
     AuthRequired,
     ModelUnavailable,
     SubscriptionLimited,
+    SkillVerificationRequired,
 }
 
 /// Plain-language failure. Details must contain neither secrets nor payload content (INV-05).

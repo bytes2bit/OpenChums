@@ -2,30 +2,18 @@
 //! is the test-only synthetic build streaming from a scripted loopback Responses server; its tools
 //! are the daemon's own session gateway. Offline: no account, network or `codex`.
 mod common;
+#[path = "common/skill_bridge.rs"]
+mod skill_bridge;
 
 use common::*;
 use openchums_client_sdk::Client;
-use openchums_engine::{BridgeConfig, BridgeEngine};
 use openchums_protocol::*;
 use openchums_testkit::bridge::*;
 use serde_json::{Value, json};
+use skill_bridge::bridge_engine;
+#[cfg(any(target_os = "linux", windows))]
+use skill_bridge::run_skill_task;
 use std::{path::Path, sync::Arc, time::Duration};
-
-fn bridge_engine(home: &Path, responses: &SyntheticResponses) -> Arc<BridgeEngine> {
-    Arc::new(BridgeEngine::new(BridgeConfig {
-        program: synthetic_bridge(),
-        extra_args: synthetic_args(responses.addr),
-        state_dir: home.join("engine/harness"),
-        // The default roles, which the synthetic catalog lists.
-        models: serde_json::from_value(json!([
-            {"family":"luna","modelId":"gpt-6-luna"},
-            {"family":"terra","modelId":"gpt-6.1-terra"},
-            {"family":"sol","modelId":"gpt-6.2-sol"}
-        ]))
-        .unwrap(),
-        secrets: None,
-    }))
-}
 
 /// Replies `Re: <message>`, first asking the gateway for `chum.memory.search` when the message says `look`.
 fn responder() -> Responder {
@@ -374,25 +362,53 @@ async fn e6_sign_in_through_the_client_api_keeps_the_credentials_in_the_secret_s
 }
 
 /// A verified skill whose scripts sum a CSV's quantities; `off_by` skews the report's total.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn quantity_skill(l: &Local, chum: &ChumId, name: &str, off_by: i64) {
-    let report = format!(
-        "awk -F, 'NR>1{{t+=$2}} END{{print \"item,qty\"; print \"total,\" t-({off_by})}}' \"$1\" > \"$2\"\n"
-    );
-    let totals = "i=$(awk -F, 'NR>1{t+=$2} END{print t}' \"$1\")\no=$(awk -F, '$1==\"total\"{print $2}' \"$2\")\n[ \"$i\" = \"$o\" ] || { echo \"report total $o does not match input total $i\" >&2; exit 1; }\n";
-    let files = std::collections::BTreeMap::from([
-        ("SKILL.md".to_owned(), b"# Quantity report\n".to_vec()),
-        ("scripts/report.sh".to_owned(), report.into_bytes()),
-        ("scripts/totals.sh".to_owned(), totals.as_bytes().to_vec()),
-    ]);
+    let mut files =
+        std::collections::BTreeMap::from([("SKILL.md".to_owned(), b"# Quantity report\n".to_vec())]);
+    #[cfg(target_os = "linux")]
+    let (command, check) = {
+        let report = format!(
+            "awk -F, 'NR>1{{t+=$2}} END{{print \"item,qty\"; print \"total,\" t-({off_by})}}' \"$1\" > \"$2\"\n"
+        );
+        let totals = "i=$(awk -F, 'NR>1{t+=$2} END{print t}' \"$1\")\no=$(awk -F, '$1==\"total\"{print $2}' \"$2\")\n[ \"$i\" = \"$o\" ] || { echo \"report total $o does not match input total $i\" >&2; exit 1; }\n";
+        files.insert("scripts/report.sh".to_owned(), report.into_bytes());
+        files.insert("scripts/totals.sh".to_owned(), totals.as_bytes().to_vec());
+        (
+            [
+                "sh",
+                "{skill}/scripts/report.sh",
+                "{input:stock}",
+                "{output:report.csv}",
+            ],
+            [
+                "sh",
+                "{skill}/scripts/totals.sh",
+                "{input:stock}",
+                "{output:report.csv}",
+            ],
+        )
+    };
+    #[cfg(windows)]
+    let (command, check) = {
+        use skill_bridge::{WINDOWS_WORKER_PATH, windows_worker, windows_worker_command};
+        files.insert(WINDOWS_WORKER_PATH.into(), windows_worker());
+        (
+            windows_worker_command(&[
+                "stock",
+                "{input:stock}",
+                "{output:report.csv}",
+                &off_by.to_string(),
+            ]),
+            windows_worker_command(&["stock-totals", "{input:stock}", "{output:report.csv}"]),
+        )
+    };
     let meta: SkillMeta = serde_json::from_value(json!({"description": "Daily quantity report",
         "inputs": [{"name": "stock", "description": "The stock export"}],
         "outputs": [{"name": "report.csv", "description": "The report"}],
         "checks": [{"name": "totals", "description": "totals reconcile with the inputs"}],
         "neededTools": [], "statusHistory": [], "provenance": [],
-        "run": {"command": ["sh", "{skill}/scripts/report.sh", "{input:stock}", "{output:report.csv}"],
-            "checks": {"totals": {"phase": "after",
-                "command": ["sh", "{skill}/scripts/totals.sh", "{input:stock}", "{output:report.csv}"]}}}}))
+        "run": {"command": command, "checks": {"totals": {"phase": "after", "command": check}}}}))
     .unwrap();
     let skill: SkillVersion = serde_json::from_value(json!({"chumId": chum, "name": name, "version": 1,
         "contentHash": openchums_store::skill_content_hash(&meta, &files).unwrap(), "status": "verified",
@@ -401,30 +417,7 @@ fn quantity_skill(l: &Local, chum: &ChumId, name: &str, off_by: i64) {
     l.daemon.repos.skills.put(&skill, &files).unwrap();
 }
 
-/// Starts a task pinned to `skill` and waits until it stops running.
-#[cfg(target_os = "linux")]
-async fn run_skill_task(l: &Local, chum: &ChumId, skill: &str) -> Task {
-    let d = &l.daemon;
-    let now = l.clock.now();
-    let id = d.ids.next::<TaskId>().unwrap();
-    let t: Task = serde_json::from_value(json!({"id": id, "chumId": chum,
-        "idempotencyKey": format!("k-{id}"), "title": format!("Run {skill}"), "state": "queued",
-        "leases": [], "budget": {}, "routePolicy": {}, "skillPin": {"name": skill, "version": 1},
-        "createdAt": now, "updatedAt": now}))
-    .unwrap();
-    d.repos.tasks.insert_if_new(&t).unwrap();
-    for _ in 0..1500 {
-        let _ = d.coordinator.tick();
-        let t = d.repos.tasks.get(&id).unwrap().unwrap();
-        if !matches!(t.state, TaskState::Queued | TaskState::Ready | TaskState::Running) {
-            return t;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("task {id} never stopped running");
-}
-
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[tokio::test(flavor = "multi_thread")]
 async fn inv_12_skills_run_in_the_bridges_sandbox_and_a_failing_check_stops_the_task() {
     // The task session asks for its pinned skill once, then reports what came back. Before asking, the

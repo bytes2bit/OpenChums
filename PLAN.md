@@ -234,7 +234,9 @@ Source inspection/extraction feasibility may run earlier as a bounded spike, but
 | S-102a | The bridge passes a tool result's content and structured result to the model. | A Responses request after `chum.artifact.get` carries the fixture text and its metadata. | §4.4, ADR-0038 |
 | S-102b | An attended task carries the user's own words from the turn that started it. | The task brief has the exact path, date and recipient when the Chum's summary omits them; a later message stays out. | §14.1, ADR-0055 |
 | S-102c | An approved action's connector result reaches the task that resumes. | The resumed task can send the draft it created, by the connector's ID, after a further approval and across a restart. | §10.6, ADR-0011 |
-| S-105b | Run the live acceptance on the ChatGPT subscription and record the evidence. | The valid request presents the report and passes three separate approvals. The wrong period fails at the period check with no publication. `cargo xtask check` passes on the same revision. | §14.1, §16, ADR-0057 |
+| S-102d–S-102h | Fix the further blockers the live runs found: waiting for approvals (d, e), loading the pinned skill (f), asking for approval by calling the tool (g), decisions made while a turn runs (h). | Each has an offline regression; see the progress log. | §6.1, §7.4, §10.4, ADR-0047, ADR-0055, ADR-0058, ADR-0059 |
+| S-105b | The opt-in live acceptance runner `crates/cli/tests/live_m5.rs`. | Inert without `OPENCHUMS_LIVE_ENGINE=1`. It checks every card's payload before approving it and writes credential-free evidence. | §16, ADR-0057 |
+| S-105c | Run the live acceptance on the ChatGPT subscription at a clean revision and record the evidence. | The valid request presents the report and passes three separate approvals. The wrong period fails at the period check with no publication. `cargo xtask check` passes on the same revision. | §14.1, §16, ADR-0057 |
 
 The user's real report is an optional deployment through learning or skill import (M6), with authorized connectors as needed. Use of employer data remains subject to D-22.
 

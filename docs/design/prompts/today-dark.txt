@@ -1,0 +1,31 @@
+High-fidelity desktop app UI screenshot, 1672x940 landscape, macOS window, DARK theme. App "OpenChums": personal AI assistants ("Chums") that work in the background for a non-technical person. This is the TODAY view.
+LAYOUT: left nav, then one content column 760px wide, centered in the remaining space. No input box on this screen.
+LEFT NAV (220px, quiet): brand mark at top. Item "Today" with count "3". Small caps label "CHUMS" with three rows
+(face-only avatar 28px + name + one short status with icon): "Work Chum — Needs you" (hand-raised icon),
+"Life Chum — Has a question" (hand-raised icon), "Money Chum — Working" (small spinner icon). Selected item uses a
+very light indigo tint (#EEEDF8) with indigo text, never a solid block. "Settings" at the bottom.
+("Today" is the selected nav item.)
+
+CONTENT COLUMN:
+1. Heading "Good morning" and a grey line "3 things need you. Everything else is handled."
+2. Small caps label "NEEDS YOU".
+   CARD 1 (one card for one task): small grey line with a 20px Work Chum face avatar:
+   "Work Chum · Today's quantity report · since 06:00". Bold line "2 steps need your OK". Amber warning row:
+   "Pallets don't match: 12 counted, 14 expected". Two numbered rows separated by hairlines, each a clickable row
+   with a chevron (no buttons in the rows): "1  Save report.csv to Documents › Reports" with small grey tag
+   "Can be undone"; "2  Draft an email to Sam Ortiz" with tag "Can be undone". Card footer: grey note
+   "Sending comes after — I'll ask again." on the left and ONE indigo primary button "Review 2 steps" on the right.
+   CARD 2: grey line with Life Chum face "Life Chum · Dentist · since 07:10". Bold question
+   "Thursday or Friday for the dentist?" Two outlined answer buttons "Thursday" and "Friday" and text link
+   "Reply in chat".
+3. Small caps label "WHILE YOU WERE AWAY": a list in one card, rows with chevrons: time, face avatar, text:
+   "06:00  Work Chum made today's quantity report — 5 checks passed",
+   "06:12  Life Chum read 3 new emails — nothing urgent",
+   "07:30  Money Chum found the electricity bill — €84.20, due Friday".
+4. Small caps label "COMING UP": "Supplier file — I expect it around 10:00, it usually arrives then" (clock icon),
+   "Electricity bill — due Friday" (calendar icon).
+
+DARK THEME OVERRIDE (takes precedence over light colors in the visual system): app background #17161A, cards #211F25
+with hairline borders #2E2B33, text #F2EFEA, secondary text #A39EA8, primary button #6E6BEA with white text,
+selected nav item a subtle #2A2840 tint with light indigo text, amber warning as amber text and icon on #3A2E17.
+Mascot colors unchanged. Brand mark in light ink.

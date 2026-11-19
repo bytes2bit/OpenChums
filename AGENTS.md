@@ -57,6 +57,7 @@ Extend this table in the same commit that introduces a path.
 | `docs/upstream/` | present | pinned extraction inventory, source evidence and Cargo dependency graph |
 | `docs/` | present | progress log, ADRs, generated docs, upstream provenance |
 | `docs/evidence/` | present | credential-free Linux and Windows live records, plus Windows host capability measurements |
+| `docs/design/` | present | client design proposal for S-133/S-134: concept screens, Chum builder, visual system and Client API gaps (not decided; D-31 stays open) |
 | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, `rustfmt.toml` | present | root workspace (`crates/*`, `connectors/*`, `xtask`), pinned toolchain (1.99.1), `cargo xtask` alias |
 | `xtask/` | present | repository tooling: `check`, `deps`, `gen`, `check-commits` |
 | `.github/workflows/ci.yml` | present | CI: `cargo xtask check` and the commit-message check |

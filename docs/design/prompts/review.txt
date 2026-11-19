@@ -1,0 +1,21 @@
+High-fidelity desktop app UI screenshot, 1672x940 landscape, macOS window, light theme. App "OpenChums". This screen
+shows the REVIEW SHEET for one approval, open on top of the Today view (behind it, dimmed and slightly blurred: the
+left nav with three Chums and the Today cards).
+
+THE SHEET: centered white panel about 720px wide, 12px radius, hairline border, soft shadow.
+- Top row: 24px Work Chum face avatar, text "Work Chum · Today's quantity report", a step label "Step 2 of 2" at
+  right, and a close "×" (closing leaves it waiting).
+- Heading (plain, no box behind it): "Create an email draft".
+- One grey sentence with an info icon: "This puts a draft in your mailbox. Nothing is sent. You can delete it."
+- Amber warning strip: "Heads-up: the email mentions the pallets mismatch (12 counted, 14 expected)."
+- The EMAIL rendered like a real email in a bordered box, label column in grey:
+  "From  you@work-mail.example (Work mail)"
+  "To  Sam Ortiz <sam.ortiz@example.com>"
+  "Subject  Quantity report — 18 Nov"
+  body: "Hi Sam," / "Here is today's quantity report: 204 received, 176 shipped, 28 net. The pallets don't match
+  yesterday's count — I'm checking." / "Best regards"
+  attachment chip "report.csv · 1 KB".
+  Bottom row of the box, collapsed: "Technical details" with a chevron.
+- Small grey line above the footer: "Waiting since 08:03 · this request expires tomorrow at 08:03".
+- Footer: left a text button "Ask for changes"; right an outlined button "Decline" and an indigo primary button
+  "Create draft".

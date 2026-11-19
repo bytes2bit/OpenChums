@@ -330,6 +330,10 @@ S-085 owner steps (Linux reference host, from the repository root):
 ## Notes for the next session
 
 - **Next implementation step** is S-120 (M7). M6 is complete (S-110 to S-114).
+- **Client design proposal** in [design/](design/README.md) (2026-11-19): concept screens, a procedural Chum
+  design and a visual system, input for S-133 and S-134. It decides nothing (D-31 stays open) and changes no code
+  or spec. It lists four Client API gaps for S-134 to plan: upcoming triggers, structured question answers,
+  per-kind action previews from manifest metadata, and a short attention line on waiting tasks.
 - **M5 handoff** (branch `m5`):
   - Tests to build on. Fixture runs: `s_101a_…` and four more in `crates/testkit/tests/skill_runner.rs`. Example skill: `crates/testkit/tests/example_skill.rs` (`s_101_the_example_skill_passes_its_checks_on_all_three_fixtures`, `s_101_a_task_run_stores_the_report_the_fixture_expects`, `s_101_bad_inputs_stop_the_task_with_the_failing_checks_reason`; Unix) and `s_101_the_example_skill_passes_its_fixtures_in_the_bridges_sandbox_and_can_then_be_verified` (`crates/daemon/tests/bridge.rs`, Linux, bubblewrap). Attended flow: `s_102_the_user_asks_for_the_report_in_chat_and_approves_each_action_separately` (`crates/cli/tests/attended_report.rs`, Unix), `crates/testkit/tests/task_start.rs`, `s_102_an_artifact_input_…` in `skill_runner.rs`.
   - Seams. `Daemon::skill_runner` (`check_fixtures`, `fixture_results`) backs `skill.check` and `skill.publish` (S-113). `testkit::load_skill_package`, `testkit::repository_skills_dir` and `testkit::host_worker` (a `FakeWorker` that runs the command on the host, unconfined). `SkillRunRequest.artifacts`. The `TaskStarts` port, `services::TaskStarter`, and `core::{plan_attended_task, task_request, TASK_REQUEST_KEY}`. The in-test `Folders` connector in `attended_report.rs` stands in for the files connector (stage as an embedded resource, create without overwrite).

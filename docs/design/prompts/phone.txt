@@ -1,0 +1,21 @@
+High-fidelity mobile UI presentation: two iPhone screens side by side on a plain warm off-white background, clean
+phone frames. App "OpenChums": personal AI assistants ("Chums") for a non-technical person.
+
+LEFT PHONE — "Today":
+- Brand mark small at top. Heading "Good morning", grey line "3 things need you".
+- Label "NEEDS YOU". Card 1 with small Work Chum face: "Today's quantity report", bold "2 steps need your OK",
+  amber line "Pallets don't match", indigo button "Review 2 steps". Card 2 with Life Chum face:
+  bold "Thursday or Friday for the dentist?", outlined buttons "Thursday" "Friday".
+- Label "WHILE YOU WERE AWAY", two rows with times, face avatars and short text:
+  "06:00 Work Chum made today's report", "07:30 Money Chum found the electricity bill".
+- Bottom tab bar with icons and labels: "Today" (active, indigo), "Chums", "Settings".
+
+RIGHT PHONE — review sheet:
+- Top: back chevron, "Step 2 of 2". Small Work Chum face + "Work Chum".
+- Heading "Create an email draft". Grey line "Puts a draft in your mailbox. Nothing is sent."
+- Amber strip "Mentions the pallets mismatch".
+- Email card: "From you@work-mail.example", "To Sam Ortiz <sam.ortiz@example.com>" (full address visible),
+  "Subject Quantity report — 18 Nov", two body lines, attachment chip "report.csv". A collapsed
+  "Technical details" row.
+- Bottom: full-width indigo button "Create draft", under it an outlined full-width button "Decline", and a small
+  text link "Ask for changes".

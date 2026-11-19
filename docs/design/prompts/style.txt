@@ -1,0 +1,16 @@
+VISUAL SYSTEM (apply exactly):
+- Warm off-white app background #FBF9F6, white cards with 1px hairline borders #ECE7E0 and almost no shadow,
+  12px corner radius. Near-black text #1D1B20, secondary text warm grey #6F6A72.
+- ONE action color: deep indigo #3D3A9E, used only for primary buttons and the selected navigation item.
+- Chum identity colors appear ONLY inside the mascots and avatars: Work Chum = orange rounded triangle,
+  Life Chum = yellow circle, Money Chum = green rounded square. Mascots are flat geometric shapes with a tiny
+  smiling face and thin black stick arms and legs. Avatars are the same shape with the face only.
+- Status is always an icon plus words (never a colored dot alone). Attention items use a small coral-red
+  "hand raised" icon; warnings use an amber triangle icon; done uses a grey check.
+- Friendly rounded sans for headings (like Nunito), clean neutral sans for body, tabular numbers.
+- No gradients, no decorative clouds, plants or sparkles, no glowing effects, no purple wash.
+- Generous whitespace, clear alignment on one left edge, all text legible and correctly spelled.
+- Headings use a medium-bold rounded weight (not black/extra-heavy).
+- BRAND MARK: the word "OpenChums" in near-black with a tiny mark of three small outlined shapes (triangle, circle,
+  square) in ink — NOT a colored mascot, so it never looks like one of the Chums.
+- Clickable rows show a small grey chevron at the right.

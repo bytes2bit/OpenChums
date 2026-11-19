@@ -1,0 +1,27 @@
+High-fidelity desktop app UI screenshot, 1672x940 landscape, macOS window, light theme. App "OpenChums": personal AI
+assistants ("Chums") for a non-technical person. This is the CHAT with Work Chum, just after the user approved the
+first of two steps.
+
+LAYOUT: left nav, then one conversation column 820px wide, centered in the remaining space.
+LEFT NAV (220px, quiet): brand mark at top. Item "Today" with count "3". Small caps label "CHUMS" with three rows
+(face-only avatar 28px + name + one short status with icon): "Work Chum — Needs you" (hand-raised icon),
+"Life Chum — Has a question" (hand-raised icon), "Money Chum — Working" (small spinner icon). Selected item uses a
+very light indigo tint (#EEEDF8) with indigo text, never a solid block. "Settings" at the bottom.
+("Work Chum" is the selected nav item.)
+
+CONVERSATION COLUMN:
+- Slim header: 32px Work Chum face avatar, "Work Chum", grey status with hand-raised icon
+  "Waiting for your OK on 1 thing", a "⋯" menu at right. Underline tabs: "Chat" (active), "Work", "What it knows".
+- Messages. Every message has its small grey timestamp directly under it, aligned with the message:
+  User (right, light grey bubble): "Can you do today's quantity report?" — 08:02
+  Work Chum (left, face avatar, plain text, no bubble, one paragraph): "Ready — with one thing for you to check.
+  The pallets don't match: I counted 12, but yesterday's report leaves 14. Everything else adds up." — 08:03
+  Compact result card (same width as the text): amber header row "Pallets: 12 counted, 14 expected"; three
+  centered figures "204 received", "176 shipped", "28 net"; footer row with grey check "5 checks passed", link
+  "See checks", file chip "report.csv".
+  Centered small grey system line with a check icon: "You approved: Save report.csv to Documents › Reports · 08:05".
+  Work Chum: "Saved. The email draft is next." — 08:05
+- Tray directly above the input (white card, hairline border, subtle shadow above it so it reads as pinned), with
+  ONLY the pending item: hand-raised icon, "Draft an email to Sam Ortiz with the report", tag "Can be undone",
+  indigo button "Review". Grey footnote "Sending comes after — I'll ask again."
+- Input: rounded field "Message Work Chum…", microphone icon, round indigo send button.

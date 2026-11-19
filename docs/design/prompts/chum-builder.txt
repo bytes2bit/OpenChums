@@ -1,0 +1,25 @@
+Design sheet, landscape, warm cream background, titled "Chum Builder". Use the attached image as the STYLE
+reference: flat geometric body shapes, simple closed-eye or dot-eye smiling faces, thin black stick arms and legs,
+small action lines, flat colors, playful hand-drawn feel. Create NEW characters, do not copy the reference ones.
+
+The sheet explains that Chums are generated from parts. Layout:
+
+TOP ROW, a "parts" strip with small labels:
+- "Body": six flat shapes in a row — rounded triangle, circle, rounded square, pill/capsule, hexagon, cloud blob.
+- "Face": five tiny faces — happy dots, closed-eye smile, focused, curious, sleepy.
+- "Prop": six tiny items — clipboard, envelope, house key, coin, calendar page, magnifying glass.
+- "Color": six swatches — orange, yellow, green, lavender, sky blue, pink.
+
+MIDDLE ROW, "Generated Chums": four finished characters standing, each built from one body + face + prop + color,
+with name and job under them: "Work Chum · reports & mail" (orange rounded triangle with clipboard),
+"Life Chum · errands & home" (yellow circle with house key), "Money Chum · bills & budget" (green rounded square
+with coin), "Inbox Chum · mail & replies" (sky-blue capsule with envelope).
+
+BOTTOM ROW, "Moods follow what it's really doing": the same orange Work Chum in six poses, labelled:
+"All quiet" (relaxed, hands at sides), "Working" (busy, looking down at clipboard),
+"Learning" (reading a small open book), "Has a question" (head tilted, small "?"),
+"Needs your OK" (holding a small paper card up toward the viewer), "Stuck" (sitting down, small "!"),
+and a seventh small one "Paused" (eyes closed, small "z").
+
+Plus at the far right a tiny column "Avatar" showing the four Chums as 32px circular face-only icons.
+Clean, consistent, legible labels, all text correctly spelled.

@@ -31,7 +31,15 @@ use std::{
 const SKILL: &str = "example-quantity-report";
 const CASE: &str = "item-overdrawn";
 const BOSS: &str = "boss@example.test";
+/// The base model the M5 acceptance runs on (ADR-0057).
 const MODEL: &str = "gpt-6-luna";
+
+/// The base model this run requests: `MODEL`, unless `OPENCHUMS_LIVE_MODEL` names another one for a
+/// diagnostic comparison. The home's `[models] base` must name the same model, or the turns fail the
+/// model check. Only a run on `MODEL` counts as the acceptance.
+fn requested_model() -> String {
+    std::env::var("OPENCHUMS_LIVE_MODEL").unwrap_or_else(|_| MODEL.to_owned())
+}
 const EFFORT: &str = "medium";
 /// How long one phase (a reply, a task turn, the next card) may take on the live model.
 const PHASE: Duration = Duration::from_secs(420);
@@ -847,7 +855,8 @@ async fn s_105b_live_attended_report_from_an_ordinary_request() {
         "platform": {"os": std::env::consts::OS, "arch": std::env::consts::ARCH,
             "kernel": fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default().trim()},
         "transport": "ChatGPT subscription through the release bridge",
-        "requestedModel": MODEL,
+        "requestedModel": requested_model(),
+        "acceptanceRun": requested_model() == MODEL,
         "requestedEffort": EFFORT,
         "sandbox": "bubblewrap",
         "doctorOk": doctor.contains("auth: ok") && doctor.contains("models: ok"),
@@ -856,11 +865,15 @@ async fn s_105b_live_attended_report_from_an_ordinary_request() {
         "valid": {}, "wrongPeriod": {},
     });
     let write = |e: &Value| fs::write(&evidence_path, serde_json::to_vec_pretty(e).unwrap()).unwrap();
+    let started = std::time::Instant::now();
     let valid = live.valid(&mut evidence["valid"]).await;
+    evidence["valid"]["elapsedMs"] = json!(started.elapsed().as_millis() as u64);
     evidence["valid"]["pass"] = json!(valid.is_ok());
     evidence["valid"]["failure"] = json!(valid.as_ref().err());
     write(&evidence);
+    let started = std::time::Instant::now();
     let wrong = live.wrong_period(&mut evidence["wrongPeriod"]).await;
+    evidence["wrongPeriod"]["elapsedMs"] = json!(started.elapsed().as_millis() as u64);
     evidence["wrongPeriod"]["pass"] = json!(wrong.is_ok());
     evidence["wrongPeriod"]["failure"] = json!(wrong.as_ref().err());
     // Every task turn was served on the requested model and effort, with provider-reported input usage.
@@ -871,7 +884,7 @@ async fn s_105b_live_attended_report_from_an_ordinary_request() {
     let on_model = !turns.is_empty()
         && turns
             .iter()
-            .all(|u| u["requestedModel"] == MODEL && u["effort"] == EFFORT);
+            .all(|u| u["requestedModel"] == requested_model() && u["effort"] == EFFORT);
     let provider_usage = turns
         .iter()
         .any(|u| u["taskTurn"] == true && u["inputTokens"]["availability"] == "provider");

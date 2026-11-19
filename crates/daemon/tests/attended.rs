@@ -559,3 +559,117 @@ async fn s_102e_a_task_that_says_it_waits_before_proposing_still_resumes_on_the_
     c.close().await;
     l.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn s_102h_an_approval_given_while_the_turn_runs_resumes_the_task_with_the_outcome() {
+    let seen: Seen = Arc::default();
+    let s = seen.clone();
+    let engine = Arc::new(FakeEngine::new(FakeEngineOptions {
+        script: Arc::new(move |input: &TurnInput, ctx: &FakeTurnContext| {
+            s.lock().unwrap().push((ctx.spec.kind, input.text.clone()));
+            if ctx.spec.kind == SessionKind::Conversation {
+                return vec![
+                    call(
+                        "chum.task.start",
+                        json!({"skill": SKILL, "title": "Daily quantity report", "request": "Save the report."}),
+                    ),
+                    FakeStep::Say("Started.".into()),
+                ];
+            }
+            if input.text.contains("What became of your actions") {
+                return vec![
+                    call(
+                        "chum.task.update",
+                        json!({"status": "succeeded", "summary": "Saved."}),
+                    ),
+                    FakeStep::Say("Saved.".into()),
+                ];
+            }
+            // The user approves while this turn is still running; the turn ends believing it waits.
+            vec![
+                call(
+                    "files.create",
+                    json!({"path": "/srv/reports/quantity-2026-11-17.csv", "content": REPORT}),
+                ),
+                FakeStep::Wait(1500),
+                call(
+                    "chum.task.update",
+                    json!({"status": "waiting_input", "summary": "Waiting for your approval."}),
+                ),
+                FakeStep::Say("Saving waits for your approval.".into()),
+            ]
+        }),
+        invoke_tool: Some(mcp_tool_invoker()),
+        ..Default::default()
+    }));
+    let mail = Arc::new(FakeConnector::new());
+    let files = Arc::new(FakeConnector::new());
+    let (m, f) = (mail.clone(), files.clone());
+    let l = local_daemon(move |o| {
+        o.engine = Some(engine);
+        connectors(o, &m, &f);
+    })
+    .await;
+    let c = l.sdk().await;
+    let chum = c
+        .call::<ChumCreate>(ChumCreateParams {
+            name: Text::new("Ledger").unwrap(),
+            timezone: TimeZone::new("Europe/Paris").unwrap(),
+            locale: Locale::new("en-GB").unwrap(),
+            appearance: None,
+        })
+        .await
+        .unwrap()
+        .id;
+    let (meta, pkg) = load_skill_package(&repository_skills_dir().join(SKILL));
+    let skill: SkillVersion = serde_json::from_value(json!({"chumId": chum, "name": SKILL, "version": 1,
+        "contentHash": openchums_store::skill_content_hash(&meta, &pkg).unwrap(), "status": "provisional",
+        "meta": meta, "createdAt": l.clock.now()}))
+    .unwrap();
+    l.daemon.repos.skills.put(&skill, &pkg).unwrap();
+    c.call::<ConversationSend>(ConversationSendParams {
+        chum_id: chum.clone(),
+        text: Text::new("Please save today's report.").unwrap(),
+        task_id: None,
+    })
+    .await
+    .unwrap();
+    let repos = l.daemon.repos.clone();
+    let save = until("the save card", || {
+        repos
+            .actions
+            .list_by_state(&[ActionState::AwaitingApproval], Some(&chum))
+            .unwrap()
+            .into_iter()
+            .next()
+    })
+    .await;
+    // Approved while the proposing turn still runs.
+    let task = repos.tasks.get(&save.task_id).unwrap().unwrap();
+    assert_eq!(task.state, TaskState::Running);
+    c.call::<ActionApprove>(ActionApproveParams {
+        action_id: save.id.clone(),
+        payload_hash: save.payload_hash.clone(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(files.effects().len(), 1);
+    let done = until("the task to resume and succeed", || {
+        repos
+            .tasks
+            .list_by_state(&[TaskState::Succeeded], Some(&chum))
+            .unwrap()
+            .into_iter()
+            .next()
+    })
+    .await;
+    assert_eq!(done.id, task.id);
+    // The resumed turn was told the save succeeded; the action ran once.
+    assert!(seen.lock().unwrap().iter().any(|(k, t)| *k == SessionKind::Task
+        && t.contains("What became of your actions")
+        && t.contains("files.create")
+        && t.contains("succeeded")));
+    assert_eq!(files.effects().len(), 1);
+    c.close().await;
+    l.stop().await;
+}

@@ -149,6 +149,25 @@ pub fn task_turn_verdict(task: &Task, result: &crate::TurnResult, awaiting_appro
     turn_verdict(task, result)
 }
 
+/// Whether one of the task's actions was decided during a turn without that turn seeing the decision
+/// (S-102h): it waited for the user when the turn started, or the turn proposed it, and it is decided
+/// now. A turn sees only "waiting for approval" for such an action, so the task must resume to learn
+/// the outcome. Executions under a grant and in-call policy denials answer the call itself and do not
+/// count, so a resumed task never loops on them. `before` holds the task's actions and states when the
+/// turn started.
+pub fn decided_unseen_during_turn(before: &[(ActionId, ActionState)], now: &[Action]) -> bool {
+    const AWAITING: [ActionState; 2] = [ActionState::Proposed, ActionState::AwaitingApproval];
+    now.iter().any(|a| {
+        let was = before.iter().find(|(id, _)| *id == a.id).map(|(_, s)| *s);
+        let open_at_start = was.is_none_or(|s| AWAITING.contains(&s));
+        let answered_in_call = a.grant_id.is_some()
+            || a.outcome
+                .as_ref()
+                .is_some_and(|o| o.as_str().starts_with("policy:"));
+        open_at_start && !AWAITING.contains(&a.state) && !answered_in_call
+    })
+}
+
 /// The most decided actions a resumed task is told about.
 pub const MAX_DECIDED_ACTIONS_IN_PROMPT: usize = 20;
 /// The most of one action's stored result a resumed task reads inline, in UTF-16 code units. The rest

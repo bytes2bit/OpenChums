@@ -522,6 +522,12 @@ impl Coordinator {
         } else {
             TASK_START_PROMPT.to_owned()
         };
+        // What the task's actions were when the turn started, to find decisions it never saw (S-102h).
+        let before: Vec<(ActionId, ActionState)> = self
+            .task_actions(&task)?
+            .into_iter()
+            .map(|a| (a.id, a.state))
+            .collect();
         let turn = manager.send(&session, &prompt, TurnHandlers::default()).await?;
         let session = turn.rotated_to.clone().unwrap_or(session);
         self.record_usage(&task, &session, &turn)?;
@@ -533,10 +539,11 @@ impl Coordinator {
                 .tasks
                 .get(id)?
                 .ok_or_else(|| internal("A running task disappeared."))?;
-            let awaiting = self
-                .task_actions(&current)?
-                .iter()
-                .any(|a| AWAITING_USER.contains(&a.state));
+            let actions = self.task_actions(&current)?;
+            // An action the user decided while the turn ran also holds the task in `waiting_approval`:
+            // with nothing left to decide, the next pass resumes it and tells it the outcome (S-102h).
+            let awaiting = actions.iter().any(|a| AWAITING_USER.contains(&a.state))
+                || decided_unseen_during_turn(&before, &actions);
             let mut verdict = with_retry_delay(
                 task_turn_verdict(&current, &turn.result, awaiting),
                 &turn.result,

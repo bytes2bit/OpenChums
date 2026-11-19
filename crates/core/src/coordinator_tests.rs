@@ -279,3 +279,38 @@ fn s_102c_a_stored_result_reads_like_the_bridge_shows_a_tool_result() {
         "Created.\n{\"draftId\":\"d-1\"}"
     );
 }
+
+#[test]
+fn s_102h_a_decision_made_while_the_turn_ran_is_unseen_but_answers_in_the_call_are_seen() {
+    let mut proposed = crate::domain_test_helpers::action();
+    proposed.state = ActionState::AwaitingApproval;
+    let id = proposed.id.clone();
+    let mut sent = proposed.clone();
+    sent.state = ActionState::Succeeded;
+    sent.outcome = Some(Text::new("completed").unwrap());
+    // Proposed by this turn and approved before it ended.
+    assert!(decided_unseen_during_turn(&[], std::slice::from_ref(&sent)));
+    // Waiting when the turn started and decided since.
+    assert!(decided_unseen_during_turn(
+        &[(id.clone(), ActionState::AwaitingApproval)],
+        std::slice::from_ref(&sent)
+    ));
+    // Still waiting: nothing decided.
+    assert!(!decided_unseen_during_turn(&[], std::slice::from_ref(&proposed)));
+    // Decided before the turn started: the turn's prompt said so.
+    assert!(!decided_unseen_during_turn(
+        &[(id.clone(), ActionState::Succeeded)],
+        std::slice::from_ref(&sent)
+    ));
+    // Run under a grant, or denied by policy, inside the call: the call's result said so.
+    let mut granted = sent.clone();
+    granted.grant_id = Some(GrantId::new("grant_000001").unwrap());
+    assert!(!decided_unseen_during_turn(&[], &[granted]));
+    let mut refused = sent.clone();
+    refused.state = ActionState::Denied;
+    refused.outcome = Some(Text::new("policy: denied by rule").unwrap());
+    assert!(!decided_unseen_during_turn(&[], &[refused.clone()]));
+    // The user's denial during the turn is a decision it did not see.
+    refused.outcome = Some(Text::new("denied by the user").unwrap());
+    assert!(decided_unseen_during_turn(&[], &[refused]));
+}

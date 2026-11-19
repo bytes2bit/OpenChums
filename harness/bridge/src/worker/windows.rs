@@ -14,7 +14,7 @@ use mxc_sdk::{
 };
 use std::{
     io::{self, Read},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     time::Duration,
 };
 use tokio::time::Instant;
@@ -116,10 +116,22 @@ pub(super) async fn run(
     if !workspace.is_absolute() || workspace.parent().is_none() || !isolated_workspace(workspace).ok()? {
         return None;
     }
+    let path = Path::new(argv.first()?);
+    // CreateProcess resolves an executable before applying the child's working directory.
+    // Resolve a relative path with directory components against the granted workspace.
+    let mut command = argv.to_vec();
+    if path.parent().is_some_and(|p| !p.as_os_str().is_empty())
+        && path
+            .components()
+            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+    {
+        command[0] = workspace.join(path).to_str()?.to_owned();
+    }
     let workspace = workspace.to_str()?;
     let system = sandbox.system.to_str()?;
     let request = ExecutionRequest {
-        script_code: cmdline_from_argv_for_context(argv, CommandLineContext::WindowsCreateProcess).ok()?,
+        script_code: cmdline_from_argv_for_context(&command, CommandLineContext::WindowsCreateProcess)
+            .ok()?,
         working_directory: workspace.into(),
         env: Some(vec![
             format!("SystemRoot={system}"),

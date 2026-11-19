@@ -13,7 +13,7 @@ use std::{
     path::PathBuf,
     process::Stdio,
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
@@ -126,7 +126,7 @@ impl Connection {
             alive: AtomicBool::new(true),
             child: Mutex::new(Some(child)),
         });
-        tokio::spawn(read_replies(connection.clone(), stdout));
+        tokio::spawn(read_replies(Arc::downgrade(&connection), stdout));
         Ok(connection)
     }
 
@@ -207,7 +207,8 @@ impl Connection {
 }
 
 /// Reads replies until the child closes its output or breaks the protocol, then fails every caller.
-async fn read_replies(connection: Arc<Connection>, mut stdout: ChildStdout) {
+/// The pending read must not keep the child alive after the engine and sessions release it.
+async fn read_replies(connection: Weak<Connection>, mut stdout: ChildStdout) {
     loop {
         let mut header = [0; 4];
         if stdout.read_exact(&mut header).await.is_err() {
@@ -222,6 +223,9 @@ async fn read_replies(connection: Arc<Connection>, mut stdout: ChildStdout) {
         }
         let Ok(frame) = BridgeFrame::<BridgeReply>::decode(header, &body) else {
             break;
+        };
+        let Some(connection) = connection.upgrade() else {
+            return;
         };
         let id = frame.request_id.get();
         // Refreshed credentials go to the secret store, whichever request caused the refresh.
@@ -251,7 +255,9 @@ async fn read_replies(connection: Arc<Connection>, mut stdout: ChildStdout) {
             None => {}
         }
     }
-    connection.die();
+    if let Some(connection) = connection.upgrade() {
+        connection.die();
+    }
 }
 
 pub struct BridgeEngine {

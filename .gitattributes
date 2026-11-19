@@ -8,3 +8,6 @@ harness/NOTICE text eol=lf
 crates/core/src/snapshots/session_prefix.txt text eol=lf
 # The report scenarios compare fixture output and provenance byte for byte.
 skills/example-quantity-report/fixtures/** text eol=lf
+# The skill frontmatter and POSIX scripts need LF on every checkout.
+skills/example-quantity-report/SKILL.md text eol=lf
+skills/example-quantity-report/scripts/*.sh text eol=lf

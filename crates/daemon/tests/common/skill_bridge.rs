@@ -77,26 +77,12 @@ pub fn windows_worker() -> Vec<u8> {
         .clone()
 }
 
-/// Launch the staged executable from the child's workspace using a system interpreter. The Windows
-/// process launcher resolves a relative executable in the bridge's directory before setting the worker cwd.
+/// Launch the staged executable directly from the child's workspace.
 #[cfg(windows)]
 pub fn windows_worker_command(args: &[&str]) -> Vec<Text<1, 1024>> {
-    let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot is set"));
-    let powershell = system.join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    let args = args
-        .iter()
-        .map(|arg| format!("'{arg}'"))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let code =
-        format!("& (Join-Path (Get-Location) '{{skill}}/{WINDOWS_WORKER_PATH}') {args}; exit $LASTEXITCODE");
-    [
-        powershell.display().to_string(),
-        "-NoProfile".into(),
-        "-NonInteractive".into(),
-        "-Command".into(),
-        code,
-    ]
-    .map(|arg| Text::new(arg).unwrap())
-    .into()
+    let program = format!("{{skill}}/{WINDOWS_WORKER_PATH}");
+    std::iter::once(program.as_str())
+        .chain(args.iter().copied())
+        .map(|arg| Text::new(arg).unwrap())
+        .collect()
 }

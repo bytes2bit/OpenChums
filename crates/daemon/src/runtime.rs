@@ -622,7 +622,7 @@ impl Daemon {
                 manager: manager.clone(),
                 gate: workers.clone(),
             });
-            let _ = skill_runs.0.set(runner.clone() as Arc<dyn SkillRuns>);
+            let _ = skill_runs.0.set(Arc::downgrade(&runner));
             runner
         });
 
@@ -895,9 +895,10 @@ fn routing_for(models: &crate::config::ModelsSection) -> RoutingConfig {
     routing
 }
 
-/// Skill runs need the session manager, which is composed after the gateway's runtime tools.
+/// The daemon owns the runner. The gateway keeps a weak reference because the runner uses the
+/// session manager, which in turn owns the gateway.
 #[derive(Default)]
-struct LateSkillRuns(std::sync::OnceLock<Arc<dyn SkillRuns>>);
+struct LateSkillRuns(std::sync::OnceLock<std::sync::Weak<SkillRunner>>);
 
 impl SkillRuns for LateSkillRuns {
     fn run(
@@ -905,8 +906,11 @@ impl SkillRuns for LateSkillRuns {
         session: &SessionId,
         request: SkillRunRequest,
     ) -> BoxFuture<'_, PortResult<SkillRunOutcome>> {
-        match self.0.get() {
-            Some(runner) => runner.run(session, request),
+        match self.0.get().and_then(std::sync::Weak::upgrade) {
+            Some(runner) => {
+                let session = session.clone();
+                Box::pin(async move { runner.run(&session, request).await })
+            }
             None => Box::pin(async {
                 Ok(SkillRunOutcome::Refused {
                     reason: "Skills cannot run here: no engine runs workers.".into(),

@@ -391,7 +391,7 @@ fn quantity_skill(l: &Local, chum: &ChumId, name: &str, off_by: i64) {
     };
     #[cfg(windows)]
     let (command, check) = {
-        use skill_bridge::{WINDOWS_WORKER_PATH, windows_worker, windows_worker_command};
+        use openchums_testkit::{WINDOWS_WORKER_PATH, windows_worker, windows_worker_command};
         files.insert(WINDOWS_WORKER_PATH.into(), windows_worker());
         (
             windows_worker_command(&[

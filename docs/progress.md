@@ -176,11 +176,12 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-102m | 79c4055 | 2026-11-19 | `session-instructions/4` (ADR-0047 revision): when one of the Chum's skills covers the user's request, the session starts a task with `chum.task.start` and does not compute or state the skill's results, or take its actions, itself. The `chum.task.start` reply says the same and asks the session to tell the user the task will show the result and ask before each action. In the live rerun on `9762ae0`, the conversation started the task but also staged the file, stated its own totals, said there were "no obvious anomalies" and tried `files.create`, which the gateway refused outside a task. Done-when: `inv_17_the_session_prefix_matches_its_serialization_snapshot` with the updated snapshot, and `s_102m_a_started_task_is_left_its_work` (`crates/testkit/tests/runtime_tools.rs`). |
 | S-105d | bf77185 | 2026-11-19 | The live runner can run on another base model for comparison (owner's request: GPT-6.2 Sol at medium against Luna). `OPENCHUMS_LIVE_MODEL` sets the model the runner requires every turn to use. The home's `[models] base` must name it too. The evidence records `acceptanceRun` (true only on `gpt-6-luna`, ADR-0057) and each case's `elapsedMs`. |
 | S-105e | 0f26e98 | 2026-11-19 | **M5 (Linux), live, on the fixed revision.** `bf77185`, clean, after `cargo xtask check` passed there. Luna at medium passed both cases in 87 s ([evidence](evidence/s-105-linux.json)). Valid: 3 task turns and 1 conversation turn; 26,499 input, 42,624 cached input, 1,572 output and 120 reasoning tokens over 4 turns. The draft took the report by reference (`tookReportByReference`), and the save by copy, exact either way. Wrong period: 14,286 input, 6,272 cached, 662 output and 50 reasoning tokens over 2 turns, with the reason in history. Owner-requested comparison at the same revision with `[models] base = "gpt-6.2-sol"` set temporarily in the home and restored after ([evidence](evidence/s-105-linux-sol.json), `acceptanceRun: false`): both cases passed in 100 s. Valid: 75 s, 4 task turns proposing one card at a time; 15,719 input, 57,472 cached, 1,806 output and 26 reasoning tokens over 5 turns; both the save and the draft by reference; the report shown as a table. Wrong period: 23 s; 13,425 input, 5,120 cached, 563 output tokens. One run each, so these are observations, not rates. The served model was omitted in both. The rerun at `9762ae0` before S-102l/m failed the valid case: the task's report text was lost before its tool call, and the conversation stated its own totals. |
-| S-105f | (this) | 2026-11-19 | The native baseline at `0f26e98` hung during teardown and the skill cases produced no report. The gateway now holds a weak reference to the skill runner and the bridge reply reader releases child ownership. PSEC resolves relative executable paths from the granted workspace, so the existing tests launch the staged report worker directly. Git keeps the skill frontmatter and shell scripts at LF so the package test passes on Windows checkouts. |
+| S-105f | ef8d535 | 2026-11-19 | The native baseline at `0f26e98` hung during teardown and the skill cases produced no report. The gateway now holds a weak reference to the skill runner and the bridge reply reader releases child ownership. PSEC resolves relative executable paths from the granted workspace, so the existing tests launch the staged report worker directly. Git keeps the skill frontmatter and shell scripts at LF so the package test passes on Windows checkouts. |
+| S-105g | (this) | 2026-11-19 | The opt-in M5 live runner uses the shared native report worker under PSEC on Windows. The offline bridge and M5 scenario tests use the same worker. Linux still uses the repository scripts under bubblewrap. |
 
 ## Blocked
 
-- **Windows M5.** Pending the owner's native run and results from the checklist below, including both live subscription cases (ADR-0057, S-105a). The harness and focused daemon tests type-checked for `x86_64-pc-windows-msvc` on Linux. The synthetic test worker also linked as an x64 Windows executable.
+- **Windows M5.** Pending acceptance at a clean native revision, including both live subscription cases (ADR-0057, S-105h).
 
 ## Windows M5 verification
 
@@ -196,7 +197,19 @@ cargo test --locked --offline -p openchums-daemon --test bridge inv_12_skills_ru
 cargo test --locked --offline -p openchums-daemon --test scenarios_m5
 ```
 
-- Live cases (S-105a): the runner `crates/cli/tests/live_m5.rs` is Linux-only (`sh`/`awk` example scripts and bubblewrap). A Windows run needs a Windows variant using the native fixture worker. That variant is not written yet.
+- From the same clean revision, build the Windows release bridge and point the signed-in verification home's
+  `[engine] bridge` setting at its absolute path. Stop the runtime before running the live test. The home must
+  use `gpt-6-luna` as its base model and the file secret store with its local key.
+
+```powershell
+cargo build --release --locked --offline --manifest-path harness/Cargo.toml -p openchums-bridge
+$env:OPENCHUMS_LIVE_HOME = $verificationHome
+$env:OPENCHUMS_LIVE_EVIDENCE = 'target/s-105-windows-evidence.json'
+$env:OPENCHUMS_LIVE_ENGINE = '1'
+cargo test --locked --offline -p openchums-cli --test live_m5 -- --nocapture
+Remove-Item Env:OPENCHUMS_LIVE_ENGINE
+```
+
 - Pass when the full gate and independent harness suite succeed, the targeted bridge command runs and passes one test, and the scenario command runs and passes both SC-14 and SC-15. Both live cases must also pass on the same revision. The Windows skill tests use the test-only native Rust worker under PSEC with the same synthetic report fixtures and expected outputs. Record the tested commit, host details and results before closing the Windows blocker.
 
 ## Native Windows verification

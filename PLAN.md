@@ -245,6 +245,8 @@ Source inspection/extraction feasibility may run earlier as a bounded spike, but
 | S-105d | The live runner can compare another base model. | `OPENCHUMS_LIVE_MODEL` marks the run as a diagnostic, not the acceptance; each case records its elapsed time. | §16, ADR-0057 |
 | S-105e | Rerun both live cases on the revision with S-102i to S-102m and record them, with the owner's Sol comparison. | Luna passes both cases where `cargo xtask check` passes; the Sol run is recorded as a diagnostic. | §14.1, §16, ADR-0057 |
 | S-105f | Repair native Windows M5 offline verification. | The gate exits cleanly and the staged report worker runs directly under PSEC. | §14.1, §16, INV-12, ADR-0040 |
+| S-105g | Port the opt-in live runner to native Windows with the shared report worker fixture. | The native checklist covers the same cases under PSEC. | §14.1, §16, ADR-0057 |
+| S-105h | Record native Windows M5 acceptance. | The Windows offline checklist and both Luna live cases pass at one clean revision. | §14.1, §16, §17, ADR-0057 |
 
 The user's real report is an optional deployment through learning or skill import (M6), with authorized connectors as needed. Use of employer data remains subject to D-22.
 

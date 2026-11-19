@@ -12,7 +12,7 @@
 //! Environment: `OPENCHUMS_LIVE_HOME` (signed in, runtime stopped), optional `OPENCHUMS_LIVE_EVIDENCE`
 //! (default `target/m5-live-evidence.json`, relative to the repository root). The evidence holds no
 //! credentials.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 use base64::{Engine, engine::general_purpose::STANDARD};
 use openchums_cli::{Env, run};
 use openchums_core::*;
@@ -783,6 +783,8 @@ async fn s_105b_live_attended_report_from_an_ordinary_request() {
     fs::create_dir_all(&inbox).unwrap();
     fs::create_dir_all(&reports).unwrap();
     let package = load_skill_package(&repository_skills_dir().join(SKILL));
+    #[cfg(windows)]
+    let package = openchums_testkit::native_report_package(package);
     let movements = &package.1[&format!("fixtures/{CASE}/inputs/movements")];
     for day in ["2026-11-17", "2026-11-18"] {
         fs::write(inbox.join(format!("movements-{day}.csv")), movements).unwrap();
@@ -847,18 +849,28 @@ async fn s_105b_live_attended_report_from_an_ordinary_request() {
         mail: &mail,
         package,
     };
+    #[cfg(target_os = "linux")]
+    let (platform, sandbox) = (
+        json!({"os": std::env::consts::OS, "arch": std::env::consts::ARCH,
+            "kernel": fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default().trim()}),
+        "bubblewrap",
+    );
+    #[cfg(windows)]
+    let (platform, sandbox) = (
+        json!({"os": std::env::consts::OS, "arch": std::env::consts::ARCH}),
+        "PSEC",
+    );
     let mut evidence = json!({
         "step": "S-105b",
         "revision": git(&["rev-parse", "HEAD"]),
         "dirtyTree": !git(&["status", "--porcelain", "--untracked-files=no"]).is_empty(),
         "branch": git(&["rev-parse", "--abbrev-ref", "HEAD"]),
-        "platform": {"os": std::env::consts::OS, "arch": std::env::consts::ARCH,
-            "kernel": fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default().trim()},
+        "platform": platform,
         "transport": "ChatGPT subscription through the release bridge",
         "requestedModel": requested_model(),
         "acceptanceRun": requested_model() == MODEL,
         "requestedEffort": EFFORT,
-        "sandbox": "bubblewrap",
+        "sandbox": sandbox,
         "doctorOk": doctor.contains("auth: ok") && doctor.contains("models: ok"),
         "skill": {"name": SKILL, "version": 1, "status": "provisional", "fixture": CASE},
         "connectors": "simulated files (temporary folders) and mail (opaque draft IDs), in process",

@@ -64,7 +64,7 @@ fn publish_connector(
 async fn daily_report(report_period: Option<&[u8]>) -> ReportRun {
     let (meta, files) = load_skill_package(&repository_skills_dir().join(SKILL));
     #[cfg(windows)]
-    let (meta, files) = native_package(meta, files);
+    let (meta, files) = openchums_testkit::native_report_package((meta, files));
     let movements = &files[&format!("{FIXTURE}/inputs/movements")];
     let period = report_period.unwrap_or(&files[&format!("{FIXTURE}/inputs/period")]);
     let input_hashes = [sha256_hex(movements), sha256_hex(period)];
@@ -163,37 +163,6 @@ async fn daily_report(report_period: Option<&[u8]>) -> ReportRun {
         report_read,
         external,
     }
-}
-
-#[cfg(windows)]
-fn native_package(
-    mut meta: SkillMeta,
-    mut files: BTreeMap<String, Vec<u8>>,
-) -> (SkillMeta, BTreeMap<String, Vec<u8>>) {
-    use skill_bridge::{WINDOWS_WORKER_PATH, windows_worker, windows_worker_command};
-
-    files.retain(|name, _| !name.starts_with("scripts/"));
-    files.insert(WINDOWS_WORKER_PATH.into(), windows_worker());
-    let run = meta.run.as_mut().unwrap();
-    run.command = windows_worker_command(&[
-        "report",
-        "{input:movements}",
-        "{input:period}",
-        "{output:report.csv}",
-        "{output:anomalies.txt}",
-    ]);
-    run.checks.get_mut("columns").unwrap().command =
-        windows_worker_command(&["columns", "{input:movements}"]);
-    run.checks.get_mut("values").unwrap().command = windows_worker_command(&["values", "{input:movements}"]);
-    run.checks.get_mut("period").unwrap().command =
-        windows_worker_command(&["period", "{input:movements}", "{input:period}"]);
-    run.checks.get_mut("totals").unwrap().command = windows_worker_command(&[
-        "totals",
-        "{input:movements}",
-        "{input:period}",
-        "{output:report.csv}",
-    ]);
-    (meta, files)
 }
 
 #[tokio::test(flavor = "multi_thread")]

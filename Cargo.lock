@@ -1184,6 +1184,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "openchums-connector-mail"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "hex",
+ "reqwest",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+]
+
+[[package]]
 name = "openchums-connector-ntfy"
 version = "0.1.0"
 dependencies = [

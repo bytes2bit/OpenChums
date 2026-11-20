@@ -87,7 +87,10 @@ Supervision: a failed start or an unexpected exit marks the connector `degraded`
 doubling to at most 5 min (injected `Timers`); a successful start recovers it. A call to a tool the manifest
 declares with `idempotencyKey` carries the action's key in request `_meta` as `openchums/idempotencyKey`. A
 JSON-RPC error becomes an error result; a transport failure or the 60 s call timeout is `unavailable`, so
-external actions become `in_doubt`. `reconcile` answers `unknown`, so the user decides.
+external actions become `in_doubt`. A declared external tool can also report an uncertain write in result
+`_meta` with `openchums/outcomeUnknown: true`. For a write declared `reconcile`, the runtime calls its
+reserved `reconcile.<tool>` with the original idempotency key. The user decides if the check is unavailable
+or inconclusive (ADR-0068).
 
 Dependencies: protocol/core/util only. The protocol crate shares manifest rules with the authoring SDK.
 The host provides its scanned package index and runtime version to the validator. `serde`/`serde_json`

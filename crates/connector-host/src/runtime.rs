@@ -22,6 +22,8 @@ use std::{
 };
 
 const NOTIFICATION_TOOL: &str = "notify.send";
+const RECONCILE_PREFIX: &str = "reconcile.";
+const OUTCOME_UNKNOWN: &str = "openchums/outcomeUnknown";
 
 #[derive(Clone)]
 pub struct ConnectorRuntimeDeps {
@@ -627,6 +629,7 @@ impl ConnectorRuntime {
                 };
                 let name = local.qualified(&live.manifest.id);
                 if !live.install.enabled_tools.contains(&name)
+                    || is_reconciliation_tool(&live.manifest, local.as_str())
                     || (local.as_str() == NOTIFICATION_TOOL
                         && live.manifest.has_role(ConnectorRole::Notification))
                 {
@@ -725,6 +728,15 @@ struct LiveClient {
     runtime: Weak<ConnectorRuntime>,
 }
 
+fn is_reconciliation_tool(manifest: &ConnectorManifest, name: &str) -> bool {
+    name.strip_prefix(RECONCILE_PREFIX).is_some_and(|target| {
+        manifest
+            .tools
+            .iter()
+            .any(|tool| tool.name.as_str() == target && tool.reconcile)
+    })
+}
+
 fn text_result(text: String) -> ToolCallResult {
     ToolCallResult {
         content: vec![json!({"type": "text", "text": text})],
@@ -742,18 +754,28 @@ impl ConnectorClient for LiveClient {
                     self.name, call.tool
                 )));
             }
-            let declares_key = self
+            let declared = self
                 .manifest
                 .tools
                 .iter()
-                .any(|t| t.name.as_str() == call.tool && t.idempotency_key);
-            let meta = declares_key.then(|| {
+                .find(|tool| tool.name.as_str() == call.tool);
+            let meta = declared.is_some_and(|tool| tool.idempotency_key).then(|| {
                 let mut m = JsonObject::new();
                 m.insert("openchums/idempotencyKey".into(), json!(call.idempotency_key));
                 m
             });
             match self.conn.call(&call.tool, call.arguments, meta).await {
                 Ok(result) => {
+                    if declared.is_some_and(|tool| is_external_effect(tool.effect))
+                        && result.is_error == Some(true)
+                        && result.meta.as_ref().and_then(|meta| meta.0.get(OUTCOME_UNKNOWN))
+                            == Some(&Value::Bool(true))
+                    {
+                        return Err(envelope(
+                            ErrorCode::Unavailable,
+                            "The connector could not confirm the outcome of the write.",
+                        ));
+                    }
                     let v = serde_json::to_value(&result)
                         .map_err(|_| internal("A connector result could not be read."))?;
                     Ok(ToolCallResult {
@@ -789,9 +811,34 @@ impl ConnectorClient for LiveClient {
         })
     }
 
-    /// MCP has no reconcile operation; the user resolves `in_doubt` actions (ADR-0018, INV-08).
-    fn reconcile(&self, _: ConnectorToolCall) -> BoxFuture<'_, PortResult<ReconcileOutcome>> {
-        Box::pin(async { Ok(ReconcileOutcome::Unknown) })
+    /// Run a manifest-declared check using ordinary MCP tools/call (ADR-0068, INV-08).
+    fn reconcile(&self, call: ConnectorToolCall) -> BoxFuture<'_, PortResult<ReconcileOutcome>> {
+        Box::pin(async move {
+            let name = format!("{RECONCILE_PREFIX}{}", call.tool);
+            if !is_reconciliation_tool(&self.manifest, &name)
+                || !self.conn.tools.iter().any(|tool| tool.name == name)
+            {
+                return Ok(ReconcileOutcome::Unknown);
+            }
+            let arguments = JsonObject::from_iter([("idempotencyKey".into(), json!(call.idempotency_key))]);
+            let Ok(result) = self.conn.call(&name, arguments, None).await else {
+                return Ok(ReconcileOutcome::Unknown);
+            };
+            if result.is_error == Some(true) {
+                return Ok(ReconcileOutcome::Unknown);
+            }
+            Ok(
+                match result
+                    .structured_content
+                    .as_ref()
+                    .and_then(|data| data["outcome"].as_str())
+                {
+                    Some("succeeded") => ReconcileOutcome::Succeeded,
+                    Some("not_found") => ReconcileOutcome::NotFound,
+                    _ => ReconcileOutcome::Unknown,
+                },
+            )
+        })
     }
 }
 

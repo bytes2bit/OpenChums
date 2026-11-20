@@ -508,3 +508,49 @@ async fn a_streamable_http_connector_uses_the_stored_bearer_token() {
     r.rt.disable(&c.id, &user()).await.unwrap();
     let _ = server.kill().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn inv_08_standard_mcp_reconciles_a_declared_uncertain_write_with_the_original_key() {
+    let r = Rig::new();
+    let package = r.f.sc.root.join("reconcile-package");
+    fs::create_dir(&package).unwrap();
+    let manifest = json!({
+        "manifestVersion": 1, "id": "journal", "name": "Journal", "publisher": "Test",
+        "version": "0.1.0", "runtime": ">=0.1.0, <0.2.0", "roles": ["capability"],
+        "launch": {"transport": "stdio", "command": "plain-mcp-server", "args": ["--reconcile"]},
+        "tools": [
+            {"name": "commit_note", "effect": "external.irreversible", "idempotencyKey": true, "reconcile": true},
+            {"name": "reconcile.commit_note", "effect": "read"}
+        ]
+    });
+    fs::write(package.join("connector.json"), manifest.to_string()).unwrap();
+    let installed = r.host.install(&package, TrustTier::Pinned, &user()).unwrap();
+    let configured = r.configure(
+        &installed.id,
+        json!({}),
+        &["journal.commit_note", "journal.reconcile.commit_note"],
+    );
+    r.rt.enable(&configured.id, &user()).await.unwrap();
+    assert_eq!(
+        r.rt.tools()
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect::<Vec<_>>(),
+        ["journal.commit_note"]
+    );
+    let client = r.rt.client("journal").unwrap();
+    let call = ConnectorToolCall {
+        connector: "journal".into(),
+        tool: "commit_note".into(),
+        arguments: JsonObject::new(),
+        idempotency_key: "openchums-act_000001".into(),
+        effect: EffectClass::ExternalIrreversible,
+    };
+    assert_eq!(
+        client.reconcile(call.clone()).await.unwrap(),
+        ReconcileOutcome::Unknown
+    );
+    assert!(client.call_tool(call.clone()).await.is_err());
+    assert_eq!(client.reconcile(call).await.unwrap(), ReconcileOutcome::Succeeded);
+    r.rt.shutdown();
+}

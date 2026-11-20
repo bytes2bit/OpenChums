@@ -10,6 +10,11 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      # The full gate builds both workspaces and a separate synthetic bridge on this runner.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v5
         with:

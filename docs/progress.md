@@ -1,6 +1,6 @@
 # Progress
 
-**M7 reached offline on Windows** (2026-11-20). The full `cargo xtask check` passed across the runtime and
+**M7 reached offline on Windows** (2026-11-20). The full `cargo xtask check` passed 1076 tests across the runtime and
 harness workspaces with Rust 1.99.1 MSVC. SC-21 built a copied connector with no runtime source changes.
 SC-22 blocked only work that needed the failed connector. SC-23 showed who held the desktop lease and
 ran the waiting task after release. SC-32 used an independently built official-SDK MCP server through
@@ -215,7 +215,7 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-123 | 7e6d369 | 2026-11-20 | An owner-selected ntfy connector receives references to newly committed alerts and approval requests (ADR-0066). Delivery failures leave the original alert visible to clients. Offline delivery tests use a loopback HTTP fixture. |
 | S-124 | 4e1c2a7 | 2026-11-20 | The Google Calendar connector reads events overlapping a local date and preserves all-day dates, timed offsets and source links. The recorded-response contract covers pagination, authentication and midnight bounds across a daylight-saving transition (ADR-0067). |
 | S-125 | 277df1f | 2026-11-20 | The recorded-response fallback assumes personal Gmail (D-26 remains open). A send is bound to the draft snapshot and recipient. The runtime reconciles uncertain writes via standard MCP; the Gmail fixture finds an already-sent message by its idempotency Message-ID with one send request (ADR-0068). |
-| S-126 | (this) | 2026-11-20 | SC-22 stops a real stdio connector and checks the dependent task reason and independent task success. SC-23 checks desktop lease exclusion, the visible holder and the waiting task completing after release. SC-32 builds an official-SDK server in its own registry-only Cargo workspace and checks gateway discovery, calls, credentials, effect policy and approval. **M7.** |
+| S-126 | c3ce321 | 2026-11-20 | SC-22 stops a real stdio connector and checks the dependent task reason and independent task success. SC-23 checks desktop lease exclusion, the visible holder and the waiting task completing after release. SC-32 builds an official-SDK server in its own registry-only Cargo workspace and checks gateway discovery, calls, credentials, effect policy and approval. **M7.** |
 
 ## Blocked
 

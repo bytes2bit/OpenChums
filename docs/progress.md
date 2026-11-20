@@ -201,7 +201,8 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-113 | 4d3777b | 2026-11-19 | `skill.publish` checks the latest draft in its lesson, publishes for attended use and closes the lesson. `skill.check` runs published fixture cases. The readiness gate requires user-attested real-run fixture bytes, three distinct passing sources with exact expected outputs, no run failure and the separate `skill.confirm` decision (D-14, ADR-0064). The CLI exposes fixture checks, publication, attestation and confirmation. |
 | S-114 | 2262c49 | 2026-11-19 | SC-16 through SC-20 pass against the composed daemon (Client API, gateway, sandbox worker seam and scheduler). Trigger admission pins the latest released version, then blocks provisional work before inference with a verification alert (ADR-0065). A one-off correction received during the turn that asked for input resumes the task only after that turn ends. **M6.** |
 | S-051a | b009590 | 2026-11-20 | Owner-prioritized action hardening before M7. The gateway rechecks current policy in the outbox execution transaction for explicit approvals, reconsideration and standing grants (ADR-0011). Paused clients keep their approval cards pending. Regressions cover runtime and Chum pauses, changed scope and deny rules, and a grant revoked after proposal. |
-| S-102n | (this) | 2026-11-20 | MCP lists and dispatches only the pinned skill's required connector tools that are currently enabled and permitted. Runtime tools keep their session restrictions. Before each task turn, missing requirements produce a blocker naming the tools (ADR-0059). Regressions exercise the real MCP endpoint and Client API. |
+| S-102n | e6dbf16 | 2026-11-20 | MCP lists and dispatches only the pinned skill's required connector tools that are currently enabled and permitted. Runtime tools keep their session restrictions. Before each task turn, missing requirements produce a blocker naming the tools (ADR-0059). Regressions exercise the real MCP endpoint and Client API. |
+| S-120 | (this) | 2026-11-20 | The optional connector SDK defines, generates and validates package manifests with the installer's shared rules. The Files generator reproduces the shipped metadata, and the package retains its original bytes. Files serves its tools over standard MCP stdio. The plain `rmcp` server still works through the gateway without the connector SDK. Native Windows `cargo xtask check` passed 1,066 tests across both workspaces with Rust 1.99.1 MSVC. |
 
 ## Blocked
 
@@ -335,7 +336,7 @@ S-085 owner steps (Linux reference host, from the repository root):
 
 ## Notes for the next session
 
-- **Next implementation step** is S-120 (M7). M6 is complete (S-110 to S-114).
+- **Next implementation step** is S-121 (M7), the dev runner, template and walkthrough.
 - **Owner follow-up backlog:** resume eligible work after sign-in or connector recovery, decide and implement
   native connector isolation (D-25), implement provider-backed mail reconciliation (S-125/D-26), run a
   controlled inbox pilot, and benchmark memory retrieval. Live M6 learning and proactive conversation replay

@@ -52,9 +52,9 @@ length validators count Unicode code points rather than the annotated UTF-16 cod
 `Clock` and `IdGen` are `Send + Sync` and dyn-compatible. `IdGen` implementations supply unique bodies for the
 requested `IdKind`; `IdGenExt::next::<TaskId>()` validates and brands them even through `dyn IdGen`.
 
-Dependencies: no workspace crates; `serde`/`serde_json` for wire types, `schemars` for boundary schemas,
-`thiserror` for validation errors, `jiff` for bundled IANA validation and the pure `url` WHATWG parser
-for engine endpoint validation (ADR-0015). Locked `jiff-core` 0.1.4 and
+Dependencies include `serde`/`serde_json` for wire types, `serde_path_to_error` for manifest shape error
+locations, `schemars` for boundary schemas, `thiserror` for validation errors, `jiff` for bundled IANA
+validation and the pure `url` WHATWG parser for endpoint validation. Locked `jiff-core` 0.1.4 and
 `jiff-tzdb` 0.1.9 preserve the seven-day minimum release age; the newer compatible transitive releases at the
 time of S-010 were too recent.
 
@@ -81,8 +81,9 @@ event, auth, config-field and skill records, the role/transport/auth/config-type
 `SemVer`, `VersionRange`, `ConnectorToolName`, `EventTypeName` and `ConfigKey`. `SemVer::precedence` follows
 Semantic Versioning 2.0.0. `VersionRange::admits` compares by precedence and, as Cargo and npm do, admits a
 pre-release only when a comparator names a pre-release of the same version. `ConnectorToolName::qualified`
-prefixes the connector id. These types fix the shape and value syntax only; rules across fields and package
-files are checked by the connector host.
+prefixes the connector id. The `manifest_validation` module checks cross-field rules and locates issues by
+JSON Pointer. The connector host and authoring SDK share that module. Package checks use a caller-supplied
+file lookup and runtime version.
 
 `events.rs` defines the event interface of event-source connectors (SPEC §11.2,
 [ADR-0019](../../docs/adr/0019-connector-event-ingestion.md)): `ConnectorEvent` (`type`, `externalId`,

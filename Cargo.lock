@@ -1082,6 +1082,7 @@ name = "openchums-connector-files"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "openchums-connector-sdk",
  "openchums-protocol",
  "rmcp",
  "serde_json",
@@ -1105,12 +1106,18 @@ dependencies = [
  "rmcp",
  "serde",
  "serde_json",
- "serde_path_to_error",
  "sha2 0.10.9",
  "subtle",
  "tempfile",
  "tokio",
- "url",
+]
+
+[[package]]
+name = "openchums-connector-sdk"
+version = "0.1.0"
+dependencies = [
+ "openchums-protocol",
+ "serde_json",
 ]
 
 [[package]]
@@ -1195,6 +1202,7 @@ dependencies = [
  "schemars 0.8.22",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "thiserror",
  "url",
 ]

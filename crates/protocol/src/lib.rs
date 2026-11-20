@@ -17,6 +17,7 @@ mod errors;
 mod events;
 mod ids;
 mod manifest;
+pub mod manifest_validation;
 mod ports;
 mod result;
 mod time;

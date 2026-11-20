@@ -15,7 +15,15 @@ pub struct Package {
 
 pub fn check_packages(packages: &[Package]) -> Vec<String> {
     let mut errors = Vec::new();
-    let protocol = ["serde", "serde_json", "schemars", "thiserror", "jiff", "url"];
+    let protocol = [
+        "serde",
+        "serde_json",
+        "serde_path_to_error",
+        "schemars",
+        "thiserror",
+        "jiff",
+        "url",
+    ];
     let core = ["serde", "serde_json", "sha2", "hex", "jiff", "thiserror"];
     let util = [
         "serde",
@@ -33,8 +41,13 @@ pub fn check_packages(packages: &[Package]) -> Vec<String> {
                 false
             } else if name == "openchums-testkit" {
                 dep.dev
-                    && !["openchums-protocol", "openchums-core", "openchums-util"]
-                        .contains(&package.name.as_str())
+                    && ![
+                        "openchums-protocol",
+                        "openchums-core",
+                        "openchums-util",
+                        "openchums-connector-sdk",
+                    ]
+                    .contains(&package.name.as_str())
             } else if package.name == "xtask" {
                 !workspace || name == "openchums-protocol"
             } else if package.name == "openchums-protocol" {
@@ -49,8 +62,11 @@ pub fn check_packages(packages: &[Package]) -> Vec<String> {
                 !workspace
                     || dep.dev
                     || ["openchums-protocol", "openchums-client-sdk", "openchums-daemon"].contains(&name)
-            } else if package.connector || package.name == "openchums-client-sdk" {
-                // Connectors and clients speak the wire formats only.
+            } else if package.name == "openchums-connector-sdk" {
+                matches!(name, "openchums-protocol" | "serde_json")
+            } else if package.connector {
+                !workspace || matches!(name, "openchums-protocol" | "openchums-connector-sdk")
+            } else if package.name == "openchums-client-sdk" {
                 !workspace || name == "openchums-protocol"
             } else if [
                 "openchums-store",
@@ -404,6 +420,23 @@ mod tests {
             assert!(illegal("connector-files", dep, false));
         }
         assert!(!illegal("connector-files", "openchums-protocol", false));
+        assert!(!illegal("connector-files", "openchums-connector-sdk", true));
+    }
+    #[test]
+    fn the_connector_sdk_depends_only_on_protocol_and_json() {
+        let sdk = "openchums-connector-sdk";
+        assert!(!illegal(sdk, "openchums-protocol", false));
+        assert!(!illegal(sdk, "serde_json", false));
+        for dep in [
+            "openchums-core",
+            "openchums-connector-host",
+            "openchums-testkit",
+            "openchums-daemon",
+            "rmcp",
+        ] {
+            assert!(illegal(sdk, dep, false), "{dep}");
+            assert!(illegal(sdk, dep, true), "{dep}");
+        }
     }
     #[test]
     fn the_client_sdk_depends_on_the_protocol_only() {

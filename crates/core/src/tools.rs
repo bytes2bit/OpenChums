@@ -30,7 +30,7 @@ pub fn output_taints_session(t: &ToolDescriptor) -> bool {
 pub fn tool_namespace(name: &ToolName) -> &str {
     name.as_str().split('.').next().unwrap_or("")
 }
-pub const RUNTIME_TOOL_NAMESPACE: &str = "chum";
+pub use openchums_protocol::manifest_validation::RUNTIME_TOOL_NAMESPACE;
 pub fn is_runtime_tool(name: &ToolName) -> bool {
     name.as_str().starts_with("chum.")
 }

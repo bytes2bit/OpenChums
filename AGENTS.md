@@ -69,13 +69,14 @@ Extend this table in the same commit that introduces a path.
 | `crates/engine` (`openchums-engine`) | present | `engine`, `engine-fake`, `engine-codex`: E1–E6 contract suite, fake engine, gateway MCP client, `BridgeEngine` running the bridge process (ADR-0039) (re-exports the turn runner, which lives in `core`) |
 | `crates/gateway` (`openchums-gateway`) | present | `gateway`: session MCP endpoint, tool surfaces, action pipeline, `chum.*` tools, taint tracking |
 | `crates/testkit` (`openchums-testkit`) | present | `testkit`: fake clock/IDs, temp home, scenario harness, `generate_history` (synthetic unrelated history, SC-12), `check_schema` (published JSON Schema subset checker), `bridge` (builds the synthetic bridge, scripted loopback Responses server), test binaries (`plain-mcp-server`, `event-mcp-server`, `env-probe`), and the shared native report worker fixture in `fixtures/`; cross-crate and scenario tests in `tests/` |
-| `crates/connector-host` (`openchums-connector-host`) | present | `connector-host`: manifest validation, packages, install lifecycle, standard MCP client, supervision, event intake and polling, trust tiers and updates |
+| `crates/connector-host` (`openchums-connector-host`) | present | `connector-host`: package validation using the shared manifest rules in `protocol`, install lifecycle, standard MCP client, supervision, event intake and polling, trust tiers and updates |
+| `crates/connector-sdk` (`openchums-connector-sdk`) | present | optional `connector-sdk`: author, generate and validate OpenChums package manifests for standard MCP servers (S-120) |
 | `crates/services` (`openchums-services`) | present | event router (S-056a), scheduler (S-061), session manager with model routing at start (S-062, ADR-0043), coordinator (S-063), conversations (S-072) with first-contact briefings (S-103, ADR-0056) and learning entry (S-110, ADR-0061), worker gate over the `core` policy table (S-100a, ADR-0052), skill runner with fixture runs (S-100, S-101a, ADR-0053, ADR-0054), task starter for attended skill tasks (S-102, ADR-0055) |
 | `crates/client-api` (`openchums-client-api`) | present | `client-api`: WebSocket JSON-RPC server, client pairing tokens, change feed and resumable per-Chum event stream, method table |
 | `crates/client-sdk` (`openchums-client-sdk`) | present | typed Client API client over the protocol's method table (`call::<M>`, typed events); used by the CLI and the scenario harness |
 | `crates/cli` (`openchums-cli`, bin `openchums`) | present | `cli`: `init` (local pairing), `start` (foreground runtime), `signin`/`signout` (ChatGPT device sign-in), and Client API commands through the SDK |
 | `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | present | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
-| `connectors/files` (`openchums-connector-files`, bin of the same name) | present | builtin Files connector: a standalone standard MCP server crate (`rmcp`) with its package manifest in `package/` |
+| `connectors/files` (`openchums-connector-files`, bin of the same name) | present | builtin Files connector: a standalone standard MCP server crate (`rmcp`) with its manifest in `package/` and SDK-based manifest generation in `examples/manifest.rs` |
 | `skills/example-quantity-report` | present | the reference workflow's example skill (§14.1): `SKILL.md`, `skill.meta.json` with its run spec, POSIX `sh`/`awk` scripts and three synthetic fixture cases; tests load it with `testkit::load_skill_package` |
 | `connectors/<name>` | planned (M7) | further builtin connectors, each a standalone standard MCP server crate |
 | `harness/bridge` (`openchums-bridge`) | present (S-081) | private stdio child over shared bounded IPC; library `serve` with the headless turn loop (ADR-0038): Responses sampling, the session gateway's MCP tools as the only functions (`rmcp` client), interrupt; `worker` runs the approved `builtin.exec` and the runtime's skill steps (`run_worker`, ADR-0053) under bubblewrap on Linux or the pinned native PSEC runner on capable Windows hosts (ADR-0040); `auth` holds ChatGPT credentials from the runtime or device sign-in, refreshes them and lists configured models from the catalog (ADR-0041) |
@@ -103,8 +104,9 @@ Extend this table in the same commit that introduces a path.
 
 ### Dependency rules (enforced by `cargo xtask deps`)
 
-1. `openchums-protocol` depends on no workspace crate. Third-party: `serde`, `serde_json`, `schemars`, `thiserror`,
-   `jiff`, `url` only (`url` is the pure WHATWG parser for existing engine endpoint validation; ADR-0015).
+1. `openchums-protocol` depends on no workspace crate. Third-party: `serde`, `serde_json`,
+   `serde_path_to_error`, `schemars`, `thiserror`, `jiff`, `url` only. Connector manifest shape errors use
+   `serde_path_to_error` for JSON Pointers. Endpoint validation uses the pure WHATWG parser in `url`.
 2. `openchums-core` depends only on `openchums-protocol` plus pure crates (`serde`, `serde_json`, `sha2`, `hex`,
    `jiff`, `thiserror`). No async runtime, SQLite, MCP, HTTP or process crates. Its source may not use `std::fs`,
    `std::net`, `std::process`, `std::env`, `std::thread`, `SystemTime::now`, `Instant::now`,
@@ -114,8 +116,10 @@ Extend this table in the same commit that introduces a path.
 4. Subsystem crates (`store`, `engine`, `gateway`, `connector-host`, `services`, `client-api`) depend only on `protocol`,
    `core`, `util` and their declared third-party crates — never on each other. They cooperate through the port
    traits in `core`. Only `openchums-daemon` (the composition root) depends on several subsystem crates.
-5. `connectors/*` and `openchums-client-sdk` never depend on `openchums-core` or any subsystem/daemon crate, even as
-   dev-dependencies; connectors are ordinary MCP servers and clients speak the wire formats (`openchums-protocol`).
+5. `connectors/*`, `openchums-connector-sdk` and `openchums-client-sdk` never depend on `openchums-core` or any
+   subsystem/daemon crate, even as dev-dependencies. Connectors are ordinary MCP servers and can opt into
+   `openchums-connector-sdk` for package metadata. The connector SDK depends only on `openchums-protocol`
+   and `serde_json`. Clients speak the wire formats in `openchums-protocol`.
 6. `openchums-cli` depends only on `openchums-protocol`, `openchums-client-sdk` and the daemon library (for local
    `init` and `start`); its tests may compose anything.
 7. `openchums-testkit` appears only under `[dev-dependencies]`. Scenario tests that need the composed daemon live in
@@ -151,6 +155,7 @@ installed on this machine). The repository has no Node or pnpm.
 | `cargo test --locked --manifest-path harness/Cargo.toml` | present | Independent harness tests. On Linux the worker tests need bubblewrap (`/usr/bin/bwrap`) and unprivileged user namespaces; they fail without them. |
 | `cargo fmt` | present | Applies formatting (`rustfmt.toml`). |
 | `cargo test -p <crate>` | present | One crate's tests. |
+| `cargo run -p openchums-connector-files --example manifest` | present | Generate validated Files package metadata as `connector.json` on stdout. |
 | `cargo test --locked --offline -p openchums-daemon --test scenarios_m5` | present | SC-14 and SC-15 with synthetic data over the real bridge and platform worker sandbox (bubblewrap on Linux, PSEC on Windows). |
 | `cargo test --locked --offline -p openchums-daemon --test learning` | present | M6 learning and concurrency tests, including SC-16 through SC-20 with synthetic data through the Client API and gateway. |
 | `cargo run -p openchums-cli -- [--home DIR] <command>` | present | The `openchums` CLI (`help` lists commands): `init` pairs it locally, `start` runs the runtime in the foreground, the rest call the Client API. |

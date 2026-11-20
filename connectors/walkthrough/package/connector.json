@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 1,
+  "id": "walkthrough",
+  "name": "Walkthrough",
+  "publisher": "OpenChums",
+  "version": "0.1.0",
+  "runtime": ">=0.1.0, <0.2.0",
+  "roles": ["capability", "workflow-bundle", "event-source"],
+  "launch": {"transport": "stdio", "command": "openchums-connector-walkthrough"},
+  "tools": [
+    {"name": "read", "effect": "read"},
+    {"name": "poll", "effect": "read"}
+  ],
+  "skills": [{"name": "summarize-status", "path": "skills/summarize-status"}],
+  "events": [{"type": "status.changed", "dedupeKey": "externalId"}],
+  "pollTool": "poll"
+}

@@ -18,8 +18,12 @@ fully enforce.
 `cargo xtask check-commits [<range>]` validates subjects (default all of HEAD);
 `--file <msg>` validates a commit-message file for the local hook.
 
+The [connector walkthrough](../connectors/walkthrough/README.md) shows how to use
+`cargo xtask connector-dev`. The full gate validates and exercises the example over stdio.
+
 Dependencies: `openchums-protocol` supplies public schemars schemas (the tooling-only workspace
 exception); serde_json renders schemas and parses Cargo metadata; regex implements source boundary
-patterns. Tooling may depend on protocol but no subsystem. No new registry dependency is introduced.
+patterns. The dev runner uses `rmcp` and `tokio` for standard MCP and `tempfile` for an isolated
+working directory. Tooling may depend on protocol but no subsystem. No new registry dependency is introduced.
 Validation: `cargo test -p xtask` covers boundary rules, commit messages, schema contracts and actual
 generator CLI missing/fresh/stale/regeneration behavior; `cargo xtask check` runs the full offline gate.

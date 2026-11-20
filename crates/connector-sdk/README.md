@@ -20,6 +20,8 @@ using an official MCP SDK such as `rmcp`.
 
 `openchums-protocol` for manifest types and shared validation rules, and `serde_json` for generation.
 
+See the [connector walkthrough](../../connectors/walkthrough/README.md) to build and exercise a stdio connector.
+
 ## Invariants and validation
 
 INV-13. A connector can use the SDK during development while its server uses standard MCP. Run

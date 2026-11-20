@@ -202,7 +202,8 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-114 | 2262c49 | 2026-11-19 | SC-16 through SC-20 pass against the composed daemon (Client API, gateway, sandbox worker seam and scheduler). Trigger admission pins the latest released version, then blocks provisional work before inference with a verification alert (ADR-0065). A one-off correction received during the turn that asked for input resumes the task only after that turn ends. **M6.** |
 | S-051a | b009590 | 2026-11-20 | Owner-prioritized action hardening before M7. The gateway rechecks current policy in the outbox execution transaction for explicit approvals, reconsideration and standing grants (ADR-0011). Paused clients keep their approval cards pending. Regressions cover runtime and Chum pauses, changed scope and deny rules, and a grant revoked after proposal. |
 | S-102n | e6dbf16 | 2026-11-20 | MCP lists and dispatches only the pinned skill's required connector tools that are currently enabled and permitted. Runtime tools keep their session restrictions. Before each task turn, missing requirements produce a blocker naming the tools (ADR-0059). Regressions exercise the real MCP endpoint and Client API. |
-| S-120 | (this) | 2026-11-20 | The optional connector SDK defines, generates and validates package manifests with the installer's shared rules. The Files generator reproduces the shipped metadata, and the package retains its original bytes. Files serves its tools over standard MCP stdio. The plain `rmcp` server still works through the gateway without the connector SDK. Native Windows `cargo xtask check` passed 1,066 tests across both workspaces with Rust 1.99.1 MSVC. |
+| S-120 | 15e9d02 | 2026-11-20 | The optional connector SDK defines, generates and validates package manifests with the installer's shared rules. The Files generator reproduces the shipped metadata, and the package retains its original bytes. Files serves its tools over standard MCP stdio. The plain `rmcp` server still works through the gateway without the connector SDK. Native Windows `cargo xtask check` passed 1,066 tests across both workspaces with Rust 1.99.1 MSVC. |
+| S-121 | (this) | 2026-11-20 | The connector dev runner validates a local package and uses the official MCP client to exercise its stdio tools and polling cursor. The copyable walkthrough includes a read tool, bundled skill and event source. The Windows gate runs the walkthrough end to end. |
 
 ## Blocked
 
@@ -336,7 +337,7 @@ S-085 owner steps (Linux reference host, from the repository root):
 
 ## Notes for the next session
 
-- **Next implementation step** is S-121 (M7), the dev runner, template and walkthrough.
+- **Next implementation step** is S-122 (M7), the SC-21 connector-boundary check.
 - **Owner follow-up backlog:** resume eligible work after sign-in or connector recovery, decide and implement
   native connector isolation (D-25), implement provider-backed mail reconciliation (S-125/D-26), run a
   controlled inbox pilot, and benchmark memory retrieval. Live M6 learning and proactive conversation replay

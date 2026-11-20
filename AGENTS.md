@@ -59,7 +59,7 @@ Extend this table in the same commit that introduces a path.
 | `docs/evidence/` | present | credential-free Linux and Windows live records, plus Windows host capability measurements |
 | `docs/design/` | present | client design proposal for S-133/S-134: concept screens, Chum builder, visual system and Client API gaps (not decided; D-31 stays open) |
 | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, `rustfmt.toml` | present | root workspace (`crates/*`, `connectors/*`, `xtask`), pinned toolchain (1.99.1), `cargo xtask` alias |
-| `xtask/` | present | repository tooling: `check`, `deps`, `gen`, `check-commits` |
+| `xtask/` | present | repository tooling: `check`, `deps`, `gen`, `check-commits`, `connector-dev` |
 | `.github/workflows/ci.yml` | present | CI: `cargo xtask check` and the commit-message check |
 | `.githooks/` | present | local `commit-msg` hook (`cargo xtask check-commits --file`) |
 | `crates/protocol` (`openchums-protocol`) | present | `protocol`: primitives, entity types, engine bridge messages, JSON Schema |
@@ -78,6 +78,7 @@ Extend this table in the same commit that introduces a path.
 | `crates/daemon` (`openchums-daemon`, bin `openchumsd`) | present | `runtime`: composition root (library) + thin binary, config, logging, supervisor |
 | `connectors/files` (`openchums-connector-files`, bin of the same name) | present | builtin Files connector: a standalone standard MCP server crate (`rmcp`) with its manifest in `package/` and SDK-based manifest generation in `examples/manifest.rs` |
 | `skills/example-quantity-report` | present | the reference workflow's example skill (§14.1): `SKILL.md`, `skill.meta.json` with its run spec, POSIX `sh`/`awk` scripts and three synthetic fixture cases; tests load it with `testkit::load_skill_package` |
+| `connectors/walkthrough` | present | copyable standard MCP connector with a read tool, bundled skill and event source (S-121) |
 | `connectors/<name>` | planned (M7) | further builtin connectors, each a standalone standard MCP server crate |
 | `harness/bridge` (`openchums-bridge`) | present (S-081) | private stdio child over shared bounded IPC; library `serve` with the headless turn loop (ADR-0038): Responses sampling, the session gateway's MCP tools as the only functions (`rmcp` client), interrupt; `worker` runs the approved `builtin.exec` and the runtime's skill steps (`run_worker`, ADR-0053) under bubblewrap on Linux or the pinned native PSEC runner on capable Windows hosts (ADR-0040); `auth` holds ChatGPT credentials from the runtime or device sign-in, refreshes them and lists configured models from the catalog (ADR-0041) |
 | `harness/`, `harness/codex-api` | present (S-081b) | separate checked Cargo workspace and lockfile, upstream licence/notices and reduced transport modules (subscription model discovery and the Responses request/stream path over native TLS, quota and Responses event parsing); feature `loopback` exists only for tests |
@@ -153,6 +154,8 @@ installed on this machine). The repository has no Node or pnpm.
 | `cargo run --locked --manifest-path harness/Cargo.toml -p openchums-bridge -- --stdio [--refresh-first]` | present | Start the bridge on private stdio pipes. `--refresh-first` refreshes the runtime's credentials once before first use (the live check). |
 | `cargo build --offline --manifest-path harness/Cargo.toml -p openchums-bridge --features synthetic --target-dir harness/target/synthetic` | present | The test-only bridge. `--synthetic-responses <loopback address>` starts signed in with synthetic tokens; `--synthetic-account <loopback address>` starts signed out; both send model, catalog and sign-in requests to that loopback server. Root tests build it on demand; no release build enables the feature. |
 | `cargo test --locked --manifest-path harness/Cargo.toml` | present | Independent harness tests. On Linux the worker tests need bubblewrap (`/usr/bin/bwrap`) and unprivileged user namespaces; they fail without them. |
+| `cargo xtask connector-dev <package-dir> <executable> <tool> <arguments-json> [config-json]` | present | Validate a local stdio connector package, discover and call its tools, and exercise its declared poll source. Use synthetic local configuration. |
+| `cargo build -p <connector-package>` | present | Build a workspace connector binary for local testing. |
 | `cargo fmt` | present | Applies formatting (`rustfmt.toml`). |
 | `cargo test -p <crate>` | present | One crate's tests. |
 | `cargo run -p openchums-connector-files --example manifest` | present | Generate validated Files package metadata as `connector.json` on stdout. |

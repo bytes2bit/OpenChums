@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod connector_dev;
 pub mod deps;
 
 pub mod commits;

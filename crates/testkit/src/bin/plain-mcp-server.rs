@@ -12,7 +12,7 @@ use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, DiscoverResult, ErrorCode,
-        InitializeRequestParams, InitializeResult, ListToolsResult, PaginatedRequestParams,
+        InitializeRequestParams, InitializeResult, ListToolsResult, MetaObject, PaginatedRequestParams,
         ServerCapabilities, ServerConfig, Tool,
     },
     service::RequestContext,
@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone)]
 struct Plain {
     legacy: bool,
+    reconcile: bool,
     notes: Arc<Mutex<Vec<String>>>,
     /// The protocol version a client asked for in `initialize`, if it used the handshake.
     requested: Arc<Mutex<Option<String>>>,
@@ -103,6 +104,14 @@ impl ServerHandler for Plain {
                 json!({}),
             ),
         ];
+        if self.reconcile {
+            tools.push(tool("commit_note", "Commit a note.", json!({})));
+            tools.push(tool(
+                "reconcile.commit_note",
+                "Check an earlier commit.",
+                json!({"idempotencyKey": {"type": "string"}}),
+            ));
+        }
         if std::env::var("PLAIN_EXTRA_TOOL").as_deref() == Ok("1") {
             tools.push(tool(
                 "lookup",
@@ -159,6 +168,30 @@ impl ServerHandler for Plain {
                     false,
                     Some(json!({"keys": keys, "cwd": cwd})),
                 )
+            }
+            "commit_note" if self.reconcile => {
+                let key = context
+                    .meta
+                    .get("openchums/idempotencyKey")
+                    .and_then(Value::as_str)
+                    .unwrap();
+                self.notes.lock().unwrap().push(key.to_owned());
+                let mut result =
+                    CallToolResult::structured_error(json!({"message": "Provider outcome unclear."}));
+                result.meta = Some(MetaObject(serde_json::Map::from_iter([(
+                    "openchums/outcomeUnknown".into(),
+                    json!(true),
+                )])));
+                result.into()
+            }
+            "reconcile.commit_note" if self.reconcile => {
+                let notes = self.notes.lock().unwrap();
+                let outcome = if notes.contains(&text("idempotencyKey")) {
+                    "succeeded"
+                } else {
+                    "unknown"
+                };
+                CallToolResult::structured(json!({"outcome": outcome})).into()
             }
             "crash" => std::process::exit(3),
             "handshake" => {
@@ -233,6 +266,7 @@ async fn main() {
     }
     let plain = Plain {
         legacy: args.iter().any(|a| a == "--legacy"),
+        reconcile: args.iter().any(|a| a == "--reconcile"),
         notes: Arc::default(),
         requested: Arc::default(),
     };

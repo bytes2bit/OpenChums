@@ -79,6 +79,7 @@ Extend this table in the same commit that introduces a path.
 | `connectors/files` (`openchums-connector-files`, bin of the same name) | present | builtin Files connector: a standalone standard MCP server crate (`rmcp`) with its manifest in `package/` and SDK-based manifest generation in `examples/manifest.rs` |
 | `skills/example-quantity-report` | present | the reference workflow's example skill (§14.1): `SKILL.md`, `skill.meta.json` with its run spec, POSIX `sh`/`awk` scripts and three synthetic fixture cases; tests load it with `testkit::load_skill_package` |
 | `connectors/calendar` | present | builtin read-only Google Calendar connector for a local date (S-124) |
+| `connectors/mail` | present | builtin Gmail mail connector and send reconciliation, using the recorded-response fallback for D-26 (S-125) |
 | `connectors/ntfy` | present | builtin notification connector for authenticated ntfy topics over stdio MCP (S-123) |
 | `connectors/walkthrough` | present | copyable standard MCP connector with a read tool, bundled skill and event source (S-121) |
 | `connectors/<name>` | planned (M7) | further builtin connectors, each a standalone standard MCP server crate |

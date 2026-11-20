@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 1,
+  "id": "mail",
+  "name": "Gmail",
+  "publisher": "OpenChums",
+  "version": "0.1.0",
+  "runtime": ">=0.1.0, <0.2.0",
+  "roles": ["capability"],
+  "launch": {"transport": "stdio", "command": "openchums-connector-mail"},
+  "tools": [
+    {"name": "new", "effect": "read"},
+    {"name": "read", "effect": "read"},
+    {"name": "draft.create", "effect": "external.reversible", "destinationParams": ["to"]},
+    {"name": "send", "effect": "external.irreversible", "destinationParams": ["to"], "idempotencyKey": true, "reconcile": true}
+  ],
+  "auth": {"method": "oauth2", "scopes": ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"]},
+  "config": [{"key": "gmail_token", "label": "Gmail OAuth access token", "type": "secret", "required": true}],
+  "setup": "Use a Gmail access token with the gmail.readonly and gmail.compose scopes. Create an OpenChums draft before proposing its send.",
+  "limitations": ["One bare recipient and a plain-text body per draft. Access tokens must be replaced when they expire."]
+}

@@ -73,3 +73,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0065](0065-triggered-skill-admission.md) Triggered skill admission and task continuation | §6.2, §9.2, INV-09, INV-10 / S-114 | Default |
 | [0066](0066-ntfy-notifications.md) ntfy notifications | §11.2, §12.3, INV-01, INV-04, INV-05 / S-123 | Default |
 | [0067](0067-google-calendar.md) Google Calendar read connector | §11.2, §11.4, §14.2, INV-05, INV-11 / S-124 | Default |
+| [0068](0068-gmail-reconciliation.md) Gmail fallback and send reconciliation | §10.6, §11.4, INV-03, INV-05, INV-08, D-26 / S-125 | Fallback |

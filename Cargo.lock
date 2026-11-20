@@ -1121,6 +1121,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "openchums-connector-walkthrough"
+version = "0.1.0"
+dependencies = [
+ "rmcp",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "openchums-core"
 version = "0.1.0"
 dependencies = [
@@ -2638,7 +2647,10 @@ version = "0.1.0"
 dependencies = [
  "openchums-protocol",
  "regex",
+ "rmcp",
  "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

@@ -9,6 +9,9 @@ publish = false
 openchums-protocol = { path = "../crates/protocol" }
 serde_json.workspace = true
 regex.workspace = true
+rmcp.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

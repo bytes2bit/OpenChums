@@ -1,0 +1,9 @@
+{
+  "description": "Summarize the current status from the walkthrough connector.",
+  "inputs": [],
+  "outputs": [],
+  "checks": [],
+  "neededTools": ["walkthrough.read"],
+  "statusHistory": [],
+  "provenance": []
+}

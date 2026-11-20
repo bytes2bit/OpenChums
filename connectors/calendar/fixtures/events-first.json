@@ -1,0 +1,12 @@
+{
+  "kind": "calendar#events",
+  "nextPageToken": "second-page",
+  "items": [
+    {
+      "id": "example-all-day",
+      "summary": "Inventory count",
+      "start": {"date": "2026-03-08"},
+      "end": {"date": "2026-03-09"}
+    }
+  ]
+}

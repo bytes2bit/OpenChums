@@ -1,0 +1,12 @@
+{
+  "kind": "calendar#events",
+  "items": [
+    {
+      "id": "example-timed",
+      "summary": "Morning handoff",
+      "htmlLink": "https://calendar.google.com/calendar/event?eid=sample",
+      "start": {"dateTime": "2026-03-08T09:30:00-04:00", "timeZone": "America/New_York"},
+      "end": {"dateTime": "2026-03-08T10:00:00-04:00", "timeZone": "America/New_York"}
+    }
+  ]
+}

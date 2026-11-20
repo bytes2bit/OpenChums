@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "id": "calendar",
+  "name": "Google Calendar",
+  "publisher": "OpenChums",
+  "version": "0.1.0",
+  "runtime": ">=0.1.0, <0.2.0",
+  "roles": ["capability"],
+  "launch": {"transport": "stdio", "command": "openchums-connector-calendar"},
+  "tools": [{"name": "today", "effect": "read"}],
+  "auth": {"method": "oauth2", "scopes": ["https://www.googleapis.com/auth/calendar.events.readonly"]},
+  "config": [
+    {"key": "calendar_id", "label": "Calendar ID", "type": "string", "default": "primary"},
+    {"key": "calendar_token", "label": "OAuth access token", "type": "secret", "required": true}
+  ],
+  "setup": "Provide an access token with calendar.events.readonly scope and choose a calendar. The default is the authenticated user's primary calendar.",
+  "limitations": ["This connector does not refresh access tokens. Reconfigure it when the token expires."]
+}

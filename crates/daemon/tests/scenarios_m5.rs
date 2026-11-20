@@ -44,19 +44,19 @@ fn call_output(requests: &[Value], call_id: &str) -> Option<Value> {
 
 fn publish_connector(
     namespace: &str,
-    name: &str,
-    effect: &str,
+    tools: &[(&str, &str)],
     client: &Arc<FakeConnector>,
 ) -> InProcessConnector {
     InProcessConnector {
         namespace: namespace.into(),
-        tools: vec![
-            serde_json::from_value(
-                json!({"name": name, "description": "Record a publication request",
-                "inputSchema": {"type": "object"}, "effect": effect}),
-            )
-            .unwrap(),
-        ],
+        tools: tools
+            .iter()
+            .map(|(name, effect)| {
+                serde_json::from_value(json!({"name": name, "description": "Report connector fixture",
+                    "inputSchema": {"type": "object"}, "effect": effect}))
+                .unwrap()
+            })
+            .collect(),
         client: client.clone(),
     }
 }
@@ -96,8 +96,19 @@ async fn daily_report(report_period: Option<&[u8]>) -> ReportRun {
     let local = local_daemon(|o| {
         o.engine = Some(bridge_engine(&o.home, &responses));
         o.in_process_connectors = vec![
-            publish_connector("files", "files.create", "external.reversible", &external),
-            publish_connector("mail", "mail.send", "external.irreversible", &external),
+            publish_connector(
+                "files",
+                &[("files.stage", "read"), ("files.create", "external.reversible")],
+                &external,
+            ),
+            publish_connector(
+                "mail",
+                &[
+                    ("mail.draft.create", "external.reversible"),
+                    ("mail.send", "external.irreversible"),
+                ],
+                &external,
+            ),
         ];
     })
     .await;

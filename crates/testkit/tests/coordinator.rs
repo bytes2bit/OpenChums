@@ -110,6 +110,7 @@ impl Rig {
             }),
             limits,
             observer: Some(Arc::new(move |e| events.lock().unwrap().push(e.clone()))),
+            task_preflight: None,
             runtime_paused: Some({
                 let p = self.runtime_paused.clone();
                 Arc::new(move || p.load(std::sync::atomic::Ordering::SeqCst))

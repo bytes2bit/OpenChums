@@ -200,7 +200,8 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-112 | 5d5c6b8 | 2026-11-19 | Scoped corrections through `conversation.correct` and explicit task-addressed chat. One-time corrections stay with their task, standing skill corrections open a lesson with a copied draft, unclear rule changes ask for scope, and low-stakes preferences become reversible `user_stated` memory (D-16, ADR-0063). |
 | S-113 | 4d3777b | 2026-11-19 | `skill.publish` checks the latest draft in its lesson, publishes for attended use and closes the lesson. `skill.check` runs published fixture cases. The readiness gate requires user-attested real-run fixture bytes, three distinct passing sources with exact expected outputs, no run failure and the separate `skill.confirm` decision (D-14, ADR-0064). The CLI exposes fixture checks, publication, attestation and confirmation. |
 | S-114 | 2262c49 | 2026-11-19 | SC-16 through SC-20 pass against the composed daemon (Client API, gateway, sandbox worker seam and scheduler). Trigger admission pins the latest released version, then blocks provisional work before inference with a verification alert (ADR-0065). A one-off correction received during the turn that asked for input resumes the task only after that turn ends. **M6.** |
-| S-051a | (this) | 2026-11-20 | Owner-prioritized action hardening before M7. The gateway rechecks current policy in the outbox execution transaction for explicit approvals, reconsideration and standing grants (ADR-0011). Paused clients keep their approval cards pending. Regressions cover runtime and Chum pauses, changed scope and deny rules, and a grant revoked after proposal. |
+| S-051a | b009590 | 2026-11-20 | Owner-prioritized action hardening before M7. The gateway rechecks current policy in the outbox execution transaction for explicit approvals, reconsideration and standing grants (ADR-0011). Paused clients keep their approval cards pending. Regressions cover runtime and Chum pauses, changed scope and deny rules, and a grant revoked after proposal. |
+| S-102n | (this) | 2026-11-20 | MCP lists and dispatches only the pinned skill's required connector tools that are currently enabled and permitted. Runtime tools keep their session restrictions. Before each task turn, missing requirements produce a blocker naming the tools (ADR-0059). Regressions exercise the real MCP endpoint and Client API. |
 
 ## Blocked
 
@@ -335,6 +336,10 @@ S-085 owner steps (Linux reference host, from the repository root):
 ## Notes for the next session
 
 - **Next implementation step** is S-120 (M7). M6 is complete (S-110 to S-114).
+- **Owner follow-up backlog:** resume eligible work after sign-in or connector recovery, decide and implement
+  native connector isolation (D-25), implement provider-backed mail reconciliation (S-125/D-26), run a
+  controlled inbox pilot, and benchmark memory retrieval. Live M6 learning and proactive conversation replay
+  are deferred.
 - **Client design proposal** in [design/](design/README.md) (2026-11-19): concept screens, a procedural Chum
   design and a visual system, input for S-133 and S-134. It decides nothing (D-31 stays open) and changes no code
   or spec. It lists four Client API gaps for S-134 to plan: upcoming triggers, structured question answers,
@@ -345,7 +350,7 @@ S-085 owner steps (Linux reference host, from the repository root):
   - SC-14 and SC-15 use the `item-overdrawn` fixture with a pinned task and the actual bridge over loopback. S-114 now resolves each trigger's skill into a task pin before inference (ADR-0065).
   - Files staged with `files.stage` are untrusted (ADR-0016). So the attended task is tainted, its actions show `[tainted]`, and its outputs are tainted. For unattended verified runs, grants then apply only with `allowTainted` (§10.5). SC-14 verifies that tainted inputs produce tainted outputs. Whether the user's own input folder can be declared trusted remains open for S-125.
   - S-103 done. The first-contact briefing is stored as a Chum message in shared conversation history (ADR-0056).
-  - Open: the model may still write its own text instead of an artifact reference (ADR-0060); the card shows it and the user decides. `openchums chat` prints only the conversation's reply; the task's presentation is in the history and on the cards. §4.4's rule that a session's tools are limited to the skill's `neededTools` is not enforced. The example scripts are POSIX `sh`/`awk`. The Windows S-100 and S-104 tests use a native fixture executable, while the S-101 example-script and S-102 CLI script tests run on Unix.
+  - Open: the model may still write its own text instead of an artifact reference (ADR-0060); the card shows it and the user decides. `openchums chat` prints only the conversation's reply; the task's presentation is in the history and on the cards. The example scripts are POSIX `sh`/`awk`. The Windows S-100 and S-104 tests use a native fixture executable, while the S-101 example-script and S-102 CLI script tests run on Unix.
 - The Linux M4 verification is on local `m4`, branched from `main` at `0b3be74`. After both Windows milestones passed, the owner authorized pushing the Windows verification branch to the private GitHub remote.
 - M3 obligations for M4 and later:
   - S-090 (done, ADR-0047): a rebuilt session starts from its lineage's dialogue; tool calls inside earlier turns are not replayed.

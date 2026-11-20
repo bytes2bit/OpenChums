@@ -72,7 +72,15 @@ async fn s_102b_a_task_carries_the_users_exact_words_and_not_a_message_sent_duri
         invoke_tool: Some(mcp_tool_invoker()),
         ..Default::default()
     });
-    let l = local_daemon(move |o| o.engine = Some(Arc::new(engine))).await;
+    let l = local_daemon(move |o| {
+        o.engine = Some(Arc::new(engine));
+        connectors(
+            o,
+            &Arc::new(FakeConnector::new()),
+            &Arc::new(FakeConnector::new()),
+        );
+    })
+    .await;
     let c = l.sdk().await;
     let chum = c
         .call::<ChumCreate>(ChumCreateParams {
@@ -269,7 +277,10 @@ fn connectors(
         },
         InProcessConnector {
             namespace: "files".into(),
-            tools: vec![tool("files.create", "external.reversible", "path")],
+            tools: vec![
+                tool("files.stage", "read", "path"),
+                tool("files.create", "external.reversible", "path"),
+            ],
             client: files.clone(),
         },
     ];
@@ -288,6 +299,162 @@ fn put_skill(l: &Local, chum: &ChumId, script: bool) {
         "meta": meta, "createdAt": l.clock.now()}))
     .unwrap();
     l.daemon.repos.skills.put(&skill, &pkg).unwrap();
+}
+
+#[tokio::test]
+async fn s_102n_the_pinned_release_limits_mcp_discovery_and_direct_calls() {
+    let mail = Arc::new(FakeConnector::new());
+    let files = Arc::new(FakeConnector::new());
+    let l = local_daemon(|o| {
+        connectors(o, &mail, &files);
+        o.in_process_connectors[1].tools[0].output_trust = Some(OutputTrust::Trusted);
+        o.in_process_connectors[1]
+            .tools
+            .push(tool("files.peek", "read", "path"));
+    })
+    .await;
+    let d = &l.daemon;
+    let mut c = l.client().await;
+    let chum: ChumId = serde_json::from_value(
+        c.call(
+            "chum.create",
+            json!({"name":"Ledger", "timezone":"UTC", "locale":"en-GB"}),
+        )
+        .await["id"]
+            .clone(),
+    )
+    .unwrap();
+    put_skill(&l, &chum, true);
+    let mut newer = d.repos.skills.get(&chum, SKILL, 1).unwrap().unwrap();
+    let (_, pkg) = load_skill_package(&repository_skills_dir().join(SKILL));
+    newer.version = PositiveInt::new(2).unwrap();
+    newer.meta.needed_tools = vec![ToolName::new("files.peek").unwrap()];
+    newer.content_hash = openchums_store::skill_content_hash(&newer.meta, &pkg).unwrap();
+    d.repos.skills.put(&newer, &pkg).unwrap();
+    let task: Task = serde_json::from_value(json!({"id":"task_000001", "chumId":chum,
+        "idempotencyKey":"tool-surface", "title":"Report", "state":"queued", "leases":[],
+        "budget":{}, "routePolicy":{}, "skillPin":{"name":SKILL,"version":1},
+        "createdAt":l.clock.now(), "updatedAt":l.clock.now()}))
+    .unwrap();
+    d.repos.tasks.insert_if_new(&task).unwrap();
+    let opened = d
+        .gateway
+        .open_session(openchums_gateway::GatewaySession {
+            session_id: d.ids.next().unwrap(),
+            chum_id: chum,
+            kind: SessionKind::Task,
+            task_id: Some(task.id),
+        })
+        .unwrap();
+    let rpc = |method: &'static str, params: serde_json::Value| {
+        let opened = &opened;
+        async move {
+            let value: serde_json::Value = reqwest::Client::new()
+                .post(&opened.url)
+                .bearer_auth(&opened.token)
+                .header("Accept", "application/json, text/event-stream")
+                .header("MCP-Protocol-Version", "2025-11-25")
+                .json(&json!({"jsonrpc":"2.0", "id":1, "method":method, "params":params}))
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            value["result"].clone()
+        }
+    };
+    let listed = rpc("tools/list", json!({})).await;
+    let names: Vec<_> = listed["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"chum.skill.run"));
+    assert!(names.contains(&"chum.task.update"));
+    assert!(names.contains(&"chum.ask_user"));
+    assert_eq!(
+        names
+            .iter()
+            .copied()
+            .filter(|name| !name.starts_with("chum."))
+            .collect::<Vec<_>>(),
+        ["files.create", "files.stage", "mail.draft.create", "mail.send"]
+    );
+    let refused = rpc(
+        "tools/call",
+        json!({"name":"files.peek", "arguments":{"path":"input.csv"}}),
+    )
+    .await;
+    assert_eq!(refused["isError"], true, "{refused}");
+    assert!(files.calls().is_empty());
+    let allowed = rpc(
+        "tools/call",
+        json!({"name":"files.stage", "arguments":{"path":"input.csv"}}),
+    )
+    .await;
+    assert_eq!(allowed["isError"], false, "{allowed}");
+    assert_eq!(files.calls().len(), 1);
+    l.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn s_102n_a_missing_required_tool_blocks_the_task_before_inference() {
+    let seen: Seen = Arc::default();
+    let l = local_daemon(|o| o.engine = Some(report_engine(seen.clone()))).await;
+    let mut c = l.client().await;
+    let chum: ChumId = serde_json::from_value(
+        c.call(
+            "chum.create",
+            json!({"name":"Ledger", "timezone":"UTC", "locale":"en-GB"}),
+        )
+        .await["id"]
+            .clone(),
+    )
+    .unwrap();
+    put_skill(&l, &chum, true);
+    c.call(
+        "conversation.send",
+        json!({"chumId":chum, "text":"Please send the report."}),
+    )
+    .await;
+    let blocked = until("the task to be blocked", || {
+        l.daemon
+            .repos
+            .tasks
+            .list_by_state(&[TaskState::Blocked], Some(&chum))
+            .unwrap()
+            .into_iter()
+            .next()
+    })
+    .await;
+    let detail = c.call("task.get", json!({"taskId":blocked.id})).await;
+    assert_eq!(
+        detail["task"]["blocked"]["reason"], "connector_unavailable",
+        "{detail}"
+    );
+    let message = detail["task"]["blocked"]["message"].as_str().unwrap();
+    for named in ["files.stage", "files.create", "mail.draft.create", "mail.send"] {
+        assert!(message.contains(named), "{message}");
+    }
+    assert!(
+        l.daemon
+            .repos
+            .sessions
+            .list_by_task(&blocked.id)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .all(|(kind, _)| *kind != SessionKind::Task)
+    );
+    l.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -797,7 +964,15 @@ async fn s_102k_the_user_reads_in_history_how_the_task_from_the_conversation_end
         ..Default::default()
     }));
     let e = engine.clone();
-    let l = local_daemon(move |o| o.engine = Some(e)).await;
+    let l = local_daemon(move |o| {
+        o.engine = Some(e);
+        connectors(
+            o,
+            &Arc::new(FakeConnector::new()),
+            &Arc::new(FakeConnector::new()),
+        );
+    })
+    .await;
     let c = l.sdk().await;
     let chum = c
         .call::<ChumCreate>(ChumCreateParams {

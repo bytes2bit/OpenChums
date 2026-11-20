@@ -19,6 +19,7 @@ use openchums_store::*;
 use openchums_util::{SystemClock, SystemTimers, Timers};
 use serde_json::json;
 use std::{
+    collections::BTreeSet,
     ffi::OsString,
     fs::File,
     io::Write,
@@ -36,8 +37,8 @@ pub const SECRETS_PASSPHRASE_ENV: &str = "OPENCHUMS_SECRETS_PASSPHRASE";
 /// The daemon's version, checked against connector manifests' runtime ranges.
 pub const RUNTIME_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// A connector served in this process instead of over MCP (ADR-0032): its tools join every session's tool
-/// list and its client executes them, through the same gateway, policy and outbox as any connector
+/// A connector served in this process instead of over MCP (ADR-0032): its tools join the runtime's tool
+/// catalog and its client executes them, through the same gateway, policy and outbox as any connector
 /// (INV-01). For tests and for an embedding application; production connectors are installed packages.
 #[derive(Clone)]
 pub struct InProcessConnector {
@@ -229,6 +230,138 @@ impl PipelineControl for DaemonControl {
             accounts,
             destinations: None,
         }
+    }
+}
+
+/// Shared tool selection for task admission and gateway discovery and dispatch (§4.4, §9.6).
+struct SessionTools {
+    repos: Repositories,
+    connectors: Arc<ConnectorRuntime>,
+    in_process: Arc<Vec<InProcessConnector>>,
+    control: Arc<DaemonControl>,
+}
+
+impl SessionTools {
+    fn skill(&self, task: &Task) -> PortResult<Option<SkillVersion>> {
+        let Some(pin) = &task.skill_pin else {
+            return Ok(None);
+        };
+        let skill = self
+            .repos
+            .skills
+            .get(&task.chum_id, pin.name.as_str(), pin.version.get())?;
+        if skill.is_none() {
+            return Err(ErrorEnvelope::blocked(
+                BlockedReason::SkillVerificationRequired,
+                format!(
+                    "The pinned skill {}@{} is unavailable.",
+                    pin.name,
+                    pin.version.get()
+                ),
+            )
+            .expect("non-empty message"));
+        }
+        Ok(skill)
+    }
+
+    fn permitted(&self, session: &GatewaySession) -> PortResult<Vec<ToolDescriptor>> {
+        if session.kind == SessionKind::Learning
+            && self
+                .repos
+                .sessions
+                .get(&session.session_id)?
+                .is_some_and(|s| s.state != SessionState::Active)
+        {
+            return Ok(vec![]);
+        }
+        let task = if let Some(id) = &session.task_id {
+            let Some(task) = self.repos.tasks.get(id)?.filter(|t| t.chum_id == session.chum_id) else {
+                return Ok(vec![]);
+            };
+            Some(task)
+        } else {
+            None
+        };
+        let skill = task.as_ref().map(|t| self.skill(t)).transpose()?.flatten();
+        self.select(&session.chum_id, session.kind, task.as_ref(), skill.as_ref())
+    }
+
+    fn select(
+        &self,
+        chum: &ChumId,
+        kind: SessionKind,
+        task: Option<&Task>,
+        skill: Option<&SkillVersion>,
+    ) -> PortResult<Vec<ToolDescriptor>> {
+        let mut tools = openchums_gateway::runtime_tools();
+        tools.extend(self.in_process.iter().flat_map(|c| c.tools.clone()));
+        tools.extend(self.connectors.tools());
+        tools.retain(|tool| {
+            if kind == SessionKind::Learning {
+                return tool.effect == Some(EffectClass::Read)
+                    || (tool.effect == Some(EffectClass::Internal) && is_runtime_tool(&tool.name));
+            }
+            !matches!(
+                tool.name.as_str(),
+                "chum.skill.draft" | "chum.skill.preview" | "chum.skill.read_draft"
+            )
+        });
+        if task.is_some_and(is_briefing) {
+            tools.retain(|tool| tool.effect == Some(EffectClass::Read));
+        }
+        // Destinations and resources are checked with the actual arguments in the action pipeline.
+        tools.retain(|tool| {
+            tool.account.as_ref().is_none_or(|account| {
+                matches!(
+                    check_scope(
+                        &ScopeRequest {
+                            account: Some(account.clone()),
+                            destination: None
+                        },
+                        &self.control.scope(chum, tool_namespace(&tool.name)),
+                    ),
+                    ScopeCheck::Allowed
+                )
+            })
+        });
+        permitted_tools(
+            &tools,
+            skill.map(|s| s.meta.needed_tools.as_slice()),
+            &self.control.deny_rules(chum),
+        )
+        .map_err(|message| ErrorEnvelope::new(ErrorCode::Internal, message).expect("non-empty message"))
+    }
+
+    fn check_task(&self, task: &Task) -> PortResult<()> {
+        let Some(skill) = self.skill(task)? else {
+            return Ok(());
+        };
+        let tools = self.select(
+            &task.chum_id,
+            session_kind_for_task(task),
+            Some(task),
+            Some(&skill),
+        )?;
+        let missing: BTreeSet<_> = skill
+            .meta
+            .needed_tools
+            .iter()
+            .filter(|name| !tools.iter().any(|tool| &tool.name == *name))
+            .map(ToolName::as_str)
+            .collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        Err(ErrorEnvelope::blocked(
+            BlockedReason::ConnectorUnavailable,
+            format!(
+                "{}@{} requires tools that are unavailable: {}. Check that the connectors are connected and the tools are enabled and permitted.",
+                skill.name,
+                skill.version.get(),
+                missing.into_iter().collect::<Vec<_>>().join(", "),
+            ),
+        )
+        .expect("non-empty message"))
     }
 }
 
@@ -541,46 +674,16 @@ impl Daemon {
             approval_wait_ms: None,
             timers: Some(timers.clone()),
         }));
-        let listed = connectors.clone();
-        let listed_here = in_process.clone();
-        let gateway_tasks = repos.tasks.clone();
+        let session_tools = Arc::new(SessionTools {
+            repos: repos.clone(),
+            connectors: connectors.clone(),
+            in_process,
+            control: control.clone(),
+        });
+        let listed = session_tools.clone();
         let dispatched = pipeline.clone();
-        let gateway_sessions = repos.sessions.clone();
         let gateway = Gateway::start(GatewayOptions::new(
-            Arc::new(move |session| {
-                let mut tools = openchums_gateway::runtime_tools();
-                tools.extend(listed_here.iter().flat_map(|c| c.tools.clone()));
-                tools.extend(listed.tools());
-                if session.kind == SessionKind::Learning {
-                    match gateway_sessions.get(&session.session_id) {
-                        Ok(Some(s)) if s.state != SessionState::Active => return vec![],
-                        Err(_) => return vec![],
-                        _ => {}
-                    }
-                    tools.retain(|tool| {
-                        matches!(tool.effect, Some(EffectClass::Read | EffectClass::Internal))
-                            && (tool.effect == Some(EffectClass::Read)
-                                || tool.name.as_str().starts_with("chum."))
-                    });
-                } else {
-                    tools.retain(|tool| {
-                        !matches!(
-                            tool.name.as_str(),
-                            "chum.skill.draft" | "chum.skill.preview" | "chum.skill.read_draft"
-                        )
-                    });
-                }
-                if let Some(id) = &session.task_id {
-                    match gateway_tasks.get(id) {
-                        Ok(Some(task)) if is_briefing(&task) => {
-                            tools.retain(|tool| tool.effect == Some(EffectClass::Read));
-                        }
-                        Err(_) => tools.clear(),
-                        _ => {}
-                    }
-                }
-                tools
-            }),
+            Arc::new(move |session| listed.permitted(session).unwrap_or_default()),
             Arc::new(move |call| {
                 let p = dispatched.clone();
                 Box::pin(async move { p.handle(call).await })
@@ -682,6 +785,7 @@ impl Daemon {
             observer: Some(Arc::new(move |e: &CoordinatorEvent| {
                 log_coordinator(&coordinator_log, e)
             })),
+            task_preflight: Some(Arc::new(move |task| session_tools.check_task(task))),
             runtime_paused: Some({
                 let control = control.clone();
                 Arc::new(move || control.runtime_paused())

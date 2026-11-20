@@ -314,12 +314,21 @@ async fn sc_24_two_chums_cannot_read_each_others_memory_skills_workspace_or_gran
     // Skills: Ledger's index lists its skill; Atlas's does not.
     assert!(ledger_spec.prefix.text.contains("daily-report@1 [verified]"));
     assert!(!atlas_spec.prefix.text.contains("daily-report"));
+    let missing_pin = w
+        .run_pinned(&atlas, "Send the daily report", "daily-report")
+        .await;
+    assert_eq!(missing_pin.state, TaskState::Blocked);
+    assert_eq!(
+        missing_pin.blocked.unwrap().reason,
+        BlockedReason::SkillVerificationRequired
+    );
 
     // Grants: Ledger's grant sends Ledger's verified work at once; Atlas's identical send, even pinned to a
     // skill of the same name, falls to ask under no grant.
     let theirs = w
         .run_pinned(&ledger, "Send the daily report", "daily-report")
         .await;
+    w.verified_skill(&atlas, "daily-report");
     let mine = w
         .run_pinned(&atlas, "Send the daily report", "daily-report")
         .await;

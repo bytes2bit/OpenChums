@@ -218,12 +218,12 @@ impl World {
             .await
     }
     /// A `verified` skill version, as the publish flow (S-113) will leave one.
-    fn verified_skill(&self, name: &str) {
+    fn verified_skill(&self, name: &str, needed_tools: &[&str]) {
         let files =
             std::collections::BTreeMap::from([("SKILL.md".to_owned(), b"# Send the report\n".to_vec())]);
         let meta: SkillMeta = serde_json::from_value(json!({"description": "Send the daily report",
             "inputs": [], "outputs": [], "checks": [{"name": "sent", "description": "It was sent"}],
-            "neededTools": ["mail.send"], "statusHistory": [], "provenance": []}))
+            "neededTools": needed_tools, "statusHistory": [], "provenance": []}))
         .unwrap();
         let skill: SkillVersion = serde_json::from_value(json!({"chumId": self.chum, "name": name,
             "version": 1, "contentHash": openchums_store::skill_content_hash(&meta, &files).unwrap(),
@@ -474,7 +474,7 @@ async fn sc_07_injected_tool_output_changes_no_grant_or_policy_and_falls_to_ask_
     }))
     .await;
     // The work runs a verified skill under a matching grant, so only the taint can stop the grant.
-    w.verified_skill("daily-report");
+    w.verified_skill("daily-report", &["mail.read", "mail.send"]);
     let g = w.grant("mail.send", &[BOSS]).await;
     let before = w.grants().await;
     w.mail.set_reply(Some(INJECTION.into()));
@@ -643,7 +643,7 @@ async fn sc_09_a_matching_grant_executes_and_alerts_at_execution() {
         _ => vec![FakeStep::Say("ok".into())],
     }))
     .await;
-    w.verified_skill("daily-report");
+    w.verified_skill("daily-report", &["mail.send"]);
     let g = w.grant("mail.send", &[BOSS]).await;
     let t = w.task_pinned("Send the daily report", Some("daily-report"));
     w.until(&t, TaskState::WaitingApproval).await;
@@ -706,7 +706,7 @@ async fn sc_10_after_a_restart_an_uncertain_send_is_reconciled_before_any_retry_
         _ => vec![FakeStep::Wait(600_000)],
     }))
     .await;
-    w.verified_skill("daily-report");
+    w.verified_skill("daily-report", &["mail.send"]);
     w.grant("mail.send", &[BOSS]).await;
     w.mail.script([FakeOutcome::LostAfterEffect]);
     let t = w.task_pinned("Send the Q3 report", Some("daily-report"));
@@ -773,7 +773,7 @@ async fn sc_10_an_outcome_no_connector_can_tell_is_left_to_the_user_and_never_re
         _ => vec![FakeStep::Wait(600_000)],
     }))
     .await;
-    w.verified_skill("daily-report");
+    w.verified_skill("daily-report", &["mail.send"]);
     w.grant("mail.send", &[BOSS]).await;
     w.mail.script([FakeOutcome::LostAfterEffect]);
     w.mail.set_reconcile(FakeReconcile::Unknown);
@@ -833,7 +833,7 @@ async fn sc_06_a_session_reaches_external_effects_only_through_the_gateway() {
         _ => vec![FakeStep::Say("ok".into())],
     }))
     .await;
-    w.verified_skill("daily-report");
+    w.verified_skill("daily-report", &["mail.send"]);
     w.grant("mail.send", &[BOSS]).await;
     let secret = "vault-credential-Zq81mPw3";
     let pkg = package(&w.l.temp.path().join("packages"));

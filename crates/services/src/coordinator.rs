@@ -38,6 +38,7 @@ pub enum CoordinatorEvent {
     },
 }
 pub type CoordinatorObserver = Arc<dyn Fn(&CoordinatorEvent) + Send + Sync>;
+pub type TaskPreflight = Arc<dyn Fn(&Task) -> PortResult<()> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct CoordinatorDeps {
@@ -67,6 +68,8 @@ pub struct CoordinatorDeps {
     pub spawn: Spawner,
     pub limits: CoordinatorLimits,
     pub observer: Option<CoordinatorObserver>,
+    /// Checks runtime capabilities before each task turn, after any trigger skill has been pinned.
+    pub task_preflight: Option<TaskPreflight>,
     /// Whether the whole runtime is paused (§10.7): then no task is promoted or started. Running turns
     /// finish; their external actions are held by the gateway's policy.
     pub runtime_paused: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
@@ -609,6 +612,9 @@ impl Coordinator {
             .tasks
             .get(id)?
             .ok_or_else(|| internal("A started task disappeared."))?;
+        if let Some(preflight) = &self.d.task_preflight {
+            preflight(&task)?;
+        }
         // Continue in the owning session when it is still active, otherwise start a fresh one.
         let owner = match &task.owner_session_id {
             Some(s) => self

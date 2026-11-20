@@ -24,3 +24,14 @@
 ## Revision: the refusal rule (S-102i, 2026-11-19)
 
 The refusal rule now exists. The gateway refuses a pinned task's external actions until a run of its skill has succeeded, when the pinned version declares a script. See the ADR-0055 revision.
+
+## Revision: pinned tool requirements (S-102n, 2026-11-20)
+
+- The daemon looks up the task's exact skill release for MCP `tools/list` and `tools/call`. It intersects the
+  release's `neededTools` with connected, enabled tools and current tool-level policy. The result is also
+  intersected with the session's pinned capability surface (§4.4, §7.6). Runtime `chum.*` tools follow the
+  existing session-kind restrictions and policy. The action pipeline checks the call's arguments and any
+  approval or grant (§9.6, §10.2).
+- Before each task turn, the coordinator uses the same tool selection. A missing required tool produces a
+  durable `connector_unavailable` blocker listing the missing tools. A missing pinned release produces
+  `skill_verification_required`. Recovery of connector-blocked work is tracked separately.

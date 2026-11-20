@@ -53,6 +53,9 @@ with the fake engine; `tests/scenarios.rs` holds the M1 acceptance scenarios `sc
 `tests/in_process.rs` serves an in-process connector; `tests/common` holds the kill-and-restart process
 helper, the in-process `local_daemon` and the schema-checking RPC client).
 
+`tests/scenarios_m7.rs` exercises connector loss and desktop lease contention in the composed runtime.
+SC-32 is in `crates/testkit/tests/connector_mcp.rs` and builds its official-SDK server independently.
+
 Scenarios: SC-01 (scheduled work runs with no client), SC-02 (killed mid-task, restarted, nothing lost),
 SC-03 (a duplicate event yields one task).
 `tests/scenarios_m2.rs` (S-077): SC-04 (an external write without a grant waits and alerts), SC-05 (a changed

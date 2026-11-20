@@ -19,7 +19,10 @@ fully enforce.
 `--file <msg>` validates a commit-message file for the local hook.
 
 The [connector walkthrough](../connectors/walkthrough/README.md) shows how to use
-`cargo xtask connector-dev`. The full gate validates and exercises the example over stdio.
+`cargo xtask connector-dev`. The full gate runs `cargo xtask check-connector-boundary` for SC-21. It copies the tracked
+working tree to a temporary directory, adds a renamed connector from the walkthrough, builds and
+exercises it over stdio, then checks that only the connector package and shared `Cargo.lock` differ.
+The check covers every runtime source path discovered in the copy, including relocated components.
 
 Dependencies: `openchums-protocol` supplies public schemars schemas (the tooling-only workspace
 exception); serde_json renders schemas and parses Cargo metadata; regex implements source boundary

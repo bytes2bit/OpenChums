@@ -12,12 +12,7 @@ use rmcp::{
     service::{ClientLifecycleMode, ClientServiceExt, RunningService},
 };
 use serde_json::{Value, json};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
-    time::Duration,
-};
+use std::{fs, path::Path, process::Stdio, time::Duration};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -52,17 +47,10 @@ fn parse_object(input: &str, label: &str) -> Result<JsonObject, String> {
     serde_json::from_str(input).map_err(|e| format!("Invalid {label}: {e}"))
 }
 
-/// Build the walkthrough's Cargo binary and exercise the documented command's implementation.
-pub fn verify_walkthrough(root: &Path) -> Result<(), String> {
-    let package = root.join("connectors/walkthrough");
-    let executable = build_binary(root, &package.join("Cargo.toml"), true)?;
-    let result = run(
-        &package.join("package"),
-        &executable,
-        "read",
-        JsonObject::new(),
-        JsonObject::new(),
-    )?;
+/// Exercise a built copy of the walkthrough using the dev runner.
+pub(crate) fn verify_walkthrough(package: &Path, executable: &Path) -> Result<(), String> {
+    let result = run(package, executable, "read", JsonObject::new(), JsonObject::new())?;
+
     if result["result"]["structuredContent"] != json!({"status": "ready"})
         || result["firstPoll"]["events"]
             != json!([{
@@ -76,37 +64,7 @@ pub fn verify_walkthrough(root: &Path) -> Result<(), String> {
     {
         return Err("The connector walkthrough did not produce the documented result.".into());
     }
-    println!("Connector walkthrough passed.");
     Ok(())
-}
-
-fn build_binary(root: &Path, manifest: &Path, locked: bool) -> Result<PathBuf, String> {
-    let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-    cargo
-        .current_dir(root)
-        .args(["build", "--offline", "--message-format=json", "--manifest-path"])
-        .arg(manifest);
-    if locked {
-        cargo.arg("--locked");
-    }
-    let output = cargo.output().map_err(|e| e.to_string())?;
-    if !output.status.success() {
-        return Err(format!(
-            "The connector failed to build.\n{}{}",
-            String::from_utf8_lossy(&output.stderr),
-            String::from_utf8_lossy(&output.stdout)
-        ));
-    }
-    let artifacts: Vec<_> = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(|value| value["reason"] == "compiler-artifact")
-        .filter_map(|value| value["executable"].as_str().map(PathBuf::from))
-        .collect();
-    match artifacts.as_slice() {
-        [executable] => Ok(executable.clone()),
-        _ => Err("Expected Cargo to build exactly one executable.".into()),
-    }
 }
 
 #[tokio::main(flavor = "current_thread")]

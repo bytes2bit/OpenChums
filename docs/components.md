@@ -20,7 +20,7 @@ in [AGENTS.md](../AGENTS.md); keep both in sync.
 | cli | `crates/cli` | `openchums`: local `init` pairing and foreground `start`; status, chat, tasks, approvals, grants, connectors, skills, usage and doctor over the Client API | No | §12, §15.3, INV-03, INV-04 |
 | runtime (daemon) | `crates/daemon` | `openchumsd` (thin binary over a library): config, logging, supervisor, composition root, restart recovery; M1 and M2 acceptance scenarios in `tests/scenarios.rs` and `tests/scenarios_m2.rs` | No | §4.2, §15, §16 |
 | testkit | `crates/testkit` | Fake clock and IDs, temp homes, scenario harness; `FakeConnector` (records calls; refusal, lost calls, slowness), `plain-mcp-server` (official SDK only) and `event-mcp-server` (event source); cross-crate and scenario tests | No | §16 |
-| repository tooling | `xtask/` | `check`, `deps`, `gen`, `check-commits`, `connector-dev` | No | PLAN §1 |
+| repository tooling | `xtask/` | `check`, `deps`, `gen`, `check-commits`, `connector-dev`, `check-connector-boundary` | No | PLAN §1 |
 | connectors | `connectors/files` (S-059); more in M7 | Builtin connectors, each an ordinary standard MCP server crate; Files reads, stages, creates and overwrites inside granted folders (ADR-0021) | No | §10.1, §11, D-05, INV-13 |
 | connector template | `connectors/walkthrough` | Standard stdio MCP read tool, bundled skill and polled event source, exercised by the dev runner | No | §11.7 |
 | Codex harness and headless bridge | `harness/codex-api`, `harness/bridge` | Authenticated subscription turn loop, catalog discovery, usage and cache telemetry, gateway tools and approved workers confined by Linux bubblewrap or native Windows PSEC. The daemon connects over private stdio. | Yes, through the ChatGPT subscription | D-04, E1–E6 |

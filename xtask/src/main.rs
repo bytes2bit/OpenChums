@@ -22,18 +22,21 @@ fn run() -> Result<(), String> {
     if args.first().is_some_and(|arg| arg == "connector-dev") {
         return xtask::connector_dev::run_args(&args[1..]);
     }
+    if args == ["check-connector-boundary"] {
+        return xtask::connector_boundary::sc_21_check(root);
+    }
     if args == ["deps"] {
         return xtask::deps::check_workspace(root);
     }
     if args != ["check"] {
-        return Err("usage: cargo xtask <check|deps|gen|check-commits|source-spike|connector-dev>".into());
+        return Err("usage: cargo xtask <check|deps|gen|check-commits|source-spike|connector-dev|check-connector-boundary>".into());
     }
     xtask::deps::check_workspace(root)?;
     xtask::schema_docs::generate(root, true)?;
     for directory in [root.to_owned(), root.join("harness")] {
         check_rust(&directory)?;
     }
-    xtask::connector_dev::verify_walkthrough(root)
+    xtask::connector_boundary::sc_21_check(root)
 }
 
 fn check_rust(directory: &std::path::Path) -> Result<(), String> {

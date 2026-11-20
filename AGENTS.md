@@ -59,7 +59,7 @@ Extend this table in the same commit that introduces a path.
 | `docs/evidence/` | present | credential-free Linux and Windows live records, plus Windows host capability measurements |
 | `docs/design/` | present | client design proposal for S-133/S-134: concept screens, Chum builder, visual system and Client API gaps (not decided; D-31 stays open) |
 | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, `rustfmt.toml` | present | root workspace (`crates/*`, `connectors/*`, `xtask`), pinned toolchain (1.99.1), `cargo xtask` alias |
-| `xtask/` | present | repository tooling: `check`, `deps`, `gen`, `check-commits`, `connector-dev` |
+| `xtask/` | present | repository tooling: `check`, `deps`, `gen`, `check-commits`, `connector-dev`, `check-connector-boundary` |
 | `.github/workflows/ci.yml` | present | CI: `cargo xtask check` and the commit-message check |
 | `.githooks/` | present | local `commit-msg` hook (`cargo xtask check-commits --file`) |
 | `crates/protocol` (`openchums-protocol`) | present | `protocol`: primitives, entity types, engine bridge messages, JSON Schema |
@@ -142,7 +142,7 @@ installed on this machine). The repository has no Node or pnpm.
 
 | Command | Status | Does |
 | --- | --- | --- |
-| `cargo xtask check` | present | The gate for every commit: `deps` → `gen --check` → `fmt --check` → `clippy --workspace --all-targets --all-features -D warnings` → build → `test --workspace`. Formatting, lint, build and tests run in both workspaces. Offline once dependencies are fetched. |
+| `cargo xtask check` | present | The gate for every commit: `deps` → `gen --check` → `fmt --check` → `clippy --workspace --all-targets --all-features -D warnings` → build → `test --workspace`. Formatting, lint, build and tests run in both workspaces, followed by SC-21. Offline once dependencies are fetched. |
 | `cargo xtask source-spike <upstream-checkout>` | present | Reproduce the pinned S-080 source and dependency audit offline. |
 | `cargo xtask deps` | present | Enforces the dependency rules above (crate graph via `cargo metadata` + `core` source scan); its own tests show illegal dependencies fail. |
 | `cargo xtask gen [--root <directory>]` | present | Regenerates `docs/generated/` (entities, Client API and `engine-bridge.schema.json`) from `openchums-protocol`. Commit the output. |
@@ -154,6 +154,7 @@ installed on this machine). The repository has no Node or pnpm.
 | `cargo run --locked --manifest-path harness/Cargo.toml -p openchums-bridge -- --stdio [--refresh-first]` | present | Start the bridge on private stdio pipes. `--refresh-first` refreshes the runtime's credentials once before first use (the live check). |
 | `cargo build --offline --manifest-path harness/Cargo.toml -p openchums-bridge --features synthetic --target-dir harness/target/synthetic` | present | The test-only bridge. `--synthetic-responses <loopback address>` starts signed in with synthetic tokens; `--synthetic-account <loopback address>` starts signed out; both send model, catalog and sign-in requests to that loopback server. Root tests build it on demand; no release build enables the feature. |
 | `cargo test --locked --manifest-path harness/Cargo.toml` | present | Independent harness tests. On Linux the worker tests need bubblewrap (`/usr/bin/bwrap`) and unprivileged user namespaces; they fail without them. |
+| `cargo xtask check-connector-boundary` | present | SC-21: exercise a copy of the walkthrough in a temporary checkout and verify it only adds its connector package and updates `Cargo.lock`. Runs in `check`. |
 | `cargo xtask connector-dev <package-dir> <executable> <tool> <arguments-json> [config-json]` | present | Validate a local stdio connector package, discover and call its tools, and exercise its declared poll source. Use synthetic local configuration. |
 | `cargo build -p <connector-package>` | present | Build a workspace connector binary for local testing. |
 | `cargo fmt` | present | Applies formatting (`rustfmt.toml`). |

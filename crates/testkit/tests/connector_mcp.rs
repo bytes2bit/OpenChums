@@ -51,6 +51,10 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
+        Self::with_program_path(Path::new(PLAIN).parent().unwrap())
+    }
+
+    fn with_program_path(path: &Path) -> Self {
         let f = Fixture::new();
         let host = Arc::new(ConnectorHost::new(ConnectorHostDeps {
             clock: f.sc.clock.clone(),
@@ -64,7 +68,7 @@ impl Rig {
             runtime_version: SemVer::new("0.1.0").unwrap(),
         }));
         let mut deps = ConnectorRuntimeDeps::new(host.clone(), f.sc.clock.clone(), f.sc.clock.clone());
-        deps.path = Some(Path::new(PLAIN).parent().unwrap().as_os_str().to_owned());
+        deps.path = Some(path.as_os_str().to_owned());
         deps.connect_timeout = Duration::from_secs(20);
         deps.call_timeout = Duration::from_secs(20);
         let rt = ConnectorRuntime::new(deps);
@@ -123,11 +127,12 @@ fn text(r: &rmcp::model::CallToolResult) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn sc_plain_official_sdk_server_is_callable_through_the_gateway() {
-    let r = Rig::new();
+async fn sc_32_an_independent_official_sdk_server_works_through_the_gateway() {
+    let program = openchums_testkit::standalone_mcp_program();
+    let r = Rig::with_program_path(program.path());
     let c = r.install_plain(
         "plain",
-        json!({"transport": "stdio", "command": "plain-mcp-server"}),
+        json!({"transport": "stdio", "command": openchums_testkit::STANDALONE_MCP_PROGRAM}),
     );
     assert_eq!(c.state, ConnectorState::Validated);
     let c = r.configure(

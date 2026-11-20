@@ -1,5 +1,12 @@
 # Progress
 
+**M7 reached offline on Windows** (2026-11-20). The full `cargo xtask check` passed across the runtime and
+harness workspaces with Rust 1.99.1 MSVC. SC-21 built a copied connector with no runtime source changes.
+SC-22 blocked only work that needed the failed connector. SC-23 showed who held the desktop lease and
+ran the waiting task after release. SC-32 used an independently built official-SDK MCP server through
+the real gateway with runtime-side credential and effect configuration. Connector provider tests used
+synthetic fixtures. The Gmail provider and account choice remains open under D-26.
+
 **M6 reached offline on Linux** (2026-11-19). [SC-16 through SC-20](../crates/daemon/tests/learning.rs) pass through the composed runtime with synthetic data. Teaching publishes a checked provisional report, task-only corrections stay in the addressed task, due work runs in a separate session during a busy lesson, running work completes on its original pin, and an unattended provisional trigger produces a verification alert before starting a session. The full repository gate passed across both workspaces. M6 used offline verification.
 
 **M6 verified offline on Windows** (2026-11-20). At `2f6ba33`, `cargo xtask check` passed 1,056 tests across both workspaces, including SC-16 through SC-20. The host ran Windows 11 Pro 25H2 x64 (build 26200.9711) with Rust 1.99.1 MSVC.
@@ -207,7 +214,8 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-122 | 13f5754 | 2026-11-20 | SC-21 builds and runs a renamed connector in a temporary copy of the tracked checkout. The CI gate checks byte-for-byte that the existing source is untouched and that additions are confined to the new package, apart from shared Cargo lock metadata. A negative test detects changes even under a relocated runtime path. |
 | S-123 | 7e6d369 | 2026-11-20 | An owner-selected ntfy connector receives references to newly committed alerts and approval requests (ADR-0066). Delivery failures leave the original alert visible to clients. Offline delivery tests use a loopback HTTP fixture. |
 | S-124 | 4e1c2a7 | 2026-11-20 | The Google Calendar connector reads events overlapping a local date and preserves all-day dates, timed offsets and source links. The recorded-response contract covers pagination, authentication and midnight bounds across a daylight-saving transition (ADR-0067). |
-| S-125 | (this) | 2026-11-20 | The recorded-response fallback assumes personal Gmail (D-26 remains open). A send is bound to the draft snapshot and recipient. The runtime reconciles uncertain writes via standard MCP; the Gmail fixture finds an already-sent message by its idempotency Message-ID with one send request (ADR-0068). |
+| S-125 | 277df1f | 2026-11-20 | The recorded-response fallback assumes personal Gmail (D-26 remains open). A send is bound to the draft snapshot and recipient. The runtime reconciles uncertain writes via standard MCP; the Gmail fixture finds an already-sent message by its idempotency Message-ID with one send request (ADR-0068). |
+| S-126 | (this) | 2026-11-20 | SC-22 stops a real stdio connector and checks the dependent task reason and independent task success. SC-23 checks desktop lease exclusion, the visible holder and the waiting task completing after release. SC-32 builds an official-SDK server in its own registry-only Cargo workspace and checks gateway discovery, calls, credentials, effect policy and approval. **M7.** |
 
 ## Blocked
 
@@ -341,7 +349,7 @@ S-085 owner steps (Linux reference host, from the repository root):
 
 ## Notes for the next session
 
-- **Next implementation step** is S-126 (M7), the remaining scenario checks.
+- **M7 is complete.** Phase 12 begins with S-130. Follow the owner gates recorded in PLAN for later M8 steps.
 - **Owner follow-up backlog:** resume eligible work after sign-in or connector recovery, decide and implement
   native connector isolation (D-25), confirm the mail provider/account and run live reconciliation (D-26), run a
   controlled inbox pilot, and benchmark memory retrieval. Live M6 learning and proactive conversation replay

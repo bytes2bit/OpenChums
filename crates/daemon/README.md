@@ -34,6 +34,10 @@ name)` pairs a client with local access to the home for `openchums init` (ADR-00
 (ADR-0032). Contract tests in `tests/client_api.rs` check every request, result, error and event against the
 published schema (`tests/common/rpc.rs`); `tests/sdk.rs` drives the daemon through the typed SDK.
 
+Optional notification delivery reads newly committed alerts from the change feed. Set
+`[connectors] notification` to an enabled notification connector such as [ntfy](../../connectors/ntfy/README.md).
+The alert stays available through the Client API if delivery fails (ADR-0066).
+
 Dependencies: `protocol`, `core`, `util`, `store`, `gateway`, `connector-host`, `services`, `client-api`; `toml` 0.9.12 for
 `config.toml`; `jiff` for log timestamps; `rand` for IDs; `tokio` with `signal`. Dev-only: `testkit`,
 `engine` (the fake engine), `reqwest` (the emit endpoint in SC-03), `tempfile`, `client-sdk` (the scenario

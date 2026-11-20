@@ -204,7 +204,8 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-102n | e6dbf16 | 2026-11-20 | MCP lists and dispatches only the pinned skill's required connector tools that are currently enabled and permitted. Runtime tools keep their session restrictions. Before each task turn, missing requirements produce a blocker naming the tools (ADR-0059). Regressions exercise the real MCP endpoint and Client API. |
 | S-120 | 15e9d02 | 2026-11-20 | The optional connector SDK defines, generates and validates package manifests with the installer's shared rules. The Files generator reproduces the shipped metadata, and the package retains its original bytes. Files serves its tools over standard MCP stdio. The plain `rmcp` server still works through the gateway without the connector SDK. Native Windows `cargo xtask check` passed 1,066 tests across both workspaces with Rust 1.99.1 MSVC. |
 | S-121 | bbc4d04 | 2026-11-20 | The connector dev runner validates a local package and uses the official MCP client to exercise its stdio tools and polling cursor. The copyable walkthrough includes a read tool, bundled skill and event source. The Windows gate runs the walkthrough end to end. |
-| S-122 | (this) | 2026-11-20 | SC-21 builds and runs a renamed connector in a temporary copy of the tracked checkout. The CI gate checks byte-for-byte that the existing source is untouched and that additions are confined to the new package, apart from shared Cargo lock metadata. A negative test detects changes even under a relocated runtime path. |
+| S-122 | 13f5754 | 2026-11-20 | SC-21 builds and runs a renamed connector in a temporary copy of the tracked checkout. The CI gate checks byte-for-byte that the existing source is untouched and that additions are confined to the new package, apart from shared Cargo lock metadata. A negative test detects changes even under a relocated runtime path. |
+| S-123 | (this) | 2026-11-20 | An owner-selected ntfy connector receives references to newly committed alerts and approval requests (ADR-0066). Delivery failures leave the original alert visible to clients. Offline delivery tests use a loopback HTTP fixture. |
 
 ## Blocked
 
@@ -338,7 +339,7 @@ S-085 owner steps (Linux reference host, from the repository root):
 
 ## Notes for the next session
 
-- **Next implementation step** is S-123 (M7), the notification connector.
+- **Next implementation step** is S-124 (M7), the read-only calendar connector.
 - **Owner follow-up backlog:** resume eligible work after sign-in or connector recovery, decide and implement
   native connector isolation (D-25), implement provider-backed mail reconciliation (S-125/D-26), run a
   controlled inbox pilot, and benchmark memory retrieval. Live M6 learning and proactive conversation replay

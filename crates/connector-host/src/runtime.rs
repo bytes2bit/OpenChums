@@ -21,6 +21,8 @@ use std::{
     time::Duration,
 };
 
+const NOTIFICATION_TOOL: &str = "notify.send";
+
 #[derive(Clone)]
 pub struct ConnectorRuntimeDeps {
     pub host: Arc<ConnectorHost>,
@@ -624,7 +626,10 @@ impl ConnectorRuntime {
                     continue;
                 };
                 let name = local.qualified(&live.manifest.id);
-                if !live.install.enabled_tools.contains(&name) {
+                if !live.install.enabled_tools.contains(&name)
+                    || (local.as_str() == NOTIFICATION_TOOL
+                        && live.manifest.has_role(ConnectorRole::Notification))
+                {
                     continue;
                 }
                 let declared = live.manifest.tools.iter().find(|t| t.name == local);
@@ -650,6 +655,14 @@ impl ConnectorRuntime {
         out
     }
 
+    /// Send alert references using an owner-selected notification-role connector.
+    pub fn notifier(self: &Arc<Self>, connector: ConnectorName) -> Arc<dyn Notifier> {
+        Arc::new(ConnectorNotifier {
+            runtime: self.clone(),
+            connector,
+        })
+    }
+
     /// The client for a connected connector, by namespace; `None` when it is not connected.
     pub fn client(&self, namespace: &str) -> Option<Arc<dyn ConnectorClient>> {
         let slots = self.slots();
@@ -662,6 +675,45 @@ impl ConnectorRuntime {
             generation: slot.generation,
             runtime: self.me.clone(),
         }))
+    }
+}
+
+struct ConnectorNotifier {
+    runtime: Arc<ConnectorRuntime>,
+    connector: ConnectorName,
+}
+
+impl Notifier for ConnectorNotifier {
+    fn notify(&self, alert: Alert) -> BoxFuture<'_, PortResult<()>> {
+        Box::pin(async move {
+            let unavailable = || envelope(ErrorCode::Unavailable, "Notification delivery is unavailable.");
+            let tool = ConnectorToolName::new(NOTIFICATION_TOOL).expect("static tool name");
+            let qualified = tool.qualified(&self.connector);
+            let conn = self
+                .runtime
+                .slots()
+                .get(self.connector.as_str())
+                .and_then(|slot| slot.live.as_ref())
+                .filter(|live| {
+                    live.manifest.has_role(ConnectorRole::Notification)
+                        && live.install.enabled_tools.contains(&qualified)
+                        && live.conn.tools.iter().any(|tool| tool.name == NOTIFICATION_TOOL)
+                })
+                .map(|live| live.conn.clone())
+                .ok_or_else(unavailable)?;
+            let arguments = JsonObject::from_iter([
+                ("alertId".into(), json!(alert.id)),
+                ("kind".into(), json!(alert.kind)),
+            ]);
+            let outcome = conn
+                .call(NOTIFICATION_TOOL, arguments, None)
+                .await
+                .map_err(|_| unavailable())?;
+            if outcome.is_error == Some(true) {
+                return Err(unavailable());
+            }
+            Ok(())
+        })
     }
 }
 

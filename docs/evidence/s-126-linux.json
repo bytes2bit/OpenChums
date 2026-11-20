@@ -1,0 +1,35 @@
+{
+  "date": "2026-11-20",
+  "revision": "f6ac8a61b8a631c6660efc934cfde1c8d82a2080",
+  "equivalentRevision": "9fa92b97a83ed81544758cd2f9085e683bdc6d35",
+  "platform": "CachyOS Linux x86_64",
+  "rust": "1.99.1",
+  "offline": {
+    "command": "cargo xtask check",
+    "passedTests": 1086,
+    "scenarios": ["SC-21", "SC-22", "SC-23", "SC-32"],
+    "connectorProviderFixtures": ["Gmail", "Google Calendar", "ntfy"]
+  },
+  "live": {
+    "passed": true,
+    "transport": "ChatGPT subscription via the OpenChums release bridge",
+    "setup": "Fresh Chum in an isolated signed-in home. The walkthrough package launched the built connector through a stdio trace wrapper.",
+    "configuration": "The Client API connector.configure method selected walkthrough.read.",
+    "prompt": "Please check the current status using the walkthrough connector's read tool. Reply with just the status value it returns.",
+    "requestedModel": "gpt-6-luna",
+    "servedModel": null,
+    "effort": "medium",
+    "providerUsage": {
+      "inputTokens": 3040,
+      "outputTokens": 21,
+      "reasoningTokens": 0,
+      "cacheReadTokens": 0
+    },
+    "mcpReadCalls": 1,
+    "mcpReadResponse": {"status": "ready"},
+    "reply": "ready",
+    "externalActions": 0,
+    "runtimeExitCode": 0,
+    "initialAttempt": "CLI configuration left the tool allowlist empty. The model reported the tool unavailable and made zero MCP read calls."
+  }
+}

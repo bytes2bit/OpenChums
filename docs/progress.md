@@ -1,11 +1,19 @@
 # Progress
 
-**M7 reached offline on Windows** (2026-11-20). The full `cargo xtask check` passed 1076 tests across the runtime and
-harness workspaces with Rust 1.99.1 MSVC. SC-21 built a copied connector with no runtime source changes.
+**M7 verified on Linux** (2026-11-20). On CachyOS x86_64 at `f6ac8a6`, `cargo xtask check` passed
+1,086 tests across both workspaces, including SC-21, SC-22, SC-23 and SC-32. In a separate ChatGPT
+subscription smoke test, an ordinary `openchums chat` request used `gpt-6-luna` at medium effort
+through the release bridge. The MCP trace showed one `walkthrough.read` call returning
+`{"status":"ready"}`, and the Chum replied `ready`. The Client API selected the connector tool, the run
+recorded zero external actions, and the runtime stopped cleanly. Gmail, Google Calendar and ntfy were
+tested against offline fixtures. [Linux evidence](evidence/s-126-linux.json)
+
+**M7 reached offline on Windows** (2026-11-20). The full `cargo xtask check` passed 1,076 tests across
+the runtime and harness workspaces with Rust 1.99.1 MSVC. SC-21 built a copied connector with no runtime source changes.
 SC-22 blocked only work that needed the failed connector. SC-23 showed who held the desktop lease and
 ran the waiting task after release. SC-32 used an independently built official-SDK MCP server through
 the real gateway with runtime-side credential and effect configuration. Connector provider tests used
-synthetic fixtures. The Gmail provider and account choice remains open under D-26.
+synthetic fixtures. The mail provider and account choice remains open under D-26.
 
 **M6 reached offline on Linux** (2026-11-19). [SC-16 through SC-20](../crates/daemon/tests/learning.rs) pass through the composed runtime with synthetic data. Teaching publishes a checked provisional report, task-only corrections stay in the addressed task, due work runs in a separate session during a busy lesson, running work completes on its original pin, and an unattended provisional trigger produces a verification alert before starting a session. The full repository gate passed across both workspaces. M6 used offline verification.
 
@@ -209,17 +217,18 @@ ADR-0010 are superseded records from the TypeScript period.
 | S-114 | 2262c49 | 2026-11-19 | SC-16 through SC-20 pass against the composed daemon (Client API, gateway, sandbox worker seam and scheduler). Trigger admission pins the latest released version, then blocks provisional work before inference with a verification alert (ADR-0065). A one-off correction received during the turn that asked for input resumes the task only after that turn ends. **M6.** |
 | S-051a | b009590 | 2026-11-20 | Owner-prioritized action hardening before M7. The gateway rechecks current policy in the outbox execution transaction for explicit approvals, reconsideration and standing grants (ADR-0011). Paused clients keep their approval cards pending. Regressions cover runtime and Chum pauses, changed scope and deny rules, and a grant revoked after proposal. |
 | S-102n | e6dbf16 | 2026-11-20 | MCP lists and dispatches only the pinned skill's required connector tools that are currently enabled and permitted. Runtime tools keep their session restrictions. Before each task turn, missing requirements produce a blocker naming the tools (ADR-0059). Regressions exercise the real MCP endpoint and Client API. |
-| S-120 | 15e9d02 | 2026-11-20 | The optional connector SDK defines, generates and validates package manifests with the installer's shared rules. The Files generator reproduces the shipped metadata, and the package retains its original bytes. Files serves its tools over standard MCP stdio. The plain `rmcp` server still works through the gateway without the connector SDK. Native Windows `cargo xtask check` passed 1,066 tests across both workspaces with Rust 1.99.1 MSVC. |
-| S-121 | bbc4d04 | 2026-11-20 | The connector dev runner validates a local package and uses the official MCP client to exercise its stdio tools and polling cursor. The copyable walkthrough includes a read tool, bundled skill and event source. The Windows gate runs the walkthrough end to end. |
-| S-122 | 13f5754 | 2026-11-20 | SC-21 builds and runs a renamed connector in a temporary copy of the tracked checkout. The CI gate checks byte-for-byte that the existing source is untouched and that additions are confined to the new package, apart from shared Cargo lock metadata. A negative test detects changes even under a relocated runtime path. |
-| S-123 | 7e6d369 | 2026-11-20 | An owner-selected ntfy connector receives references to newly committed alerts and approval requests (ADR-0066). Delivery failures leave the original alert visible to clients. Offline delivery tests use a loopback HTTP fixture. |
-| S-124 | 4e1c2a7 | 2026-11-20 | The Google Calendar connector reads events overlapping a local date and preserves all-day dates, timed offsets and source links. The recorded-response contract covers pagination, authentication and midnight bounds across a daylight-saving transition (ADR-0067). |
-| S-125 | 277df1f | 2026-11-20 | The recorded-response fallback assumes personal Gmail (D-26 remains open). A send is bound to the draft snapshot and recipient. The runtime reconciles uncertain writes via standard MCP; the Gmail fixture finds an already-sent message by its idempotency Message-ID with one send request (ADR-0068). |
-| S-126 | c3ce321 | 2026-11-20 | SC-22 stops a real stdio connector and checks the dependent task reason and independent task success. SC-23 checks desktop lease exclusion, the visible holder and the waiting task completing after release. SC-32 builds an official-SDK server in its own registry-only Cargo workspace and checks gateway discovery, calls, credentials, effect policy and approval. **M7.** |
+| S-120 | c2714af | 2026-11-20 | The optional connector SDK defines, generates and validates package manifests with the installer's shared rules. The Files generator reproduces the shipped metadata, and the package retains its original bytes. Files serves its tools over standard MCP stdio. The plain `rmcp` server still works through the gateway without the connector SDK. Native Windows `cargo xtask check` passed 1,066 tests across both workspaces with Rust 1.99.1 MSVC. |
+| S-121 | 0bc537e | 2026-11-20 | The connector dev runner validates a local package and uses the official MCP client to exercise its stdio tools and polling cursor. The copyable walkthrough includes a read tool, bundled skill and event source. The Windows gate runs the walkthrough end to end. |
+| S-122 | 28ff21f | 2026-11-20 | SC-21 builds and runs a renamed connector in a temporary copy of the tracked checkout. The CI gate checks byte-for-byte that the existing source is untouched and that additions are confined to the new package, apart from shared Cargo lock metadata. A negative test detects changes even under a relocated runtime path. |
+| S-123 | 25d365a | 2026-11-20 | An owner-selected ntfy connector receives references to newly committed alerts and approval requests (ADR-0066). Delivery failures leave the original alert visible to clients. Offline delivery tests use a loopback HTTP fixture. |
+| S-124 | 13c67f7 | 2026-11-20 | The Google Calendar connector reads events overlapping a local date and preserves all-day dates, timed offsets and source links. The recorded-response contract covers pagination, authentication and midnight bounds across a daylight-saving transition (ADR-0067). |
+| S-125 | d0247d6 | 2026-11-20 | The recorded-response fallback assumes personal Gmail (D-26 remains open). A send is bound to the draft snapshot and recipient. The runtime reconciles uncertain writes via standard MCP; the Gmail fixture finds an already-sent message by its idempotency Message-ID with one send request (ADR-0068). |
+| S-126 | 31740d0 | 2026-11-20 | SC-22 stops a real stdio connector and checks the dependent task reason and independent task success. SC-23 checks desktop lease exclusion, the visible holder and the waiting task completing after release. SC-32 builds an official-SDK server in its own registry-only Cargo workspace and checks gateway discovery, calls, credentials, effect policy and approval. **M7.** |
+| S-126a | (this) | 2026-11-20 | Recorded Linux acceptance for SC-21, SC-22, SC-23 and SC-32 and the supplemental ChatGPT subscription smoke test. Documented tool selection through the Client API for installed connectors. |
 
 ## Blocked
 
-- M5 and M6 have no outstanding milestone acceptance checks.
+- M5, M6 and M7 have no outstanding milestone acceptance checks.
 
 ## Windows M5 verification
 

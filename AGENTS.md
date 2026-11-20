@@ -82,7 +82,6 @@ Extend this table in the same commit that introduces a path.
 | `connectors/mail` | present | builtin Gmail mail connector and send reconciliation, using the recorded-response fallback for D-26 (S-125) |
 | `connectors/ntfy` | present | builtin notification connector for authenticated ntfy topics over stdio MCP (S-123) |
 | `connectors/walkthrough` | present | copyable standard MCP connector with a read tool, bundled skill and event source (S-121) |
-| `connectors/<name>` | planned (M7) | further builtin connectors, each a standalone standard MCP server crate |
 | `harness/bridge` (`openchums-bridge`) | present (S-081) | private stdio child over shared bounded IPC; library `serve` with the headless turn loop (ADR-0038): Responses sampling, the session gateway's MCP tools as the only functions (`rmcp` client), interrupt; `worker` runs the approved `builtin.exec` and the runtime's skill steps (`run_worker`, ADR-0053) under bubblewrap on Linux or the pinned native PSEC runner on capable Windows hosts (ADR-0040); `auth` holds ChatGPT credentials from the runtime or device sign-in, refreshes them and lists configured models from the catalog (ADR-0041) |
 | `harness/`, `harness/codex-api` | present (S-081b) | separate checked Cargo workspace and lockfile, upstream licence/notices and reduced transport modules (subscription model discovery and the Responses request/stream path over native TLS, quota and Responses event parsing); feature `loopback` exists only for tests |
 

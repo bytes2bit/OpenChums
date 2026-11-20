@@ -21,3 +21,11 @@ Invariants/scenarios: INV-03 (`approve` binds to the hash of the card it shows),
 the Client API), INV-05 (the token file is 0600 and the runtime stores only its hash).
 
 Validation: `cargo test -p openchums-cli` (each command against an in-process runtime).
+
+## Enabling connector tools
+
+New connector installs start with an empty tool allowlist. `openchums connectors configure` sets connector
+configuration values. To select the tools a Chum can use, call `connector.configure` through the
+[Client API](../../docs/generated/client-api.md) with `enabledTools` set to fully qualified names such as
+`walkthrough.read`. Then run `openchums connectors enable ID` and check the connected tool count with
+`openchums connectors`. Disable a running connector before changing its configuration.

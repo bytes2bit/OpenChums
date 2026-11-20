@@ -11,10 +11,8 @@ openchums-core = { path = "../core" }
 openchums-util = { path = "../util" }
 serde.workspace = true
 serde_json.workspace = true
-serde_path_to_error.workspace = true
 sha2.workspace = true
 hex.workspace = true
-url.workspace = true
 tokio.workspace = true
 rmcp.workspace = true
 reqwest.workspace = true

@@ -1,7 +1,7 @@
 //! Connector configuration (ADR-0017). Values are checked against the manifest's fields. Error messages
 //! name keys and expected types, never values. Secret values never leave the secret store's entry.
-use crate::errors::{ValidationError, ValidationErrors, token};
-use crate::manifest::config_type_mismatch;
+use crate::errors::{ValidationError, ValidationErrors};
+use openchums_protocol::manifest_validation::{config_type_mismatch, escape_pointer_token};
 use openchums_protocol::*;
 use std::collections::BTreeSet;
 
@@ -42,7 +42,7 @@ pub(crate) fn plan_configuration(
     let mut config = install.config.clone();
     let mut secrets = stored_secrets.clone();
     for (key, value) in &change.values {
-        let pointer = format!("/values/{}", token(key));
+        let pointer = format!("/values/{}", escape_pointer_token(key));
         let Some(field) = m.config.iter().find(|f| f.key.as_str() == key) else {
             // Echo the key only when it is a well-formed key, never arbitrary input.
             let message = if ConfigKey::new(key.as_str()).is_ok() {
@@ -85,7 +85,7 @@ pub(crate) fn plan_configuration(
         };
         if field.required && !has && !refused.contains(key) {
             errors.push(ValidationError::new(
-                format!("/values/{}", token(key)),
+                format!("/values/{}", escape_pointer_token(key)),
                 format!("`{key}` is required"),
             ));
         }

@@ -10,7 +10,12 @@ Public API:
 - Binary `openchums-connector-files` serves MCP over stdio. Its configuration arrives in the launch
   environment: `FOLDERS`, a JSON list of absolute folder paths (the manifest's required `folders` field).
 - Package `package/connector.json` is the manifest the runtime installs, with the launch command
-  `openchums-connector-files` resolved through `PATH`. Its tools:
+  `openchums-connector-files` resolved through `PATH`. Generate its metadata with
+  `cargo run -p openchums-connector-files --example manifest`. The example emits pretty-printed
+  JSON and its test compares the parsed metadata with the shipped manifest, whose bytes determine
+  the package hash.
+
+  Its tools:
 
   | Tool | Effect | Output | Does |
   | --- | --- | --- | --- |
@@ -30,13 +35,14 @@ hard-links it into place, which fails if anything exists there. `overwrite` refu
 symlink or a directory, then renames a temporary file over the target. Errors are tool error results that
 never echo file content.
 
-Dependencies: `rmcp` (official SDK), `tokio`, `serde_json`, `base64`. No OpenChums crate (AGENTS.md rule 5);
-`openchums-protocol` and `tempfile` are test dependencies for the manifest check and temporary folders.
+Dependencies: `rmcp` (official SDK), `tokio`, `serde_json`, `base64`. Authoring uses the optional
+`openchums-connector-sdk` through a development dependency. Tests also use `openchums-protocol`
+and `tempfile`.
 
 Invariants/scenarios: INV-13 (an ordinary MCP server; no runtime file knows it), §10.1 (overwrite is
 irreversible, a new-file write reversible), INV-05 (no credentials; only granted folders), §10.5 (read output
 is untrusted).
 
-Validation: `cargo test -p openchums-connector-files` runs the filesystem behaviour, the manifest
-classification and the binary over real MCP stdio. `crates/testkit/tests/files_connector.rs` validates the
+Validation: `cargo test -p openchums-connector-files` runs the filesystem behaviour, manifest
+generation and classification, and the binary over real MCP stdio. `crates/testkit/tests/files_connector.rs` validates the
 package with the connector host's validator and checks the gateway's classification of its tools.

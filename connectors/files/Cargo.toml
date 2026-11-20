@@ -12,6 +12,10 @@ path = "src/lib.rs"
 name = "openchums-connector-files"
 path = "src/main.rs"
 
+[[example]]
+name = "manifest"
+test = true
+
 [dependencies]
 rmcp.workspace = true
 tokio = { workspace = true, features = ["io-std"] }
@@ -19,6 +23,7 @@ serde_json.workspace = true
 base64.workspace = true
 
 [dev-dependencies]
+openchums-connector-sdk = { path = "../../crates/connector-sdk" }
 openchums-protocol = { path = "../../crates/protocol" }
 tempfile.workspace = true
 

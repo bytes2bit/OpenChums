@@ -9,17 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Configuration keys the launch environment uses itself; manifests may not declare them.
-pub const RESERVED_CONFIG_KEYS: &[&str] = &[
-    "path",
-    "home",
-    "tmpdir",
-    "lang",
-    #[cfg(windows)]
-    "systemroot",
-];
-/// Configuration keys with this prefix are reserved for runtime variables such as the event endpoint.
-pub const RESERVED_CONFIG_PREFIX: &str = "openchums_";
+pub use openchums_protocol::manifest_validation::{RESERVED_CONFIG_KEYS, RESERVED_CONFIG_PREFIX};
 
 /// Where and how a stdio event source posts its events (ADR-0019). Debug output hides the token.
 #[derive(Clone)]

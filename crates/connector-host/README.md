@@ -86,9 +86,9 @@ declares with `idempotencyKey` carries the action's key in request `_meta` as `o
 JSON-RPC error becomes an error result; a transport failure or the 60 s call timeout is `unavailable`, so
 external actions become `in_doubt`. `reconcile` answers `unknown`, so the user decides.
 
-Dependencies: protocol/core/util only. `serde`/`serde_json` for manifests, and `serde_path_to_error`
-(already locked through `axum`) to locate the first shape error. `sha2`/`hex` hash package files; `url`
-checks Streamable HTTP endpoints. `tokio`, `rmcp` 3.5.1 (official SDK, client) and `reqwest` (its HTTP
+Dependencies: protocol/core/util only. The protocol crate shares manifest rules with the authoring SDK.
+The host provides its scanned package index and runtime version to the validator. `serde`/`serde_json`
+handle JSON, and `sha2`/`hex` hash package files. `tokio`, `rmcp` 3.5.1 (official SDK, client) and `reqwest` (its HTTP
 client) run connections. `axum` serves the emit endpoint; `base64`, `rand` and `subtle` make and compare its
 tokens, as in the gateway. `tempfile` is a test dependency.
 

@@ -17,8 +17,8 @@ alerts, and ADR-0024 left open how a task waiting for approval continues.
   approval covers.
 - **Decisions.** `action.approve {actionId, payloadHash}` passes the hash the user saw to the pipeline: a
   different hash is refused with `conflict` and changes nothing (INV-03); the approval expires after 24 hours.
-  The approved action runs at once. `action.deny` declines an action that has not started. Both are audited
-  with the client as actor.
+  The approved action runs at once when current policy permits it (ADR-0011). A pause leaves the card pending.
+  `action.deny` declines an action that has not started. Both decisions are audited with the client as actor.
 - **Tasks continue.** A turn that ends while its task has `proposed` or `awaiting_approval` actions leaves the
   task in `waiting_approval`, never `succeeded` (S-073a). When a decision leaves the task with nothing to
   decide, it moves to `running` and the coordinator continues it; the continue prompt lists what became of

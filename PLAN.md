@@ -160,6 +160,7 @@ Legend: 🔒 needs owner input. **M-n** marks a spec milestone. "Spec" lists the
 | --- | --- | --- | --- |
 | S-050 | `gateway`: standard MCP endpoint on loopback with a session-scoped token; filtered, deterministically ordered schemas pinned to a capability version. | A session sees only its permitted tools; revoked permissions/tokens fail immediately despite an older cached policy summary; new tools require a version update. | §4.4, §7.6 |
 | S-051 | `gateway`: action pipeline — classify, evaluate policy, raise alert, wait for approval or proceed, execute with idempotency key, record. | Tests for `ask`, `notify`, `deny` and hold paths. | §10, INV-01, INV-02 |
+| S-051a | Revalidate external action authority when the outbox claims execution. | Pauses, changed scope or deny rules, and revoked grants prevent dispatch. Concurrent approval still dispatches once. | §10.2–§10.6, INV-01–INV-04, INV-08 |
 | S-052 | `gateway`: runtime tools in the `chum.` namespace. No tool can approve, grant or read a secret. | INV-04 and INV-05 tests enumerate the tool list and assert the absence. | §4.4 |
 | S-053 | `gateway`: taint tracking and its effect on grants and memory labels. | SC-07 logic passes at unit level. | §10.5 |
 | S-054 | `connector-host`: manifest validation and install lifecycle state machine. | Invalid manifests are rejected with precise errors. | §11.3, §11.6 |

@@ -353,6 +353,59 @@ async fn sc_04_an_external_write_without_a_grant_waits_for_approval_and_raises_a
 }
 
 #[tokio::test]
+async fn inv_01_the_client_cannot_approve_an_action_while_paused() {
+    let w = world(Arc::new(|turn, _| match turn {
+        0 => vec![
+            send(BOSS, "The report."),
+            FakeStep::Say("I asked to send it.".into()),
+        ],
+        _ => vec![FakeStep::Say("The report is sent.".into())],
+    }))
+    .await;
+    let task = w.task("Send the report");
+    w.until(&task, TaskState::WaitingApproval).await;
+    let pending = w.actions(None).await.remove(0);
+
+    w.c.call::<RuntimePause>(PauseParams { paused: true })
+        .await
+        .unwrap();
+    let error = w.approve(&pending.id, &pending.payload_hash).await.unwrap_err();
+    assert_eq!(error.code(), Some(ErrorCode::FailedPrecondition));
+    assert!(error.to_string().contains("runtime paused"));
+    assert_eq!(w.actions(None).await, std::slice::from_ref(&pending));
+    assert!(w.mail.calls().is_empty());
+    w.c.call::<RuntimePause>(PauseParams { paused: false })
+        .await
+        .unwrap();
+
+    w.c.call::<ChumPause>(ChumPauseParams {
+        chum_id: w.chum.clone(),
+        paused: true,
+    })
+    .await
+    .unwrap();
+    let error = w.approve(&pending.id, &pending.payload_hash).await.unwrap_err();
+    assert_eq!(error.code(), Some(ErrorCode::FailedPrecondition));
+    assert!(error.to_string().contains("Chum paused"));
+    assert_eq!(w.actions(None).await, std::slice::from_ref(&pending));
+    assert!(w.mail.calls().is_empty());
+    assert_eq!(w.state(&task).await, TaskState::WaitingApproval);
+    assert_eq!(w.alerts().await[0].state, AlertState::Unread);
+    w.c.call::<ChumPause>(ChumPauseParams {
+        chum_id: w.chum.clone(),
+        paused: false,
+    })
+    .await
+    .unwrap();
+
+    let action = w.approve(&pending.id, &pending.payload_hash).await.unwrap();
+    assert_eq!(action.state, ActionState::Succeeded);
+    assert_eq!(w.mail.calls().len(), 1);
+    w.until(&task, TaskState::Succeeded).await;
+    w.stop().await;
+}
+
+#[tokio::test]
 async fn sc_05_a_changed_payload_voids_the_approval_and_needs_a_new_one() {
     let w = world(Arc::new(|turn, _| match turn {
         0 => vec![send(BOSS, "Draft v1"), FakeStep::Say("Asked to send v1.".into())],

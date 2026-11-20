@@ -510,6 +510,8 @@ Modes: `allow` (read and internal only), `ask`, `notify`, `deny`. Evaluation ord
 
 **This settles v0.2's top open question.** Approval before execution is the default. A standing grant converts `ask` into `notify` for exactly the operations it matches. Both satisfy the owner's rule that external writes alert the user (INV-02). A current, explicit user instruction ("send it") authorizes that one action and still produces an alert.
 
+`[DEFAULT]` (ADR-0011): The gateway rechecks current policy as the outbox claims execution. A valid explicit approval supplies authority for an `ask` decision, subject to pause, deny and scope. Grant-backed actions still require the same matching grant. If paused, a new approval is refused and its card remains pending. An action already approved is held for reconsideration.
+
 ### 10.3 Grants
 
 - Fields: tool, constraints (exact recipients, folder, filename pattern, parameter matchers), effect ceiling, expiry (default 90 days), daily limit, `allow_tainted` (default false).

@@ -56,6 +56,10 @@ pub struct ApproveInput {
 }
 /// A tool result and whether it carries connector-authored content (as opposed to runtime text).
 type Reply = (ToolCallResult, bool);
+struct ExecutionClaim {
+    action: Action,
+    alert: Option<Alert>,
+}
 pub struct ActionPipeline {
     d: ActionPipelineDeps,
     waiters: Mutex<BTreeMap<ActionId, tokio::sync::oneshot::Sender<Reply>>>,
@@ -194,7 +198,7 @@ impl ActionPipeline {
                 ));
             }
         }
-        let decision = self.decide(&call.session, &call.tool, &content, effect)?;
+        let decision = self.decide(&call.session, &call.tool.name, &content, effect)?;
         let (result, from_connector) = if !is_external_effect(effect) {
             self.run_internal(&call.session, &call.tool, &content, effect, &decision, client)
                 .await?
@@ -327,30 +331,16 @@ impl ActionPipeline {
             &action,
             &Approval {
                 payload_hash: input.payload_hash,
-                client_id: input.client_id.clone(),
+                client_id: input.client_id,
                 approved_at: now,
                 expires_at: expiry,
             },
         )?;
-        self.d.tx.transaction(&mut || {
-            self.d.actions.update(&approved, action.state)?;
-            self.resolve_approval_alert(&approved)?;
-            self.audit_action(
-                &approved,
-                "action.approve",
-                json!({"kind":"client","id":input.client_id}),
-            )
-        })?;
         let (content, tool) = self.load(&approved)?;
         let client = (self.d.executor)(tool_namespace(&approved.tool), &Self::session_of(&approved));
-        let (result, from_connector) = if let Some(c) = client {
-            match self.execute(approved.clone(), &tool, &content, c, false).await {
-                Ok(r) => r,
-                Err(e) => return self.settled_elsewhere(id, approved.state, e),
-            }
-        } else {
-            (self.unavailable(&approved), false)
-        };
+        let (result, from_connector) = self
+            .execute(approved, &tool, &content, client, action.state)
+            .await?;
         self.wake(id, result, from_connector);
         self.get(id)
     }
@@ -531,28 +521,13 @@ impl ActionPipeline {
         let Some(client) = (self.d.executor)(tool_namespace(&a.tool), &session) else {
             return Ok(a);
         };
-        if a.state == ActionState::Approved && a.approval.is_some() {
-            let (r, from_connector) = self.execute(a, &tool, &content, client, false).await?;
-            self.wake(id, r, from_connector);
-            return self.get(id);
-        }
-        let decision = self.decide(&session, &tool, &content, a.effect_class)?;
         if a.state == ActionState::Approved {
-            if decision.mode != PolicyMode::Notify || decision.grant_id != a.grant_id {
-                let voided = transition_action(
-                    &a,
-                    ActionState::Denied,
-                    self.d.clock.now(),
-                    Some(format!("grant no longer applies: {}", decision.reason)),
-                )?;
-                self.d.tx.transaction(&mut || {
-                    self.d.actions.update(&voided, a.state)?;
-                    self.audit_action(&voided, "action.void", json!({"kind":"runtime"}))
-                })?;
-                return Ok(voided);
-            }
-            self.execute(a, &tool, &content, client, true).await?;
+            let (r, from_connector) = self
+                .execute(a, &tool, &content, Some(client), ActionState::Approved)
+                .await?;
+            self.wake(id, r, from_connector);
         } else {
+            let decision = self.decide(&session, &a.tool, &content, a.effect_class)?;
             self.advance(a, &tool, &content, decision, client, false).await?;
         }
         self.get(id)
@@ -560,7 +535,7 @@ impl ActionPipeline {
     fn decide(
         &self,
         s: &GatewaySession,
-        t: &ToolDescriptor,
+        tool: &ToolName,
         c: &ActionContent,
         effect: EffectClass,
     ) -> PortResult<PolicyDecision> {
@@ -572,7 +547,7 @@ impl ActionPipeline {
                 account: c.account.clone(),
                 destination: c.destination.clone(),
             },
-            &self.d.control.scope(&s.chum_id, tool_namespace(&t.name)),
+            &self.d.control.scope(&s.chum_id, tool_namespace(tool)),
         );
         let mut grant = None;
         if let Some(chum) = &chum
@@ -591,7 +566,7 @@ impl ActionPipeline {
                 &grants,
                 &GrantRequest {
                     chum_id: s.chum_id.clone(),
-                    tool: t.name.clone(),
+                    tool: tool.clone(),
                     effect,
                     account: c.account.clone(),
                     destination: c.destination.clone(),
@@ -611,7 +586,7 @@ impl ActionPipeline {
         Ok(evaluate_policy(&PolicyInput {
             runtime_paused: self.d.control.runtime_paused(),
             chum_paused: chum.as_ref().is_none_or(|c| c.paused),
-            tool: t.name.clone(),
+            tool: tool.clone(),
             effect,
             deny_rules: self.d.control.deny_rules(&s.chum_id),
             scope,
@@ -734,19 +709,7 @@ impl ActionPipeline {
     ) -> PortResult<Reply> {
         let now = self.d.clock.now();
         match d.mode {
-            PolicyMode::Hold => {
-                return Ok((
-                    text(
-                        format!(
-                            "Paused ({}); action {} is held and nothing was done.",
-                            d.reason, a.id
-                        ),
-                        true,
-                        Some(json!({"status":"held","actionId":a.id})),
-                    ),
-                    false,
-                ));
-            }
+            PolicyMode::Hold => return Ok(Self::held(&a, &d.reason)),
             PolicyMode::Deny => {
                 let denied = transition_action(
                     &a,
@@ -770,8 +733,7 @@ impl ActionPipeline {
             PolicyMode::Notify => {
                 let mut approved = transition_action(&a, ActionState::Approved, now, None)?;
                 approved.grant_id = d.grant_id;
-                self.d.actions.update(&approved, a.state)?;
-                return self.execute(approved, t, c, client, true).await;
+                return self.execute(approved, t, c, Some(client), a.state).await;
             }
             PolicyMode::Allow => return Err(fault("external action cannot be allowed silently")),
             PolicyMode::Ask => {}
@@ -836,44 +798,86 @@ impl ActionPipeline {
         }
         Ok((pending, false))
     }
-    async fn execute(
+    /// Called inside the outbox transaction. Reevaluate policy and claim the action together,
+    /// so revocations and other executions under the same grant see a single order.
+    fn claim_execution(
         &self,
-        a: Action,
-        t: &ToolDescriptor,
+        a: &Action,
         c: &ActionContent,
-        client: Arc<dyn ConnectorClient>,
-        alert_at_execution: bool,
-    ) -> PortResult<Reply> {
+        available: bool,
+        previous: ActionState,
+    ) -> PortResult<Result<ExecutionClaim, Reply>> {
+        let decision = self.decide(&Self::session_of(a), &a.tool, c, a.effect_class)?;
         let now = self.d.clock.now();
-        if a.approval.is_some() {
-            let check = check_approval(&a, c, now);
-            if check != ApprovalCheck::Valid {
-                let (state, why) = if check == ApprovalCheck::Expired {
-                    (ActionState::Expired, "expired")
-                } else {
-                    (ActionState::Denied, "content_changed")
-                };
-                let voided = transition_action(&a, state, now, Some(format!("approval void: {why}")))?;
-                self.d.tx.transaction(&mut || {
-                    self.d.actions.update(&voided, a.state)?;
-                    self.audit_action(&voided, "action.void", json!({"kind":"runtime"}))
-                })?;
-                return Ok((
-                    text(
-                        format!("The approval is void ({why}); nothing was done."),
-                        true,
-                        Some(json!({"status":state,"actionId":a.id})),
+        if decision.mode == PolicyMode::Hold {
+            if previous == ActionState::AwaitingApproval {
+                return Err(ErrorEnvelope::new(
+                    ErrorCode::FailedPrecondition,
+                    format!(
+                        "Approval could not be recorded: {}. Resume before approving this action.",
+                        decision.reason
                     ),
-                    false,
-                ));
+                )
+                .expect("nonempty error"));
             }
-        } else if a.grant_id.is_none() {
-            return Err(fault("action has neither an approval nor a grant"));
+            return Ok(Err(Self::held(a, &decision.reason)));
         }
-        let executing = transition_action(&a, ActionState::Executing, now, None)?;
-        let alert = if alert_at_execution {
+        if previous != ActionState::Approved {
+            self.d.actions.update(a, previous)?;
+        }
+        if previous == ActionState::AwaitingApproval {
+            let approval = a
+                .approval
+                .as_ref()
+                .expect("awaiting approval requires a client decision");
+            self.resolve_approval_alert(a)?;
+            self.audit_action(
+                a,
+                "action.approve",
+                json!({"kind":"client","id":approval.client_id}),
+            )?;
+        }
+
+        let refusal = match check_approval(a, c, now) {
+            ApprovalCheck::Expired => Some((ActionState::Expired, "approval expired".to_owned())),
+            ApprovalCheck::ContentChanged => {
+                Some((ActionState::Denied, "approval content changed".to_owned()))
+            }
+            _ if decision.mode == PolicyMode::Deny => {
+                Some((ActionState::Denied, format!("policy: {}", decision.reason)))
+            }
+            ApprovalCheck::Valid if matches!(decision.mode, PolicyMode::Ask | PolicyMode::Notify) => None,
+            ApprovalCheck::Missing
+                if decision.mode == PolicyMode::Notify && a.grant_id == decision.grant_id =>
+            {
+                None
+            }
+            ApprovalCheck::Missing if a.grant_id.is_some() => Some((
+                ActionState::Denied,
+                format!("grant no longer applies: {}", decision.reason),
+            )),
+            _ => return Err(fault("action has no authority to execute")),
+        };
+        if let Some((state, reason)) = refusal {
+            let voided = transition_action(a, state, now, Some(reason.clone()))?;
+            self.d.actions.update(&voided, a.state)?;
+            self.audit_action(&voided, "action.void", json!({"kind":"runtime"}))?;
+            return Ok(Err((
+                text(
+                    format!("The action cannot run ({reason}); nothing was done."),
+                    true,
+                    Some(json!({"status":state,"actionId":a.id})),
+                ),
+                false,
+            )));
+        }
+        if !available {
+            return Ok(Err((self.unavailable(a), false)));
+        }
+        let executing = transition_action(a, ActionState::Executing, now, None)?;
+        let alert = if let Some(grant) = &a.grant_id {
             Some(self.make_alert(
-                &a,
+                a,
                 "action_executed",
                 &format!(
                         "Ran {}{}",
@@ -885,24 +889,46 @@ impl ActionPipeline {
                     ),
                 &format!(
                     "Executed under grant {}. Payload hash: {}.",
-                    a.grant_id.as_ref().unwrap(),
-                    a.payload_hash
+                    grant, a.payload_hash
                 ),
             )?)
         } else {
             None
         };
-        self.d.tx.transaction(&mut || {
-            self.d.actions.update(&executing, a.state)?;
-            if let Some(alert) = &alert {
-                self.d.alerts.insert(alert)?;
-            }
-            self.audit_action(&executing, "action.execute", json!({"kind":"runtime"}))
-        })?;
-        if let Some(alert) = alert {
-            self.notify(alert).await;
+        self.d.actions.update(&executing, a.state)?;
+        if let Some(alert) = &alert {
+            self.d.alerts.insert(alert)?;
         }
+        self.audit_action(&executing, "action.execute", json!({"kind":"runtime"}))?;
+        Ok(Ok(ExecutionClaim {
+            action: executing,
+            alert,
+        }))
+    }
+
+    async fn execute(
+        &self,
+        a: Action,
+        t: &ToolDescriptor,
+        c: &ActionContent,
+        client: Option<Arc<dyn ConnectorClient>>,
+        previous: ActionState,
+    ) -> PortResult<Reply> {
+        let mut claim = None;
+        self.d.tx.transaction(&mut || {
+            claim = Some(self.claim_execution(&a, c, client.is_some(), previous)?);
+            Ok(())
+        })?;
+        let ExecutionClaim {
+            action: executing,
+            alert: execution_alert,
+        } = match claim.expect("claim transaction ran") {
+            Ok(claim) => claim,
+            Err(reply) => return Ok(reply),
+        };
+        // The alert is already durable. Dispatch before awaiting notification delivery.
         let result = client
+            .expect("claim requires a connector")
             .call_tool(ConnectorToolCall {
                 connector: tool_namespace(&t.name).into(),
                 tool: t.name.as_str().split_once('.').unwrap().1.into(),
@@ -931,6 +957,9 @@ impl ActionPipeline {
                     self.d.alerts.insert(&alert)?;
                     self.audit_action(&doubt, "action.in_doubt", json!({"kind":"runtime"}))
                 })?;
+                if let Some(execution_alert) = execution_alert {
+                    self.notify(execution_alert).await;
+                }
                 self.notify(alert).await;
                 return Ok((
                     text(
@@ -975,6 +1004,9 @@ impl ActionPipeline {
                 json!({"kind":"runtime"}),
             )
         })?;
+        if let Some(execution_alert) = execution_alert {
+            self.notify(execution_alert).await;
+        }
         Ok((r, true))
     }
     /// Keeps the connector's result with the action that ran (S-102c): an approval usually arrives after
@@ -1116,6 +1148,16 @@ impl ActionPipeline {
             kind: openchums_protocol::SessionKind::Task,
             task_id: Some(a.task_id.clone()),
         }
+    }
+    fn held(a: &Action, reason: &str) -> Reply {
+        (
+            text(
+                format!("Paused ({reason}); action {} is held and nothing was done.", a.id),
+                true,
+                Some(json!({"status":"held","actionId":a.id})),
+            ),
+            false,
+        )
     }
     fn unavailable(&self, a: &Action) -> ToolCallResult {
         text(

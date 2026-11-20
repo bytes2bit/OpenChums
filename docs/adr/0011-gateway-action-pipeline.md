@@ -23,10 +23,15 @@ by §5).
   action row; the coordinator turns the user's request into a task first.
 - **Read/internal calls are not actions.** They need no approval, alert or reconciliation; policy still holds or
   denies them (pause, deny rules, scope).
+- **Final authorization (S-051a).** The gateway evaluates current §10.2 policy in the transaction that claims
+  `executing`. An explicit approval satisfies `ask` only if its payload and expiry still match. Pause holds any
+  action, and deny rules and scope still apply. An approval submitted during a pause is refused and its card
+  stays pending. A grant-based action still requires the same matching grant, including its daily limit, when
+  execution is claimed. The grant alert is written at claim time and its notification is delivered after dispatch.
 - **Outcomes.** A connector-reported error is `failed`. A call that throws after `executing` was written is
   `in_doubt` with an alert and is reconciled, never retried (INV-08). Stalled actions (`proposed` while paused,
-  `approved` while the connector was down) move forward through `reconsider`, which re-checks the approval or
-  re-runs policy for grant-backed actions and voids them when the authority no longer holds.
+  `approved` while the connector was down) can move forward through `reconsider`, which uses the same final
+  authorization check and voids approvals and grants when they no longer apply.
 
 ## Consequences
 - The Client API (M2) only needs `approve(actionId, payloadHash)` / `deny(actionId)`; there is no approval tool

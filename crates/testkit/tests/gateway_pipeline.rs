@@ -479,6 +479,103 @@ async fn approvals_wait_for_connector_and_expired_approval_is_void() {
     );
 }
 #[tokio::test]
+async fn inv_01_approval_rechecks_destination_scope_before_execution() {
+    let f = Fixture::new();
+    f.pipeline
+        .handle(f.call(write(), json!({"path":"reports/daily.xlsx"})))
+        .await
+        .unwrap();
+    let pending = f.actions().remove(0);
+    f.control.state.lock().unwrap().destinations = Some(vec!["archive/**".into()]);
+
+    let action = approve(&f, &pending).await;
+    assert_eq!(action.state, ActionState::Denied);
+    assert!(
+        action
+            .outcome
+            .unwrap()
+            .as_str()
+            .contains("outside the authorised scope")
+    );
+    assert!(f.calls().is_empty());
+    assert_eq!(f.alerts()[0].state, AlertState::Resolved);
+}
+
+#[tokio::test]
+async fn inv_01_reconsideration_holds_while_paused_and_honours_a_new_deny_rule() {
+    let f = Fixture::new();
+    f.pipeline
+        .handle(f.call(write(), json!({"path":"reports/daily.xlsx"})))
+        .await
+        .unwrap();
+    let pending = f.actions().remove(0);
+    f.up.store(false, Ordering::SeqCst);
+    let approved = approve(&f, &pending).await;
+    assert_eq!(approved.state, ActionState::Approved);
+
+    f.control.state.lock().unwrap().runtime_paused = true;
+    f.up.store(true, Ordering::SeqCst);
+    assert_eq!(f.pipeline.reconsider(&pending.id).await.unwrap(), approved);
+    assert!(f.calls().is_empty());
+
+    {
+        let mut control = f.control.state.lock().unwrap();
+        control.runtime_paused = false;
+        control.deny_rules.push(DenyRule {
+            tool: "files.write".into(),
+            min_effect: None,
+        });
+    }
+    let action = f.pipeline.reconsider(&pending.id).await.unwrap();
+    assert_eq!(action.state, ActionState::Denied);
+    assert!(action.outcome.unwrap().as_str().contains("deny rule"));
+    assert!(f.calls().is_empty());
+}
+
+/// Run a control change after the pipeline records the proposal, before it can claim execution.
+struct AfterProposal {
+    tx: Arc<dyn Transactor>,
+    change: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+}
+
+impl Transactor for AfterProposal {
+    fn transaction(&self, operation: &mut dyn FnMut() -> PortResult<()>) -> PortResult<()> {
+        self.tx.transaction(operation)?;
+        let change = self.change.lock().unwrap().take();
+        if let Some(change) = change {
+            change();
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn inv_04_fresh_grant_execution_rechecks_revocation_after_proposal() {
+    let f = Fixture::new();
+    let mut grant = f.grant(json!({}));
+    let grants = f.sc.repos.grants.clone();
+    let now = f.sc.clock.now();
+    let pipeline = ActionPipeline::new(ActionPipelineDeps {
+        tx: Arc::new(AfterProposal {
+            tx: f.deps.tx.clone(),
+            change: Mutex::new(Some(Box::new(move || {
+                grant.revoked_at = Some(now);
+                grants.update(&grant).unwrap();
+            }))),
+        }),
+        ..f.deps.clone()
+    });
+    let reply = pipeline
+        .handle(f.call(write(), json!({"path":"reports/daily.xlsx"})))
+        .await
+        .unwrap();
+    assert_eq!(status(&reply), Some("denied"));
+    assert_eq!(f.actions()[0].state, ActionState::Denied);
+    assert!(f.calls().is_empty());
+    assert!(f.alerts().is_empty());
+}
+
+#[tokio::test]
 async fn revoked_grant_voids_stalled_approved_action() {
     let f = Fixture::new();
     let mut g = f.grant(json!({}));

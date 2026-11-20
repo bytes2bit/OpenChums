@@ -1,5 +1,5 @@
 //! `config.toml` (SPEC §4.5): strict, with defaults for every key. Secrets never go here.
-use openchums_protocol::{ChumId, SelectableModelId};
+use openchums_protocol::{ChumId, ConnectorName, SelectableModelId};
 use serde::Deserialize;
 use std::{net::SocketAddr, path::Path, path::PathBuf};
 
@@ -111,6 +111,8 @@ pub struct ConnectorsSection {
     /// Where shipped connector packages are; each subdirectory holding `connector.json` (or
     /// `package/connector.json`) is installed as `builtin` (ADR-0020).
     pub builtin_dir: Option<PathBuf>,
+    /// Enabled notification-role connector for newly committed alerts.
+    pub notification: Option<ConnectorName>,
 }
 
 impl Default for ConnectorsSection {
@@ -118,6 +120,7 @@ impl Default for ConnectorsSection {
         Self {
             poll_interval_seconds: 300,
             builtin_dir: None,
+            notification: None,
         }
     }
 }

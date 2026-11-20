@@ -1,0 +1,19 @@
+{
+  "manifestVersion": 1,
+  "id": "ntfy",
+  "name": "ntfy notifications",
+  "publisher": "OpenChums",
+  "version": "0.1.0",
+  "runtime": ">=0.1.0, <0.2.0",
+  "roles": ["notification"],
+  "launch": {"transport": "stdio", "command": "openchums-connector-ntfy"},
+  "tools": [{"name": "notify.send", "effect": "external.irreversible"}],
+  "auth": {"method": "api_key"},
+  "config": [
+    {"key": "ntfy_url", "label": "ntfy root URL", "type": "string", "required": true},
+    {"key": "ntfy_topic", "label": "Private topic", "type": "string", "required": true},
+    {"key": "ntfy_token", "label": "ntfy access token", "type": "secret", "required": true}
+  ],
+  "setup": "Configure an authenticated private topic, enable the connector and set connectors.notification to ntfy in the runtime configuration.",
+  "failureBehavior": "An unsuccessful delivery remains available in OpenChums."
+}

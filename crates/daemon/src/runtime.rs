@@ -5,6 +5,7 @@ use crate::{
     config::{Config, SecretStoreKind},
     ids::RandomIds,
     logging::Logger,
+    notifications::Notifications,
     publish::publishing,
     skill_drafts::DraftAuthor,
     skill_lifecycle::SkillLibrary,
@@ -397,6 +398,7 @@ pub struct Daemon {
     /// Paired clients (§12.1).
     pub clients: Arc<ClientRegistry>,
     pub client_api: Arc<ClientApi>,
+    notifications: Option<Notifications>,
     _lock: File,
 }
 
@@ -813,6 +815,20 @@ impl Daemon {
                 }
             })),
         });
+        let notifications = config
+            .connectors
+            .notification
+            .clone()
+            .map(|connector| {
+                Notifications::start(
+                    feed.clone(),
+                    repos.chums.clone(),
+                    connectors.notifier(connector),
+                    log.clone(),
+                )
+            })
+            .transpose()
+            .map_err(store)?;
         // Actions whose outcome is unknown are reconciled before any task runs again (§10.6, INV-08).
         match pipeline.reconcile_in_doubt().await {
             Ok(settled) if !settled.is_empty() => log.info(
@@ -984,6 +1000,7 @@ impl Daemon {
             feed,
             clients,
             client_api,
+            notifications,
             _lock: lock,
         };
         daemon.log.info(
@@ -1006,7 +1023,7 @@ impl Daemon {
     /// calls, stop every connector without changing its record, stop the event endpoint, then release the
     /// store and the home lock.
     /// Durable state needs no flushing: every change was committed when it was made (INV-07).
-    pub async fn shutdown(self) {
+    pub async fn shutdown(mut self) {
         self.log.info("daemon.stopping", json!({}));
         // Clients first: no request starts work while the rest stops.
         self.client_api.stop().await;
@@ -1018,6 +1035,9 @@ impl Daemon {
             sessions.shutdown().await;
         }
         self.gateway.stop().await;
+        if let Some(notifications) = self.notifications.take() {
+            notifications.stop().await;
+        }
         self.connectors.shutdown();
         self.events.stop();
         let log = self.log.clone();

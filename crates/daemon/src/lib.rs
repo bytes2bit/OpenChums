@@ -6,6 +6,7 @@
 mod config;
 mod ids;
 mod logging;
+mod notifications;
 mod publish;
 mod runtime;
 mod skill_drafts;

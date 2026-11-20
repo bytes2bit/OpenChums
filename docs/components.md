@@ -22,6 +22,7 @@ in [AGENTS.md](../AGENTS.md); keep both in sync.
 | testkit | `crates/testkit` | Fake clock and IDs, temp homes, scenario harness; `FakeConnector` (records calls; refusal, lost calls, slowness), `plain-mcp-server` (official SDK only) and `event-mcp-server` (event source); cross-crate and scenario tests | No | §16 |
 | repository tooling | `xtask/` | `check`, `deps`, `gen`, `check-commits`, `connector-dev`, `check-connector-boundary` | No | PLAN §1 |
 | connectors | `connectors/files` (S-059); more in M7 | Builtin connectors, each an ordinary standard MCP server crate; Files reads, stages, creates and overwrites inside granted folders (ADR-0021) | No | §10.1, §11, D-05, INV-13 |
+| notification connector | `connectors/ntfy` | Publish references to committed alerts and approval requests to an authenticated ntfy topic | No | §11.2, INV-04 |
 | connector template | `connectors/walkthrough` | Standard stdio MCP read tool, bundled skill and polled event source, exercised by the dev runner | No | §11.7 |
 | Codex harness and headless bridge | `harness/codex-api`, `harness/bridge` | Authenticated subscription turn loop, catalog discovery, usage and cache telemetry, gateway tools and approved workers confined by Linux bubblewrap or native Windows PSEC. The daemon connects over private stdio. | Yes, through the ChatGPT subscription | D-04, E1–E6 |
 

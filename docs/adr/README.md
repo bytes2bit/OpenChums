@@ -71,3 +71,4 @@ Template: [0000-template.md](0000-template.md). Number sequentially; never renum
 | [0063](0063-targeted-corrections.md) Targeted corrections | D-16, §9.5, INV-10, INV-11 / S-112 | Default |
 | [0064](0064-skill-publication-and-fixture-evidence.md) Skill publication and real-run evidence | D-14, §9.2, §9.4 / S-113 | Default |
 | [0065](0065-triggered-skill-admission.md) Triggered skill admission and task continuation | §6.2, §9.2, INV-09, INV-10 / S-114 | Default |
+| [0066](0066-ntfy-notifications.md) ntfy notifications | §11.2, §12.3, INV-01, INV-04, INV-05 / S-123 | Default |

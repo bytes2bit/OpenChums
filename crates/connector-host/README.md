@@ -42,6 +42,9 @@ Public API:
   reports the negotiated revision, failures, unsupported tool names and standard error. `tools()` lists the
   enabled, served tools as gateway descriptors. `client(namespace)` returns a `ConnectorClient` only while
   connected, which the gateway's executor uses.
+- `ConnectorRuntime::notifier(namespace)` calls the enabled `notify.send` tool of the selected live
+  notification-role connector with an alert ID and kind. That role's `notify.send` is reserved for
+  runtime delivery (ADR-0066).
 - `EventIntake::start(EventIntakeDeps { sink, ids, clock })` binds the loopback emit endpoint
   (`POST /events`). `register(manifest)` issues an `EmitCredential` (URL and a fresh bearer token,
   registered for redaction) and `revoke` withdraws it. `ingest(manifest, events)` normalizes every event
